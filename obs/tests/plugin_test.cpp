@@ -15,6 +15,8 @@
 //   - the stream look shared with PianoForge's window (the test on the application's side of the channel): OBS's
 //     look reaches it, a newer one from it reaches the keyboard source, an edit in OBS comes back; the preview's
 //     frames while it asks for them;
+//   - the 3D piano (the test as the stage): a demand at each frame of OBS's, an exact frame of sound further each
+//     time; the picture given drawn as it is, and what is under a transparent one seen through it;
 //   - the text: its template filled with the application's state, wider for a longer text;
 //   - the chapters: a mark while OBS does not record is said so in the log.
 // The feed has a name of its own (PIANOFORGE_AUDIO_FEED): the test runs beside a PianoForge and an OBS in use.
@@ -44,6 +46,7 @@
 
 #include <pianoforge/audio_feed.hpp>
 #include <pianoforge/look_channel.hpp>
+#include <pianoforge/stage_channel.hpp>
 #include <pianoforge/stream_look.hpp>
 
 #include <array>
@@ -434,24 +437,24 @@ int main(int argc, char** argv)
     }
     obs_properties_destroy(props);
 
+    auto save = [&](const std::vector<std::uint8_t>& px, std::uint32_t w, std::uint32_t h, const char* name) {
+        // 32-bit, bottom-up rows
+        if (FILE* f = std::fopen((reportFolder / name).string().c_str(), "wb")) {
+            const std::uint32_t size = 54 + w * h * 4;
+            const std::uint8_t header[54] = { 'B', 'M', (std::uint8_t) size, (std::uint8_t) (size >> 8), (std::uint8_t) (size >> 16),
+                                              (std::uint8_t) (size >> 24), 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0,
+                                              (std::uint8_t) w, (std::uint8_t) (w >> 8), 0, 0, (std::uint8_t) h, (std::uint8_t) (h >> 8), 0, 0,
+                                              1, 0, 32, 0 };
+            std::fwrite(header, 1, 54, f);
+            for (std::uint32_t y = h; y-- > 0;)
+                std::fwrite(px.data() + (std::size_t) y * w * 4, 1, (std::size_t) w * 4, f);
+            std::fclose(f);
+        }
+    };
     // The keyboard, its colours by hand (the default): C2 and middle C struck together, too far apart for one hand:
     // C2 the left hand's (blue), middle C the right's (orange), D not lit, middle C's note rising, the sustain pedal.
     // Then a phrase played, its images kept (keyboard-1.bmp...); and sparkles thrown up by strikes, none when off.
     if (video && keyboard != nullptr) {
-        auto save = [&](const std::vector<std::uint8_t>& px, std::uint32_t w, std::uint32_t h, const char* name) {
-            // 32-bit, bottom-up rows
-            if (FILE* f = std::fopen((reportFolder / name).string().c_str(), "wb")) {
-                const std::uint32_t size = 54 + w * h * 4;
-                const std::uint8_t header[54] = { 'B', 'M', (std::uint8_t) size, (std::uint8_t) (size >> 8), (std::uint8_t) (size >> 16),
-                                                  (std::uint8_t) (size >> 24), 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0,
-                                                  (std::uint8_t) w, (std::uint8_t) (w >> 8), 0, 0, (std::uint8_t) h, (std::uint8_t) (h >> 8), 0, 0,
-                                                  1, 0, 32, 0 };
-                std::fwrite(header, 1, 54, f);
-                for (std::uint32_t y = h; y-- > 0;)
-                    std::fwrite(px.data() + (std::size_t) y * w * 4, 1, (std::size_t) w * 4, f);
-                std::fclose(f);
-            }
-        };
         std::uint32_t w = 0, h = 0;
         auto px = renderSource(keyboard, w, h);
         auto at = [&](int x, int y) {
@@ -1065,6 +1068,158 @@ int main(int argc, char** argv)
         }
     } else {
         check(false, "the keyboard source exists and renders");
+    }
+
+    // The 3D piano: the test answers as the stage does, a flat colour in place of the piano.
+    if (video) {
+        obs_data_t* s = obs_data_create();
+        obs_data_set_string(s, "size", "320x180");
+        obs_source_t* piano = obs_source_create("pianoforge_stage", "3D piano", s, nullptr);
+        obs_data_release(s);
+        pf::StageChannel stage;
+        bool ok = piano != nullptr && stage.open();
+        check(ok, "the 3D piano source exists");
+        if (ok) {
+            obs_source_inc_showing(piano);
+            std::uint64_t answered = 0;
+            double before = 0.0, worst = 0.0, sum = 0.0;
+            int demands = 0, steps = 0;
+            pf::StageChannel::Request r;
+            const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2500);
+            const double expected = rate * (double) obs_get_frame_interval_ns() * 1e-9;
+            while (std::chrono::steady_clock::now() < until) {
+                pf::StageChannel::Viewer from;
+                if (stage.demand(r, from) && r.ns != answered) {
+                    answered = r.ns;
+                    if (++demands > 20) { // (past the source's beginning: the channel found, the timeline settled)
+                        if (demands > 21) {
+                            worst = std::max(worst, std::fabs(r.feedFrame - before - expected));
+                            sum += r.feedFrame - before;
+                            ++steps;
+                        }
+                        before = r.feedFrame;
+                    }
+                    if (auto* p = stage.begin(r.width, r.height)) {
+                        for (std::uint32_t i = 0; i < r.width * r.height; ++i, p += 4) {
+                            p[0] = 200;
+                            p[1] = 80;
+                            p[2] = 40;
+                            p[3] = 255;
+                        }
+                        stage.publish(r.feedFrame);
+                    }
+                }
+                std::this_thread::sleep_for(std::chrono::microseconds(500));
+            }
+            std::uint32_t w = 0, h = 0;
+            const auto px = renderSource(piano, w, h);
+            const std::size_t mid = ((std::size_t) h / 2 * w + w / 2) * 4;
+            const bool drawn = w == 320 && h == 180 && px.size() > mid + 3 && std::abs(px[mid] - 200) < 3 && std::abs(px[mid + 1] - 80) < 3
+                               && std::abs(px[mid + 2] - 40) < 3 && px[mid + 3] == 255;
+            check(drawn, "the 3D piano: the stage's picture, its colours as they are");
+            check(r.width == 320 && r.height == 180 && steps > 30, "asked for at each frame, at the source's size (" + std::to_string(demands) + " demands)");
+            check(steps > 0 && worst < 0.005 * rate && std::fabs(sum / steps - expected) < 0.02 * expected,
+                  "each for the sound of its own frame: " + std::to_string(steps > 0 ? sum / steps : 0.0) + " frames of sound apart ("
+                      + std::to_string(expected) + " expected), at worst " + std::to_string(worst) + " off");
+            obs_source_dec_showing(piano);
+        }
+        obs_source_release(piano);
+    }
+
+    // The same on a real piano: a camera of the test's own (a flat grey picture), the stage answering a transparent
+    // picture with one opaque half, the corners dragged with the mouse as in OBS's Interact window.
+    if (video) {
+        obs_source_info info2 = {};
+        info2.id = "test_camera";
+        info2.type = OBS_SOURCE_TYPE_INPUT;
+        info2.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW;
+        info2.get_name = [](void*) { return "test camera"; };
+        info2.create = [](obs_data_t*, obs_source_t* source) -> void* { return source; };
+        info2.destroy = [](void*) {};
+        info2.get_width = [](void*) -> std::uint32_t { return 640; };
+        info2.get_height = [](void*) -> std::uint32_t { return 360; };
+        info2.video_render = [](void*, gs_effect_t*) {
+            gs_effect_t* solid = obs_get_base_effect(OBS_EFFECT_SOLID);
+            vec4 grey;
+            vec4_set(&grey, 0.8f, 0.8f, 0.8f, 1.0f);
+            gs_effect_set_vec4(gs_effect_get_param_by_name(solid, "color"), &grey);
+            while (gs_effect_loop(solid, "Solid"))
+                gs_draw_sprite(nullptr, 0, 640, 360);
+        };
+        obs_register_source(&info2);
+        obs_source_t* camera = obs_source_create("test_camera", "Piano camera", nullptr, nullptr);
+        obs_data_t* s = obs_data_create();
+        obs_data_set_bool(s, "mine", true);
+        obs_data_set_string(s, "camera", camera != nullptr ? obs_source_get_uuid(camera) : "");
+        obs_data_set_double(s, "dim", 50.0);
+        obs_data_set_double(s, "tilt", 30.0);
+        obs_data_set_string(s, "real_keys", "36-96");
+        obs_source_t* piano = obs_source_create("pianoforge_stage", "On my piano", s, nullptr);
+        obs_data_release(s);
+        pf::StageChannel stage;
+        if (camera != nullptr && piano != nullptr && stage.open()) {
+            obs_source_inc_showing(piano);
+            std::uint64_t answered = 0;
+            pf::StageChannel::Request r;
+            const auto answer = [&](int ms) {
+                for (const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms); std::chrono::steady_clock::now() < until;) {
+                    pf::StageChannel::Viewer from;
+                    if (stage.demand(r, from) && r.ns != answered) {
+                        answered = r.ns;
+                        if (auto* p = stage.begin(r.width, r.height)) {
+                            for (std::uint32_t y = 0; y < r.height; ++y)
+                                for (std::uint32_t x = 0; x < r.width; ++x, p += 4) {
+                                    const std::uint8_t on = x < r.width / 2 ? 255 : 0; // blue, over the left half
+                                    p[0] = p[3] = on;
+                                    p[1] = p[2] = 0;
+                                }
+                            stage.publish(r.feedFrame);
+                        }
+                    }
+                    std::this_thread::sleep_for(std::chrono::microseconds(500));
+                }
+            };
+            answer(1600); // (the camera is looked for once a second)
+            check(r.placed == 1 && r.transparent == 1 && r.width == 640 && r.height == 360 && r.piano.firstKey == 36.0f && r.piano.lastKey == 96.0f && r.piano.tilt == 30.0f,
+                  "on a real piano: asked for at the camera's size (" + std::to_string(r.width) + " by " + std::to_string(r.height) + "), with where the piano is");
+            check(obs_source_showing(camera), "the camera runs with the source that holds it");
+            std::uint32_t w = 0, h = 0;
+            auto px = renderSource(piano, w, h);
+            const auto at = [&](std::uint32_t x, std::uint32_t y, int c) { const std::size_t k = ((std::size_t) y * w + x) * 4 + (std::size_t) c; return k < px.size() ? (int) px[k] : -1; };
+            check(w == 640 && at(160, 60, 0) == 255 && at(160, 60, 1) < 3 && std::abs(at(480, 60, 1) - 102) < 4,
+                  "the camera's picture darkened by half (" + std::to_string(at(480, 60, 1)) + " of 204), the stage's over it");
+
+            // The first corner (10 %, 62 % at first) taken 4 pixels aside and dragged; the marks show meanwhile.
+            obs_mouse_event e = {};
+            e.x = 64 + 4;
+            e.y = 223;
+            obs_source_send_mouse_click(piano, &e, MOUSE_LEFT, false, 1);
+            e.x += 64;
+            e.y -= 36;
+            obs_source_send_mouse_move(piano, &e, false);
+            answer(200);
+            const float x = r.piano.corners[0], y = r.piano.corners[1];
+            px = renderSource(piano, w, h);
+            int marked = 0;
+            for (std::size_t i = 0; i + 3 < px.size(); i += 4)
+                marked += px[i + 2] > 230 && px[i] < 90 && px[i + 1] > 150 ? 1 : 0;
+            save(px, w, h, "stage-corners.bmp");
+            obs_source_send_mouse_click(piano, &e, MOUSE_LEFT, true, 1);
+            obs_data_t* now = obs_source_get_settings(piano);
+            const double kept = obs_data_get_double(now, "back_left_x");
+            obs_data_release(now);
+            check(std::fabs(x - 0.20f) < 0.002f && std::fabs(y - 0.52f) < 0.002f && r.piano.corners[2] == 0.90f && std::fabs(kept - 20.0) < 0.2,
+                  "a corner dragged with the mouse: the others stay, it is kept in the settings (" + std::to_string(kept) + " %)");
+            check(marked > 100, "the four marks seen while it is (" + std::to_string(marked) + " points)");
+
+            obs_source_remove(camera);
+            answer(300);
+            check(!obs_source_showing(camera), "the camera removed from OBS: let go");
+            obs_source_dec_showing(piano);
+        } else
+            check(false, "a camera and a source on a real piano");
+        obs_source_release(piano);
+        obs_source_release(camera);
     }
 
     // The text: the template filled, wider for a longer text.

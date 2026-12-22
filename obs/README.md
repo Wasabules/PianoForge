@@ -6,6 +6,9 @@ no system mixer in between, and the main audio output (ASIO) untouched.
 - **PianoForge** (audio): the application's sound, in the mix chosen, at the stream's own level.
 - **PianoForge keyboard** (video): the 88 keys as played, the pedals, and the notes rising from the keys as they
   sound, with lights and sparkles; it moves with the audio source's sound.
+- **PianoForge 3D piano** (video): glass notes falling to a lacquered keyboard, with their light and reflections, wide
+  or upright, drawn by PianoForge's own program on the strongest graphics card; or, over the picture of a camera, on
+  your own piano (below).
 - **PianoForge text** (video): a template filled with the application's state (the MIDI file, the instrument
   preset, the room...), drawn by OBS's own text source.
 - **Chapter markers**: at each take saved, recording started or stopped and MIDI file played in PianoForge, a chapter
@@ -39,6 +42,17 @@ The texts are in English and French (`data/locale`).
   shader of its own (`data/pianoforge-keyboard.effect`, installed beside the locales): rounded boxes with a gradient,
   a rim and a light within (keys, notes, pedals, shadows), halos and beams added over them, and the sparkles, many to
   a draw. A busy image (fifteen notes, their lights, sparkles) takes about a millisecond of the graphics thread.
+- **The 3D piano** is drawn by a program of its own (`stage/`), which PianoForge starts when a source asks for pictures:
+  OBS may run on a laptop's weak card and the piano be drawn on its strong one. They meet in a shared memory
+  (`pianoforge/stage_channel.hpp`, "PianoForgeFeedStage1"). At each frame, OBS takes the picture asked for at the frame
+  before and asks for the next one's, naming the frame of the sound that will be heard with it: each frame of the
+  stream has its own picture, none repeated, none skipped. The picture is copied through the processor (8 MB in
+  1080p, about a millisecond). When the source is not shown any more, the program ends after a few seconds.
+- **On a real piano**, the source holds the camera (its active child: it runs while the source is shown), draws its
+  picture, darkened, then the stage's, which holds only the notes and the light they add to the keys. Four corners are
+  asked for (`pianoforge/piano_placement.hpp`) and they are enough: what a lens does to the flat keyboard is a
+  homography, and as a keyboard's real proportions are known (a white key is 23.5 by 150 mm), it gives the lens and the
+  place of the camera too. So the notes stand behind the keys in the real perspective, whatever the seat.
 - Each source says it reads the feed (a slot in it, every quarter of a second): PianoForge's Session card shows
   what OBS reads, and how late the sound is from the key to OBS.
 - **The stream look** goes through a shared memory of its own (`pianoforge/look_channel.hpp`, "PianoForgeFeedLook",
@@ -49,6 +63,24 @@ The texts are in English and French (`data/locale`).
   look) to it, and an open properties window shows it. While PianoForge's window asks for the preview, a private
   keyboard source (in no scene) is rendered after OBS's main view, at most 30 times a second and as large as the
   window shows it, staged on the GPU one frame and read back the next, and its frames written to the channel.
+
+## The notes on your own piano
+
+1. In the "PianoForge 3D piano" source's properties, tick *On my own piano, filmed by a camera* and choose the *Camera*. The
+   source shows its picture: the camera need not be in the scene a second time. (With none, the notes are laid over
+   whatever is under the source, which must then have the camera's exact frame.)
+2. *Place the corners with the mouse*: a window opens on the picture. Drag the four yellow marks to the corners of the keys:
+   the back of the first and of the last key, where they go under the lid, and their front edge, at the top of the key.
+   The middle of the keyboard drags all four. The blue lines are the keys as the source understands them: when
+   they lie along yours, it is right. The sliders below give the last touch, and the marks go away by themselves.
+3. *Keys of the real piano*: 88, or fewer for a shorter keyboard. The blue lines must then match your keys, middle C on middle C.
+4. *Darken the camera*: the lights stand out in a dark room. *Lean of the fall*: a camera placed high sees upright notes
+   squeezed; leaning them away gives them their length back.
+5. The picture of a camera arrives late, the sound does not: delay the sound in OBS by as much (Advanced audio properties,
+   Sync offset), and set the source's *Offset* until a light comes on with its finger.
+
+The camera must not move, and OBS cannot know what is in front of what: the light on a key is drawn over the hand
+that plays it.
 
 ## Build and install
 
