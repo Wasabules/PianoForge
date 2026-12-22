@@ -5,7 +5,7 @@
 #
 # The scene (what is where at an instant, from the notes alone) is a library apart from the drawing: tested without a
 # graphics card.
-add_library(pianoforge_scene STATIC src/scene.cpp src/hands.cpp src/hand_gesture.cpp src/moods.cpp src/moods_drawn.cpp src/session.cpp)
+add_library(pianoforge_scene STATIC src/scene.cpp src/hands.cpp src/hand_gesture.cpp src/hand_skin.cpp src/moods.cpp src/moods_drawn.cpp src/session.cpp)
 target_include_directories(pianoforge_scene PUBLIC src PRIVATE ${PROJECT_SOURCE_DIR}/obs/src) # overlay.hpp
 target_include_directories(pianoforge_scene INTERFACE ${PROJECT_SOURCE_DIR}/obs/src)
 find_package(Threads REQUIRED) # the hands of a piece are planned aside (session.cpp)
@@ -20,9 +20,15 @@ add_custom_command(OUTPUT ${stage_shaders_header}
     COMMAND ${CMAKE_COMMAND} "-DOUT=${stage_shaders_header}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/shaders" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
     DEPENDS ${stage_shaders} cmake/embed.cmake VERBATIM)
 
+# And the scan the hands of flesh are made from (tools/hand/make_hand.py), as numbers.
+set(stage_hand_header ${CMAKE_CURRENT_BINARY_DIR}/generated/stage_hand.hpp)
+add_custom_command(OUTPUT ${stage_hand_header}
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${stage_hand_header}" "-DFILE=${CMAKE_CURRENT_SOURCE_DIR}/assets/hand.mesh" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_hand.cmake
+    DEPENDS assets/hand.mesh cmake/embed_hand.cmake VERBATIM)
+
 add_executable(pianoforge_stage src/main.cpp src/serve.cpp src/renderer.cpp src/noise.cpp src/gl.cpp src/context.cpp
     $<IF:$<BOOL:${WIN32}>,src/context_wgl.cpp,$<IF:$<BOOL:${APPLE}>,src/context_cgl.cpp,src/context_egl.cpp>>
-    ${stage_shaders_header})
+    ${stage_shaders_header} ${stage_hand_header})
 set_target_properties(pianoforge_stage PROPERTIES OUTPUT_NAME pianoforge-stage)
 target_include_directories(pianoforge_stage PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(pianoforge_stage PRIVATE pianoforge_scene ${CMAKE_DL_LIBS})
@@ -46,6 +52,7 @@ if(BUILD_TESTING)
     add_test(NAME stage_scene COMMAND stage_scene_test)
     add_executable(stage_hands_test tests/hands_test.cpp)
     target_link_libraries(stage_hands_test PRIVATE pianoforge_scene)
+    target_compile_definitions(stage_hands_test PRIVATE PIANOFORGE_HAND_SCAN="${CMAKE_CURRENT_SOURCE_DIR}/assets/hand.mesh")
     set(pieces ${PROJECT_SOURCE_DIR}/media/midi/piano-midi.de)
     add_test(NAME stage_hands COMMAND stage_hands_test ${pieces}/deb_clai.mid ${pieces}/chpn_op66.mid)
     # The program itself, through its channel, on whatever draws OpenGL here (skipped where nothing does).

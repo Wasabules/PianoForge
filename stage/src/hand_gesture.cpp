@@ -20,6 +20,7 @@ namespace {
 constexpr double kStep = 1.0 / 60.0; // between two moments of a gesture
 constexpr double kChord = 0.035;     // struck within: one gesture (as in hands.cpp)
 constexpr float kHover = 0.40f, kBlackTop = 0.52f;
+constexpr float kOverBlack = 0.60f; // how much higher the hand is that plays black keys: their height, and the fingers' room between them
 constexpr float kTipFlesh[5] = { 0.28f, 0.235f, 0.24f, 0.23f, 0.20f };
 
 float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
@@ -84,7 +85,7 @@ private:
 namespace posture {
 
 namespace {
-constexpr Place kTips[5] = { { -1.98f, -1.42f }, { -0.98f, -3.00f }, { 0.0f, -3.28f }, { 0.96f, -3.05f }, { 1.88f, -2.28f } };
+constexpr Place kTips[5] = { { -2.02f, -1.52f }, { -0.98f, -3.16f }, { 0.0f, -3.50f }, { 0.96f, -3.23f }, { 1.88f, -2.43f } };
 constexpr float kSpread[5] = { 1.25f, 0.55f, 0.0f, 0.55f, 0.85f }; // how much of the hand's opening a finger takes
 constexpr float kBackward[5] = { 0.75f, 0.0f, 0.0f, 0.12f, 0.50f }; // spread, the outer ones come back toward the wrist
 constexpr float kOpenMost = 2.25f, kOpenLeast = 0.90f;
@@ -402,6 +403,14 @@ void HandPlan::gesture()
         line.pull(i, 1.15f * (1.0f - std::exp(-speed * speed / (38.0f * 38.0f))), 1.0);
     }
     line.solve(0.035, lift);
+    // And it is as high as the keys it plays: low over the black ones, its fingers would be folded up.
+    std::vector<float> above;
+    line.clear();
+    for (std::size_t i = 0; i < count; ++i)
+        for (std::size_t f = 0; f < 5; ++f)
+            if (const At& a = at[f][i]; a.note >= 0)
+                line.pull(i, done[(std::size_t) a.note].black ? kOverBlack : 0.0f, a.hold > 0.0f ? 0.30 : 0.16 * a.soon);
+    line.solve(0.11, above);
 
     moments.resize(count);
     for (std::size_t i = 0; i < count; ++i) {
@@ -410,6 +419,7 @@ void HandPlan::gesture()
         m.z = zs[i];
         m.open = open[i];
         m.lift = std::max(0.0f, lift[i]);
+        m.above = std::clamp(above[i], 0.0f, kOverBlack);
         for (std::size_t f = 0; f < 5; ++f)
             m.tips[f] = { tx[f][i], tz[f][i] };
     }
@@ -438,7 +448,12 @@ HandPlan::Moment HandPlan::reach(double now) const
     m.x = shape.x;
     m.open = shape.open;
     const float yaw = posture::yawAt(m.x, m.open, side);
-    float near = 99.0f, far = -99.0f;
+    float near = 99.0f, far = -99.0f, blacks = 0.0f, all = 0.0f;
+    for (int i = 0; i < n; ++i) {
+        all += weight[i];
+        blacks += done[byFinger[(std::size_t) finger[i]].back()].black ? weight[i] : 0.0f;
+    }
+    m.above = all > 0.0f ? kOverBlack * blacks / all : 0.0f;
     for (int pass = 0; pass < 2; ++pass)
         for (int i = 0; i < n; ++i) { // within the reach of the keys struck last
             if (weight[i] < 0.55f || (pass == 0) == (weight[i] >= 1.0f))
@@ -488,6 +503,7 @@ HandPlan::Aim HandPlan::at(double now, double rate) const
     m.z = between(a.z, b.z, c.z, d.z);
     m.open = between(a.open, b.open, c.open, d.open);
     m.lift = std::max(0.0f, between(a.lift, b.lift, c.lift, d.lift));
+    m.above = between(a.above, b.above, c.above, d.above);
     for (std::size_t f = 0; f < 5; ++f)
         for (std::size_t k = 0; k < 2; ++k)
             m.tips[f][k] = between(a.tips[f][k], b.tips[f][k], c.tips[f][k], d.tips[f][k]);
@@ -502,7 +518,7 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
     a.x = m.x;
     a.z = m.z;
     a.open = m.open;
-    a.y = posture::kKnuckleHeight - 0.40f * std::max(0.0f, a.open - 1.0f) + m.lift;
+    a.y = posture::kKnuckleHeight - 0.40f * std::max(0.0f, a.open - 1.0f) + m.above + m.lift;
 
     // It is there from a little before its first note until a little after its last.
     double latest = done.back().start;

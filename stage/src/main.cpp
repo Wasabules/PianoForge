@@ -49,6 +49,7 @@ int main(int argc, char** argv)
                              "                 [--mood glass|water|fire|nature|cosmos|storm|ice|gold|neon|blossom] [--left hue] [--right hue]\n"
                              "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
                              "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
+                             "                 [--hands 40 [--skin 25]] [--smoothing 0 to 4]\n"
                              "                 --raw - | --bench\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
         return 2;
     }
@@ -79,6 +80,10 @@ int main(int argc, char** argv)
     look.moodLoud = moodNamed(text("loud", ""), -1.0f);
     look.moodForce = (float) number("force", look.moodForce);
     look.room = (float) number("room", 1.0);
+    look.smoothing = (float) number("smoothing", look.smoothing);
+    look.flesh = options.count("skin") != 0 ? 1.0f : 0.0f; // --skin 25: hands of flesh, of that colour
+    if (!text("skin", "").empty())
+        look.skin = (float) number("skin", look.skin);
     std::vector<std::pair<double, float>> changes; // --then fire@20,blossom@28.5: another mood from a second of the piece on
     for (std::string all = text("then", ""); !all.empty();) {
         const std::string one = all.substr(0, all.find(','));
@@ -92,7 +97,7 @@ int main(int argc, char** argv)
 
     auto context = Context::make(text("card", ""), error);
     Renderer renderer;
-    if (context == nullptr || !renderer.start(error) || !renderer.resize(width, height, error)) {
+    if (context == nullptr || !renderer.start(error) || !renderer.resize(width, height, look.smoothing, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }

@@ -22,6 +22,9 @@ vec3 dress(int kind, inout vec3 albedo, inout vec3 m, inout float varnish, float
 	bool black = kind == 1;
 	vec3 shine = vec3(0.0);
 	float back = clamp(1.0 - world.z / kKeyLength, 0.0, 1.0), joint = black ? 0.285 - abs(world.x - boxCentre.x) : 0.483 - abs(world.x - boxCentre.x);
+	// The flanks of a key: how far under its edge, and how much of the light that comes out of the joint is left there.
+	float under = max((black ? 0.52 : 0.0) - world.y - boxExtra.x * clamp(world.z / kKeyLength, 0.0, 1.0), 0.0), edge = mix(under, max(joint, 0.0), smoothstep(0.3, 0.7, top));
+	float rising = black ? mix(exp(-max(world.y, 0.0) * 7.0), 1.0, 0.25 * top) : 1.0;
 	vec4 a = noise(vec3(world.x * 0.11, world.y * 0.2, world.z * 0.11)), b = noise(vec3(world.x * 0.37, 0.3, world.z * 0.37));
 	if (what == 1 || what == 5 || what == 13) { // wet: a film, drops standing on it
 		vec2 q = world.xz * 3.1, id = floor(q);
@@ -33,7 +36,7 @@ vec3 dress(int kind, inout vec3 albedo, inout vec3 m, inout float varnish, float
 		albedo *= 1.0 - 0.12 * smoothstep(0.4, 0.7, a.g);
 	} else if (what == 2) { // embers in the joints, ash
 		float live = pow(clamp(noise(vec3(world.x * 0.21, time_() * 0.05, world.z * 0.13)).g * 1.5 - 0.35, 0.0, 1.0), 2.0);
-		shine = vec3(1.0, 0.19, 0.025) * (smoothstep(0.055, 0.0, joint) * (0.25 + 1.7 * live) + (black ? 1.4 : 0.35) * pow(1.0 - abs(2.0 * b.r - 1.0), 22.0) * live) * (0.45 + 0.8 * pulse.w) * (0.35 + 0.65 * back);
+		shine = vec3(1.0, 0.19, 0.025) * (smoothstep(0.055, 0.0, joint) * rising * (0.25 + 1.7 * live) + (black ? 1.4 : 0.35) * pow(1.0 - abs(2.0 * b.r - 1.0), 22.0) * live) * (0.45 + 0.8 * pulse.w) * (0.35 + 0.65 * back);
 		albedo *= mix(1.0, 0.62, smoothstep(0.45, 0.8, a.g) * back);
 	} else if (what == 3) { // moss from the back and the joints
 		float moss = smoothstep(0.50, 0.68, a.g * 0.55 + b.a * 0.35 + 0.34 * back * back + 0.16 * smoothstep(0.12, 0.0, joint)) * top;
@@ -53,14 +56,14 @@ vec3 dress(int kind, inout vec3 albedo, inout vec3 m, inout float varnish, float
 		float h = hash(floor(world.xz * 24.0));
 		shine = vec3(0.7, 0.9, 1.1) * step(0.965, h) * frost * pow(0.5 + 0.5 * sin(time_() * 2.0 + h * 900.0), 6.0) * 0.7;
 	} else if (what == 7) { // mended with gold
-		float vein = smoothstep(0.013, 0.005, abs(noise(vec3(world.x * 0.062, 0.1, world.z * 0.047)).r - 0.5 + 0.05 * (b.r - 0.5)) + 0.004 * b.g) * top, rim = smoothstep(0.030, 0.012, joint);
+		float vein = smoothstep(0.013, 0.005, abs(noise(vec3(world.x * 0.062, 0.1, world.z * 0.047)).r - 0.5 + 0.05 * (b.r - 0.5)) + 0.004 * b.g) * top, rim = smoothstep(0.034, 0.014, edge) * step(world.z, 4.2);
 		float g = max(vein, black ? rim : 0.0);
 		albedo = mix(albedo, vec3(0.55, 0.30, 0.055), g);
 		varnish = 1.0 + 7.0 * g;
 		shine = vec3(0.9, 0.48, 0.10) * g * (0.04 + 0.25 * pulse.w);
 	} else if (what == 8 || what == 16) { // light between the keys
 		vec3 line = what == 16 ? pulse.rgb * 0.9 + 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + world.x * 0.02 - time_() * 0.12)) : mix(vec3(0.05, 0.75, 1.0), vec3(1.0, 0.08, 0.75), 0.5 + 0.5 * sin(world.x * 0.24 + time_() * 0.5));
-		shine = line * smoothstep(0.050, 0.0, joint) * (0.16 + 0.8 * pulse.w) * (black ? 1.2 : 0.40) * (0.35 + 0.65 * top);
+		shine = line * smoothstep(0.050, 0.0, joint) * rising * (0.16 + 0.8 * pulse.w) * (black ? 1.2 : 0.40) * (0.35 + 0.65 * top);
 		varnish = 1.6;
 	} else if (what == 9) { // petals fallen there
 		for (int i = 0; i < 2; i++) {
@@ -108,12 +111,16 @@ float beside(vec3 p)
 }
 
 // The hands over it (handshade.frag.glsl): how much of the lamp they let through, in the colour of their glass, and the
-// light of their bones on what they touch.
+// light of their bones on what they touch. Flesh lets nothing through but a little red.
 vec3 underHands(vec3 p, out vec3 glow)
 {
 	vec2 at = vec2((p.x - area.x) / (area.y - area.x), p.z / 8.0);
 	vec4 u = mix(texture(handsWhite, at), texture(handsBlack, at), clamp(p.y / 0.5, 0.0, 1.0));
 	glow = (hands[0].tint.rgb * u.z + hands[1].tint.rgb * u.w) * 0.16;
+	if (placing.w > 0.5) {
+		glow = vec3(0.0);
+		return (1.0 - vec3(0.80, 0.84, 0.86) * u.x) * (1.0 - vec3(0.80, 0.84, 0.86) * u.y);
+	}
 	return mix(vec3(1.0), 0.30 + 0.30 * hands[0].tint.rgb, u.x) * mix(vec3(1.0), 0.30 + 0.30 * hands[1].tint.rgb, u.y);
 }
 
@@ -125,15 +132,19 @@ void main()
 	vec2 at = vec2((world.x - area.x) / (area.y - area.x), clamp(world.z / kKeyLength, 0.0, 1.0));
 	float top = max(m.y, 0.0), side = 1.0 - top;
 	vec3 albedo, notes;
-	float rough = 0.09, sky = 1.0;
+	float rough = 0.07, sky = 1.0, polish = 0.04 + 0.11 * look.x; // (varnish mirrors a twentieth of what is before it: more, as asked)
 	if (kind == 0) {
 		albedo = vec3(0.80, 0.785, 0.75);
 		notes = texture(lightWhite, at).rgb * (top + 0.25 * side * step(m.z, 0.5));
 		sky = mix(1.0, beside(world), top) * smoothstep(-1.1, -0.1, world.y);
 		if (m.z > 0.5) sky *= 0.55; // the front, over the key slip
+		float slit = mix(1.0, max(0.10, exp(min(world.y + boxExtra.x * clamp(world.z / kKeyLength, 0.0, 1.0), 0.0) * 9.0)), smoothstep(0.4, 0.9, abs(m.x)));
+		sky *= slit; // between two keys, hardly any light goes down
+		notes *= slit;
 	} else if (kind == 1) {
 		albedo = vec3(0.012, 0.012, 0.0135);
-		rough = 0.15;
+		rough = 0.09;
+		polish = 0.04 + 0.085 * look.x;
 		notes = mix(texture(lightWhite, at).rgb * 0.8, texture(lightBlack, at).rgb, clamp(world.y / 0.5, 0.0, 1.0));
 		sky = mix(0.45, 1.0, clamp(world.y / 0.5, 0.0, 1.0));
 	} else if (kind == 2) {
@@ -170,10 +181,10 @@ void main()
 		c = tinted + boxColour.rgb * lit * (kind == 0 ? 0.15 + 0.85 * back * back : 0.05 + 0.30 * back * back);
 	}
 	if (kind != 3) {
-		float f = fresnel(-dot(v, m), 0.04);
+		float f = fresnel(-dot(v, m), polish);
 		vec3 r = reflect(v, m);
 		vec3 seen = mirrored(notesPicture, world, r, rough);
-		if (kind == 0) seen *= mix(1.0, sky, 0.7);
+		if (kind == 0) seen *= sky * mix(1.0, sky, 0.4);
 		c += seen * f * varnish * (0.35 + 0.65 * under) * (mirror == 1 ? 0.5 : 1.0) * (kind == 2 ? 1.6 : 1.0);
 	}
 	colour = vec4(c, 1.0);

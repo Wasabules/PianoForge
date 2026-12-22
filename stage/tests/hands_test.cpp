@@ -2,6 +2,7 @@
 
 // The virtual hands, without a graphics card: which finger plays which note, whether the fingers are on their keys when
 // these go down, and whether a hand moves as one. The pieces of the MIDI library given are played whole.
+#include "hand_skin.hpp"
 #include "hands.hpp"
 #include "session.hpp"
 
@@ -11,7 +12,9 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -164,6 +167,62 @@ int main(int argc, char** argv)
             same = same && std::fabs((p.x - keyX(62)) + (q.x - keyX(62))) < 0.4f && std::fabs(p.z - q.z) < 0.15f;
         }
         check(same, "the left hand mirrors the right one");
+    }
+    // The hand of flesh: the scan goes where the bones go, on either side, and its fingertips lie on their keys.
+    {
+        std::ifstream in(PIANOFORGE_HAND_SCAN, std::ios::binary);
+        const std::vector<char> bytes { std::istreambuf_iterator<char>(in), {} };
+        std::vector<std::uint32_t> words((bytes.size() + 3) / 4);
+        std::memcpy(words.data(), bytes.data(), bytes.size());
+        HandScan scan;
+        const bool whole = scan.read(words.data(), bytes.size());
+        check(whole && !HandScan().read(words.data(), bytes.size() - 2), "the scan is read, and a cut one refused");
+        for (Hand which : { Hand::right, Hand::left }) {
+            if (!whole)
+                break;
+            std::vector<Note> notes;
+            for (int k : { 60, 64, 67, 72 })
+                notes.push_back({ 1.0, 2.0, (std::uint8_t) k, 90, which });
+            HandPlan plan(which);
+            plan.set(notes);
+            const HandShape shape = shapeOf(plan.at(1.3), which, std::nanf(""), 0.0);
+            const HandBones bones = bonesOf(shape, scan);
+            float off = 0;
+            for (std::size_t f = 0; f < 5; ++f)
+                for (std::size_t k = 0; k < 3; ++k)
+                    for (std::size_t end = 0; end < 2; ++end) {
+                        const Vec3 p = moved(bones[6 + 3 * f + k], scan.skeleton[4 * f + k + end]);
+                        const auto& q = shape.fingers[f][k + end];
+                        off = std::max(off, std::hypot(p.x - q[0], p.y - q[1], p.z - q[2]));
+                    }
+            check(off < 0.01f, std::string("the skin's bones are the hand's, the ") + (which == Hand::left ? "left" : "right") + " one's");
+            bool sums = true;
+            std::array<float, 5> lowest;
+            lowest.fill(99.0f);
+            for (std::uint32_t i = 0; i < scan.pointCount; ++i) {
+                const auto& s = scan.points[i];
+                const Vec3 rest { (float) s.place[0] / 2048.0f, (float) s.place[1] / 2048.0f, (float) s.place[2] / 2048.0f };
+                Vec3 p {};
+                int sum = 0;
+                for (std::size_t k = 0; k < 4; ++k) {
+                    const Vec3 q = moved(bones[std::min<std::size_t>(s.bones[k], kHandBones - 1)], rest);
+                    const float w = (float) s.weights[k] / 255.0f;
+                    p = { p.x + q.x * w, p.y + q.y * w, p.z + q.z * w };
+                    sum += s.weights[k];
+                }
+                sums = sums && sum == 255 && s.bones[0] < kHandBones;
+                if (s.bones[0] >= 6 && s.skin[0] > 2.5f * 4096)
+                    lowest[(s.bones[0] - 6u) / 3u] = std::min(lowest[(s.bones[0] - 6u) / 3u], p.y);
+            }
+            check(sums, "each of its points is held by its bones, whole");
+            float worst_ = 0;
+            for (const auto& n : plan.notes()) { // (white keys, down)
+                const float top = -0.40f * shape.fingers[n.finger][3][2] / 6.38f;
+                worst_ = std::max(worst_, std::fabs(lowest[(std::size_t) n.finger] - top));
+            }
+            std::printf("       the fingertips' skin at most %.2f of a key from the ivory\n", worst_);
+            check(worst_ < 0.20f, "its fingertips are on the keys they press");
+        }
     }
     // A player's: the choice made at each strike stands, and the hand is there within a moment.
     {

@@ -368,7 +368,7 @@ HandShape shapeOf(const HandPlan::Aim& aim, Hand which, float across, double clo
     }
     // The arm comes from the side when it plays far away, and the wrist takes half of the turn back.
     const float body = side * 0.5f * kWhiteKeys;
-    const Vec3 elbow { mix(middle.x, body + 8.5f, 0.42f) + 0.6f, 1.0f, middle.z + 14.5f };
+    const Vec3 elbow { mix(middle.x, body + 8.5f, 0.42f) + 0.6f, 1.4f, middle.z + 14.5f };
     const float yaw = posture::yawAt(side * aim.x, aim.open, (int) side);
     std::array<Vec3, 5> tips;
     for (std::size_t f = 0; f < 5; ++f)
@@ -378,7 +378,7 @@ HandShape shapeOf(const HandPlan::Aim& aim, Hand which, float across, double clo
     Vec3 u {}, r {}, b {}; // the hand's own axes: its back, toward the little finger, toward the wrist
     const auto put = [&](Vec3 p) { return middle + r * p.x + u * p.y + b * p.z; };
     for (int pass = 0; pass < 3; ++pass) {
-        const float slope = std::clamp(0.10f + 0.10f * (middle.y - kKnuckleHeight), -0.05f, 0.30f), roll = 0.07f;
+        const float slope = std::clamp(0.10f + 0.10f * (middle.y - kKnuckleHeight), -0.05f, 0.24f), roll = 0.07f;
         b = unit({ std::sin(yaw), -slope, std::cos(yaw) });
         r = unit(Vec3 { std::cos(yaw), -roll, -std::sin(yaw) });
         r = unit(r - b * dot(r, b));
@@ -406,7 +406,7 @@ HandShape shapeOf(const HandPlan::Aim& aim, Hand which, float across, double clo
     std::array<std::array<Vec3, 4>, 5> joints;
     for (std::size_t f = 0; f < 5; ++f) {
         const Vec3 out = f == 0 ? unit(r * -1.0f + u * 0.55f) : unit(u + r * (0.10f * ((float) f - 2.0f)));
-        bend(roots[f], tips[f], kBones[f], f == 0 ? 0.7f : 0.58f, out, joints[f]);
+        bend(roots[f], tips[f], kBones[f], f == 0 ? 0.5f : 0.35f, out, joints[f]);
     }
 
     // The scene's sides again, and the flesh.

@@ -3,6 +3,7 @@
 #include "renderer.hpp"
 
 #include "noise.hpp"
+#include "stage_hand.hpp"
 #include "stage_shaders.hpp"
 
 #include <algorithm>
@@ -36,12 +37,12 @@ Renderer::~Renderer()
     if (pKeys == 0)
         return;
     dropSized();
-    for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pDrawn, pDrawnPanel, pTurn, pHand, pHandShade })
+    for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pDrawn, pDrawnPanel, pTurn, pHand, pHandShade, pSkin })
         glDeleteProgram(p);
-    const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock, handBlock };
-    glDeleteBuffers(7, buffers);
-    const GLuint arrays[] = { meshVao, spriteVao, emptyVao };
-    glDeleteVertexArrays(3, arrays);
+    const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock, handBlock, skinBuffer, skinIndex, skinBlock };
+    glDeleteBuffers(10, buffers);
+    const GLuint arrays[] = { meshVao, spriteVao, emptyVao, skinVao };
+    glDeleteVertexArrays(4, arrays);
     glDeleteFramebuffers(1, &keyLightFbo);
     glDeleteTextures(2, keyLight);
     glDeleteFramebuffers(1, &handShadeFbo);
@@ -84,6 +85,8 @@ GLuint Renderer::program(const char* vertex, const char* fragment, bool, std::st
         glUniformBlockBinding(p, b, 1);
     if (const GLuint b = glGetUniformBlockIndex(p, "HandBlock"); b != ~0u)
         glUniformBlockBinding(p, b, 2);
+    if (const GLuint b = glGetUniformBlockIndex(p, "SkinBlock"); b != ~0u)
+        glUniformBlockBinding(p, b, 3);
     return p;
 }
 
@@ -106,6 +109,9 @@ bool Renderer::start(std::string& error)
     pTurn = program(screen_vert, turn_frag, true, error);
     pHandShade = program(screen_vert, (std::string(hands_common) + handshade_frag).c_str(), true, error);
     pHand = program(hand_vert, (std::string(hands_common) + hand_frag).c_str(), true, error);
+    pSkin = program((std::string(hands_common) + skin_vert).c_str(), (std::string(hands_common) + skin_frag).c_str(), true, error);
+    if (error.empty() && !scan.read(kHandScan, kHandScanBytes))
+        error = "the hand's scan is not whole";
     if (!error.empty())
         return false;
 
@@ -175,6 +181,28 @@ bool Renderer::start(std::string& error)
     static_assert(sizeof(HandShape) == 41 * 16);
     glBindBuffer(GL_UNIFORM_BUFFER, handBlock);
     glBufferData(GL_UNIFORM_BUFFER, 2 * sizeof(HandShape), nullptr, GL_DYNAMIC_DRAW);
+
+    // The scan the hands of flesh are made from, and where its bones go.
+    glGenVertexArrays(1, &skinVao);
+    for (GLuint* b : { &skinBuffer, &skinIndex, &skinBlock })
+        glGenBuffers(1, b);
+    glBindVertexArray(skinVao);
+    glBindBuffer(GL_ARRAY_BUFFER, skinBuffer);
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr) (scan.pointCount * sizeof(HandScan::Point)), scan.points, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, skinIndex);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr) scan.indexCount * 2, scan.indices, GL_STATIC_DRAW);
+    const auto whole_ = [](GLuint at, GLenum kind, std::size_t offset) {
+        glEnableVertexAttribArray(at);
+        glVertexAttribPointer(at, 4, kind, 0, (GLsizei) sizeof(HandScan::Point), reinterpret_cast<const void*>(offset));
+    };
+    whole_(0, GL_SHORT, offsetof(HandScan::Point, place));
+    whole_(1, GL_BYTE, offsetof(HandScan::Point, normal));
+    whole_(2, GL_UNSIGNED_BYTE, offsetof(HandScan::Point, bones));
+    whole_(3, GL_UNSIGNED_BYTE, offsetof(HandScan::Point, weights));
+    whole_(4, GL_SHORT, offsetof(HandScan::Point, skin));
+    glBindVertexArray(0);
+    glBindBuffer(GL_UNIFORM_BUFFER, skinBlock);
+    glBufferData(GL_UNIFORM_BUFFER, 2 * sizeof(HandBones), nullptr, GL_DYNAMIC_DRAW);
 
     constexpr int kCloud = 64;
     const auto cube = noiseCube(kCloud);
@@ -264,11 +292,18 @@ void Renderer::dropSized()
     asked = had = 0;
 }
 
-bool Renderer::resize(int width, int height, std::string& error)
+bool Renderer::resize(int width, int height, float smoothing, std::string& error)
 {
-    if (width == w && height == h && msFbo != 0)
+    const int level = std::clamp((int) (smoothing + 0.5f), 0, 4);
+    GLint most = 4, colours = 4;
+    glGetIntegerv(GL_MAX_SAMPLES, &most);
+    glGetIntegerv(GL_MAX_COLOR_TEXTURE_SAMPLES, &colours);
+    const int points = std::min(level == 0 ? 1 : (level & 1) != 0 ? 4 : 8, (int) std::min(most, colours));
+    whole = level >= 3;
+    if (width == w && height == h && points == samples && msFbo != 0)
         return true;
     dropSized();
+    samples = points;
     w = width;
     h = height;
     const int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
@@ -289,10 +324,10 @@ bool Renderer::resize(int width, int height, std::string& error)
     glGenRenderbuffers(1, &msDepth);
     glBindFramebuffer(GL_FRAMEBUFFER, msFbo);
     glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msColour);
-    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, kSamples, GL_RGBA16F, w, h, 1);
+    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, samples, GL_RGBA16F, w, h, 1);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msColour, 0);
     glBindRenderbuffer(GL_RENDERBUFFER, msDepth);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, kSamples, GL_DEPTH_COMPONENT24, w, h);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, msDepth);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
         error = "the graphics card refuses a smoothed picture of " + std::to_string(w) + " x " + std::to_string(h);
@@ -333,6 +368,38 @@ void Renderer::boxes(const std::vector<Box>& list, bool asSquares)
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei) list.size());
     else
         glDrawElementsInstanced(GL_TRIANGLES, meshCount, GL_UNSIGNED_SHORT, nullptr, (GLsizei) list.size());
+}
+
+/// The hands of flesh, among the keys and before the notes. One that comes or goes is seen through, but not through itself:
+/// its depth is drawn first.
+void Renderer::flesh(const Frame& f, int mirror)
+{
+    use(pSkin);
+    image(pSkin, "notesPicture", 0, flat.tex);
+    image(pSkin, "cloud", 1, cloud, GL_TEXTURE_3D);
+    glUniform1i(glGetUniformLocation(pSkin, "mirror"), mirror);
+    glBindVertexArray(skinVao);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    for (int i = 0; i < 2; ++i) {
+        const HandShape& s = f.hands[(std::size_t) i];
+        if (s.colour[3] <= 0.0f)
+            continue;
+        glUniform1i(glGetUniformLocation(pSkin, "which"), i);
+        glFrontFace((s.back[3] < 0.0f) != (mirror == 1) ? GL_CW : GL_CCW); // (a left one is a right one in a mirror)
+        if (s.colour[3] < 1.0f) {
+            glColorMask(0, 0, 0, 0);
+            glDrawElementsInstanced(GL_TRIANGLES, (GLsizei) scan.indexCount, GL_UNSIGNED_SHORT, nullptr, 1);
+            glColorMask(1, 1, 1, 1);
+            glDepthFunc(GL_LEQUAL);
+            glEnable(GL_BLEND);
+            glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        }
+        glDrawElementsInstanced(GL_TRIANGLES, (GLsizei) scan.indexCount, GL_UNSIGNED_SHORT, nullptr, 1);
+        glDepthFunc(GL_LESS);
+        glDisable(GL_BLEND);
+    }
+    glFrontFace(GL_CCW);
 }
 
 void Renderer::scene(const Frame& f, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly)
@@ -377,6 +444,8 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     b.place[0] = camera.placed ? 1.0f : 0.0f;
     b.place[1] = camera.fadeFrom;
     b.place[2] = camera.fadeTo;
+    b.place[3] = look.flesh > 0.5f ? 1.0f : 0.0f;
+    b.mood[2] = std::clamp(look.skin / 100.0f, 0.0f, 1.0f);
     glBindBuffer(GL_UNIFORM_BUFFER, frameBlock);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof b, &b);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, frameBlock);
@@ -420,6 +489,14 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 
+    const bool skinned = handsThere && look.flesh > 0.5f;
+    if (skinned) {
+        const HandBones moves[2] { bonesOf(f.hands[0], scan), bonesOf(f.hands[1], scan) };
+        glBindBuffer(GL_UNIFORM_BUFFER, skinBlock);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof moves, moves);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 3, skinBlock);
+    }
+
     const auto keyboard = [&](int mirror) {
         use(pKeys);
         image(pKeys, "notesPicture", 0, flat.tex);
@@ -446,7 +523,11 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glGenerateMipmap(GL_TEXTURE_2D);
     }
 
-    // The panel and the keyboard.
+    // The panel, the keyboard, the hands of flesh.
+    if (whole && samples > 1) { // each point of a pixel for itself
+        glEnable(GL_SAMPLE_SHADING);
+        glMinSampleShading(1.0f);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, msFbo);
     glViewport(0, 0, w, h);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -468,6 +549,8 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glEnable(GL_CULL_FACE);
     }
+    if (skinned)
+        flesh(f, 0);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, opaque.fbo);
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -518,7 +601,8 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei) f.sprites.size());
         glDepthMask(1);
     }
-    if (handsThere) { // over all of it, which they bend: the farther one first
+    glDisable(GL_SAMPLE_SHADING);
+    if (handsThere && !skinned) { // of glass: over all of it, which they bend: the farther one first
         glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, opaque.fbo);
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -563,7 +647,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     glBindFramebuffer(GL_FRAMEBUFFER, picture.fbo);
     use(pResolve);
     image(pResolve, "samples", 0, msColour, GL_TEXTURE_2D_MULTISAMPLE);
-    glUniform1i(glGetUniformLocation(pResolve, "count"), kSamples);
+    glUniform1i(glGetUniformLocation(pResolve, "count"), samples);
     glBindVertexArray(emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }

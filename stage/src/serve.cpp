@@ -104,6 +104,10 @@ int serve(const std::string& card)
     std::uint64_t answered = 0, statusNs = 0;
     double interval = 1.0 / 60.0; // between demands, as they come
     float ms = 0.0f;
+    // A smoothing the card cannot follow is given up for the lightest, until it is chosen again or the picture's size changes.
+    float asked = -1.0f, granted = 0.0f, busy = 0.0f;
+    std::uint32_t askedWidth = 0, askedHeight = 0;
+    int measured = 0;
 
     using namespace std::chrono_literals;
     for (;;) {
@@ -111,7 +115,7 @@ int serve(const std::string& card)
         if (now - statusNs > 300'000'000ull) {
             if (!channel.wanted(kIdleSeconds) || !channel.appAlive(kIdleSeconds))
                 break;
-            channel.setStatus(name, ms);
+            channel.setStatus(granted < asked ? name + ", smoothing reduced: it could not follow" : name, ms);
             statusNs = now;
         }
         pf::StageChannel::Request request;
@@ -140,7 +144,14 @@ int serve(const std::string& card)
             session.setTransport(transport);
         feed.follow(session);
 
-        if (!renderer.resize((int) request.width, (int) request.height, error)) {
+        if (look.smoothing != asked || request.width != askedWidth || request.height != askedHeight) {
+            asked = granted = look.smoothing;
+            askedWidth = request.width;
+            askedHeight = request.height;
+            measured = 0;
+            busy = 0.0f;
+        }
+        if (!renderer.resize((int) request.width, (int) request.height, granted, error)) {
             channel.setStatus("Cannot draw: " + error, 0.0f);
             channel.stageLeaves();
             return 1;
@@ -169,6 +180,11 @@ int serve(const std::string& card)
         renderer.request();
         if (std::uint8_t* pixels = channel.begin(request.width, request.height); pixels != nullptr && renderer.fetch(pixels, true))
             channel.publish(request.feedFrame);
+        if (++measured > 30) { // (past the first pictures, which wait for the shaders)
+            busy += (busy == 0.0f ? 1.0f : 0.01f) * ((float) renderer.cardMs() - busy);
+            if (measured > 300 && granted > 1.0f && busy > std::max(14.0f, (float) (interval * 900.0)))
+                granted = 1.0f;
+        }
         const float took = (float) ((double) (pf::feedClockNs() - now) * 1e-6);
         ms += (ms == 0.0f ? 1.0f : 0.05f) * (took - ms);
     }

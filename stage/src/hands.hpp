@@ -18,7 +18,7 @@ namespace pf::stage {
 /// A hand at ease with its middle knuckle at (0, kKnuckleHeight, kKnuckleZ): x toward the little finger, z toward the
 /// player. `open`: how spread it is (1 at rest: five keys next to each other; an octave about 1.7).
 namespace posture {
-inline constexpr float kKnuckleHeight = 1.55f, kKnuckleZ = 7.95f;
+inline constexpr float kKnuckleHeight = 1.75f, kKnuckleZ = 8.15f;
 struct Place { float x, z; };
 Place tipAt(int finger, float open, float yaw) noexcept; // a fingertip, from the knuckle
 float yawAt(float x, float open, int side) noexcept;     // which way the hand points there: the arm comes from the body
@@ -86,7 +86,7 @@ private:
     };
     struct Step { Grip grip; double cost = 0; int parent = -1; std::array<std::int8_t, 12> fingers {}; };
     /// The gesture at one instant: where the hand is, how spread, how high it flies, and each fingertip from the hand.
-    struct Moment { float x = 0, z = 0, open = 1, lift = 0; std::array<std::array<float, 2>, 5> tips {}; };
+    struct Moment { float x = 0, z = 0, open = 1, lift = 0, above = 0; std::array<std::array<float, 2>, 5> tips {}; };
 
     void choose(const std::vector<Note>& chord, const std::vector<Step>& from, std::vector<Step>& to) const;
     void place(const Note* notes, int count, const std::array<std::int8_t, 12>& fingers);

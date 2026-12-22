@@ -3,6 +3,7 @@
 #pragma once
 
 #include "gl.hpp"
+#include "hand_skin.hpp"
 #include "scene.hpp"
 
 #include <functional>
@@ -16,7 +17,7 @@ namespace pf::stage {
 ///   reflection there by meeting that plane, as soft as it is far (no ray traced, no noise);
 /// - the notes' light on the keys, with the black keys' shadows, in two small pictures at the keys' height;
 /// - the keyboard as the panel mirrors it, at half size;
-/// - the panel and the keyboard, then the glass notes over a copy of them (what they bend), then the sparks;
+/// - the panel, the keyboard and the hands of flesh, then the glass notes over a copy of them (what they bend), then the sparks;
 /// - the bloom, and the film's curve.
 /// A finer picture (a video) is the mean of many drawn at instants, places on the pixel and on the lens a little apart:
 /// motion blur, smooth edges, depth of field.
@@ -28,7 +29,9 @@ public:
     Renderer& operator=(const Renderer&) = delete;
 
     bool start(std::string& error);
-    bool resize(int width, int height, std::string& error);
+    /// `smoothing`: as pf::StageLook's. Several points a pixel tell the outlines apart; from 3 on each of them is drawn whole,
+    /// so that a line of light thinner than a pixel no longer crawls: as many times the card's work on what is drawn.
+    bool resize(int width, int height, float smoothing, std::string& error);
 
     struct Quality {
         int samples = 1;         // pictures averaged into one
@@ -61,17 +64,21 @@ private:
     void use(GLuint p);
     void image(GLuint p, const char* name, int unit, GLuint texture, GLenum kind = GL_TEXTURE_2D);
     void boxes(const std::vector<Box>& list, bool flat);
+    void flesh(const Frame& frame, int mirror);
     void scene(const Frame& frame, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly);
 
     int w = 0, h = 0;
-    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pDrawnPanel = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0, pHand = 0, pHandShade = 0;
-    GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0, handBlock = 0;
+    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pDrawnPanel = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0, pHand = 0, pHandShade = 0, pSkin = 0;
+    GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0, handBlock = 0, skinVao = 0, skinBuffer = 0, skinIndex = 0, skinBlock = 0;
+    HandScan scan;
     int meshCount = 0;
     GLuint msFbo = 0, msColour = 0, msDepth = 0, mirrorDepth = 0;
     Target flat, mirrorKeys, opaque, picture, sum, output, before, turned;
     GLuint keyLightFbo = 0, keyLight[2] {}, handShadeFbo = 0, handShade[2] {}, cloud = 0;
     std::vector<Target> bloom;
-    static constexpr int kSamples = 4, kLightWidth = 768, kLightDepth = 48, kShadeWidth = 1536, kShadeDepth = 192;
+    int samples = 0;     // points a pixel
+    bool whole = false;  // each of them drawn
+    static constexpr int kLightWidth = 768, kLightDepth = 48, kShadeWidth = 1536, kShadeDepth = 192;
     std::vector<Pending> pending; // a ring of three
     std::size_t asked = 0, had = 0;
     GLuint queries[4] {};

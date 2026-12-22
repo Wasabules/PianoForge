@@ -69,7 +69,7 @@ bool since(std::uint64_t ns, double seconds) noexcept
 } // namespace
 
 struct StageChannelHeader {
-    char magic[8]; // "PFSTAGE4" (a zeroed channel is a valid empty one)
+    char magic[8]; // "PFSTAGE5" (a zeroed channel is a valid empty one)
     Guarded<StageLook> look;
     Guarded<StageTransport> transport;
     Guarded<StageChannel::Request> requests[2]; // obs, window
@@ -83,7 +83,7 @@ struct StageChannelHeader {
 
 namespace {
 
-constexpr char kMagic[8] = { 'P', 'F', 'S', 'T', 'A', 'G', 'E', '4' };
+constexpr char kMagic[8] = { 'P', 'F', 'S', 'T', 'A', 'G', 'E', '5' };
 constexpr std::size_t page(std::size_t n) { return (n + 4095) & ~(std::size_t) 4095; }
 constexpr std::size_t kScoreOffset = page(sizeof(StageChannelHeader));
 constexpr std::size_t kPixelsOffset = kScoreOffset + page((std::size_t) StageChannel::kMaxNotes * sizeof(StageNote));

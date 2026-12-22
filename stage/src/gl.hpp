@@ -60,7 +60,14 @@ inline constexpr GLenum
     GL_CLAMP_TO_BORDER = 0x812D,
     GL_TEXTURE_MAX_LEVEL = 0x813D,
     GL_TEXTURE0 = 0x84C0,
+    GL_BYTE = 0x1400,
+    GL_SHORT = 0x1402,
+    GL_LESS = 0x0201,
+    GL_LEQUAL = 0x0203,
     GL_MULTISAMPLE = 0x809D,
+    GL_SAMPLE_SHADING = 0x8C36,
+    GL_MAX_COLOR_TEXTURE_SAMPLES = 0x910E,
+    GL_MAX_SAMPLES = 0x8D57,
     GL_TEXTURE_3D = 0x806F,
     GL_TEXTURE_WRAP_R = 0x8072,
     GL_REPEAT = 0x2901,
@@ -130,6 +137,7 @@ extern void (PF_GLAPI* glDeleteShader)(GLuint);
 extern void (PF_GLAPI* glDeleteSync)(GLsync);
 extern void (PF_GLAPI* glDeleteTextures)(GLsizei, const GLuint*);
 extern void (PF_GLAPI* glDeleteVertexArrays)(GLsizei, const GLuint*);
+extern void (PF_GLAPI* glDepthFunc)(GLenum);
 extern void (PF_GLAPI* glDepthMask)(GLboolean);
 extern void (PF_GLAPI* glDisable)(GLenum);
 extern void (PF_GLAPI* glDrawArrays)(GLenum, GLint, GLsizei);
@@ -164,6 +172,7 @@ extern GLuint (PF_GLAPI* glGetUniformBlockIndex)(GLuint, const GLchar*);
 extern GLint (PF_GLAPI* glGetUniformLocation)(GLuint, const GLchar*);
 extern void (PF_GLAPI* glLinkProgram)(GLuint);
 extern void* (PF_GLAPI* glMapBufferRange)(GLenum, GLintptr, GLsizeiptr, GLbitfield);
+extern void (PF_GLAPI* glMinSampleShading)(GLfloat);
 extern void (PF_GLAPI* glPixelStorei)(GLenum, GLint);
 extern void (PF_GLAPI* glReadBuffer)(GLenum);
 extern void (PF_GLAPI* glReadPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*);

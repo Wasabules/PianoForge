@@ -75,7 +75,7 @@ int main(int argc, char** argv)
     channel.appIsHere();
 
     // The music: a note of the left hand, one of the right, a second ahead.
-    channel.setLook({});
+    channel.setLook([] { pf::StageLook l; l.smoothing = 1; return l; }());
     channel.setScore({ { 1.0, 3.0, 45, 90, 1, {} }, { 1.0, 3.0, 76, 90, 2, {} } });
     const std::vector<float> silence(480, 0.0f);
     const float* out[2] = { silence.data(), silence.data() };
@@ -170,6 +170,7 @@ int main(int argc, char** argv)
     // Each mood, through the channel: a whole picture (a pixel that is no number blackens those around it).
     for (int m = 0; m < pf::stage::kMoods; ++m) {
         pf::StageLook look;
+        look.smoothing = 1;
         look.mood = (float) m;
         channel.setLook(look);
         const std::uint32_t tall = 364 + 2 * (std::uint32_t) m;
@@ -192,6 +193,7 @@ int main(int argc, char** argv)
     // piano, never.
     const auto handsSeen = [&](float mood, float hands, bool placed) {
         pf::StageLook look;
+        look.smoothing = 1;
         look.pitch = 42;
         look.mood = mood;
         look.hands = hands;
@@ -223,7 +225,41 @@ int main(int argc, char** argv)
         check(std::abs(asked.blue - none.blue) < 0.3 && std::abs(asked.orange - none.orange) < 0.3, "and none over a real piano, where the player's are");
         ask.placed = 0;
     }
-    channel.setLook({});
+    // Of skin: the colour of flesh over the keys. And each way of smoothing draws.
+    {
+        const auto drawnWith = [&](float flesh, float smoothing, std::uint32_t tall) {
+            pf::StageLook look;
+            look.pitch = 42;
+            look.hands = flesh < 0 ? 0.0f : 60.0f;
+            look.flesh = std::max(0.0f, flesh);
+            look.smoothing = smoothing;
+            channel.setLook(look);
+            demand(640, tall, 1.3 * 48000);
+            while (picture.height != tall && take(2.0)) {}
+            for (int i = 1; i <= 40; ++i) {
+                demand(640, tall, (1.3 + i * 0.016) * 48000);
+                take(1.0);
+                std::this_thread::sleep_for(14ms);
+            }
+            int of = 0;
+            for (std::size_t i = (std::size_t) (tall * 3 / 4) * 640 * 4; i < pixels.size(); i += 4) {
+                const int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
+                of += r > 90 && r - g > 15 && r - g < 90 && g - b > 5 && g - b < 70 ? 1 : 0;
+            }
+            return 100.0 * of / ((double) (tall - tall * 3 / 4) * 640);
+        };
+        const double none = drawnWith(-1, 1, 500);
+        for (int s = 0; s <= 4; ++s) {
+            const double skin = drawnWith(1, (float) s, 502 + 2 * (std::uint32_t) s);
+            std::printf("       of the colour of flesh, smoothing %d: %.1f %% (without hands %.1f)\n", s, skin, none);
+            check(skin > none + 5.0, ("hands of skin, smoothing " + std::to_string(s)).c_str());
+        }
+    }
+    {
+        pf::StageLook look;
+        look.smoothing = 1;
+        channel.setLook(look);
+    }
 
     // OBS's pace: a demand each 60th of a second, each answered before the next.
     int answered = 0, exact = 0;
