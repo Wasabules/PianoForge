@@ -241,7 +241,7 @@ Keyboard > Piano gestures: keys struck together that no piece asks for, or one k
 the MIDI keyboard, do what is chosen there (learned by playing them): arm or stop a recording (A0 + A#0 + B0 by
 default; stopped so, it ends before the gesture's notes), save the last take (C8 twice, without the gesture), play or
 pause the MIDI file (A0 twice), and in OBS through the plugin: start or stop the recording (A#7 + B7 + C8), the
-stream, add a chapter marker, change scene. The on-screen keyboard marks the gestures' keys (a dot, two for a key
+stream, add a chapter marker, change scene; and the 3D piano's next mood (A#0 twice) or the one before (B0 twice). The on-screen keyboard marks the gestures' keys (a dot, two for a key
 struck twice); the mouse over one says what it does.
 
 Audio > Stream look (OBS keyboard): the look of the OBS plugin's keyboard, set here as in OBS's properties, in tabs
@@ -268,9 +268,22 @@ dressed: glass (the plain one), water, fire, nature (vines that flower as they p
 the keys), ice and snow, liquid gold, liquid neon, cherry blossom. A chord strikes harder than its notes one by one. The
 two hands keep their own colours in all of them, and a picture stays under 5 ms on the same GeForce.
 
+Seven more are drawn, flat and in tones, as an animated film's pictures: summer sky (carp streamers before a sky of high
+clouds), festival (paper lanterns, and each strike a small firework over the river), comet (nightfall over a lake), tide
+(lights over a sea that a small train crosses), magic (ribbons, hearts and a magic circle), aura (energy, speed lines, the
+ground that cracks) and concert (light bars, a wall of light, a crowd).
+
+A mood gives way to the next in a second and a half, the new one rising from the keys. It changes with the list, with Page
+Down and Page Up, or from the piano with two gestures (*Tour...* says which moods they go through), and by itself: *When
+loud* names a mood that takes over while you play hard, and leaves a few seconds after it is calm again; the dial beside it
+says how hard.
+
+![Six of the drawn moods](docs/images/stage-moods.jpg)
+
 **On your own piano.** In OBS, with a camera that films the keys, the notes can fall on the real keyboard, and the light
-on the real keys: in the "PianoForge 3D piano" source, tick *On my own piano*, choose the camera, then *Place the corners
-with the mouse* and drag the four marks to the corners of the keys. The camera can be anywhere the keys are seen, from the
+on the real keys, behind your hands: in the "PianoForge 3D piano" source, tick *On my own piano*, choose the camera, then
+*Find the keyboard in the picture* (or drag four marks to the corners of the keys with the mouse). *Measure the camera's
+lateness* while you play makes the lights and the sound wait for the picture. Snow, rain and petals fill the whole room. The camera can be anywhere the keys are seen, from the
 side, from above, in a mirrored picture; the instrument must send its MIDI to PianoForge. Details in `obs/README.md`.
 
 File > Gallery (Ctrl+T) holds the recordings (Ctrl+R) and the takes (Ctrl+S). Each is one item, whatever its

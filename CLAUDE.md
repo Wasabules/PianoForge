@@ -22,7 +22,7 @@ ctest --preset linux-release                               # all C++ tests
 ctest --preset linux-release -R modal_engine               # one test (names: velocity_curve, mode_bank, modal_engine,
                                                            # room, sequence, upsampler, limiter, tone, piano_gestures,
                                                            # audio_feed, stream_look, plugin_host, plugin_host_lv2, stage_scene, stage_program,
-                                                           # obs_overlay, obs_plugin)
+                                                           # obs_overlay, obs_eye, obs_plugin)
 xvfb-run -a ctest --preset linux-release                   # headless Linux: plugin_host needs a display
 build/linux-gcc/app/PianoForgeApp_artefacts/Release/PianoForge
 cmake --install build/linux-gcc --component pianoforge --prefix ~/.local   # Linux: app, menu entry, icons
@@ -128,7 +128,9 @@ setting usually has to be mirrored in several places:
   music to come, the transport (audio thread, by the feed's frame), the look and the pictures; who watches (OBS
   first, else the window) asks for each picture at its own pace, naming the feed's frame it will show. The moods
   (`moods.cpp`, `living.frag.glsl` the notes, `panel.frag.glsl` the places, `keys.frag.glsl` the keys) are numbered
-  by `Mood` in `scene.hpp`, whose order the window's list (`StagePanel.cpp`) and the settings follow. On a real
+  by `Mood` in `scene.hpp`, whose order the application's list (`Stage::moodNames`) and the settings follow; from `summer`
+  on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`, `drawn_panel.frag.glsl`). `mood_turn.hpp`: the change from
+  one to another, and the mood that comes when it is played hard. On a real
   piano (`--piano x,y,...`, `Request.placed`), `placedCamera` makes the camera from the keyboard's four corners in
   the picture (`piano_placement.hpp`, shared with the OBS plugin). `app/src/Stage.cpp` feeds it and starts the
   program when someone asks; it ends by itself. Try it without the application: `pianoforge-stage --midi piece.mid
