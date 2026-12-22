@@ -134,7 +134,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         else()
             FetchContent_Declare(pipewire_headers
                 URL      https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.0.5/pipewire-1.0.5.tar.gz
-                URL_HASH SHA256=c5a5de26d684a1a84060ad7b6131654fb2835e03fccad85059be92f8e3ffe993
+                URL_HASH SHA256=345609eb6f8f9b7135e43db3af3b67f2bfa93a422feaf8c6792aceb306ccff40
                 DOWNLOAD_EXTRACT_TIMESTAMP TRUE
                 SOURCE_SUBDIR do-not-build) # the headers only
             FetchContent_MakeAvailable(pipewire_headers)
