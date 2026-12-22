@@ -4,6 +4,7 @@
 
 #include "context.hpp"
 #include "renderer.hpp"
+#include "mood_turn.hpp"
 #include "session.hpp"
 
 #include <pianoforge/audio_feed.hpp>
@@ -93,6 +94,7 @@ int serve(const std::string& card)
     std::fprintf(stderr, "drawing on %s\n", name.c_str());
 
     Session session;
+    MoodTurn mood;
     FeedFollower feed;
     pf::StageLook look;
     std::uint32_t lookSerial = 0, scoreSerial = 0;
@@ -147,6 +149,7 @@ int serve(const std::string& card)
         Look drawn;
         static_cast<pf::StageLook&>(drawn) = look;
         drawn.transparent = request.transparent != 0;
+        drawn.room = request.room;
         Camera camera;
         drawn.placed = request.placed != 0 && placedCamera(camera, request.piano, renderer.width(), renderer.height());
         if (drawn.placed)
@@ -154,7 +157,9 @@ int serve(const std::string& card)
         else // (corners that make no keyboard: the 3D one, which shows something is to be set)
             camera = makeCamera(view, look.pitch, renderer.width(), renderer.height());
         const double clock = (double) (request.ns % 3'600'000'000'000ull) * 1e-9;
-        renderer.draw([&](Frame& f, double) { buildFrame(f, layers, clock, drawn, camera); }, clock, drawn, camera, {});
+        mood.follow(look, look.moodLoud >= -0.5f ? driveOf(layers) : 0.0f, clock);
+        drawn.mood = (float) (int) mood.mood();
+        renderer.draw([&](Frame& f, double, const Look& l) { buildFrame(f, layers, clock, l, camera); }, clock, drawn, camera, {}, mood.from(), mood.progress());
         renderer.request();
         if (std::uint8_t* pixels = channel.begin(request.width, request.height); pixels != nullptr && renderer.fetch(pixels, true))
             channel.publish(request.feedFrame);

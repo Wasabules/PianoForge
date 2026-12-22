@@ -90,6 +90,8 @@ bool Renderer::start(std::string& error)
     pPanel = program(panel_vert, panel_frag, true, error);
     pNote = program(box_vert, note_frag, true, error);
     pLiving = program(box_vert, living_frag, true, error);
+    pDrawn = program(box_vert, drawn_frag, true, error);
+    pDrawnPanel = program(panel_vert, drawn_panel_frag, true, error);
     pFlat = program(flat_vert, flat_frag, true, error);
     pKeyLight = program(screen_vert, keylight_frag, true, error);
     pSprite = program(sprite_vert, sprite_frag, true, error);
@@ -97,6 +99,7 @@ bool Renderer::start(std::string& error)
     pDown = program(screen_vert, down_frag, false, error);
     pUp = program(screen_vert, up_frag, false, error);
     pFinal = program(screen_vert, final_frag, true, error);
+    pTurn = program(screen_vert, turn_frag, true, error);
     if (!error.empty())
         return false;
 
@@ -226,7 +229,7 @@ void Renderer::drop(Target& t)
 
 void Renderer::dropSized()
 {
-    for (Target* t : { &flat, &mirrorKeys, &opaque, &picture, &sum, &output })
+    for (Target* t : { &flat, &mirrorKeys, &opaque, &picture, &sum, &output, &before, &turned })
         drop(*t);
     for (Target& t : bloom)
         drop(t);
@@ -258,7 +261,8 @@ bool Renderer::resize(int width, int height, std::string& error)
     // The notes' plane is about as wide or as tall as the picture: its own has the same way up.
     const bool tall = h > w;
     if (!target(flat, tall ? 1024 : 2048, tall ? 2048 : 1024, GL_RGBA16F, true, error) || !target(mirrorKeys, hw, hh, GL_RGBA16F, true, error) || !target(opaque, w, h, GL_RGBA16F, false, error)
-        || !target(picture, w, h, GL_RGBA16F, false, error) || !target(sum, w, h, GL_RGBA32F, false, error) || !target(output, w, h, GL_RGBA8, false, error))
+        || !target(picture, w, h, GL_RGBA16F, false, error) || !target(sum, w, h, GL_RGBA32F, false, error) || !target(output, w, h, GL_RGBA8, false, error)
+        || !target(before, w, h, GL_RGBA16F, false, error) || !target(turned, w, h, GL_RGBA16F, false, error))
         return false;
     glGenRenderbuffers(1, &mirrorDepth);
     glBindRenderbuffer(GL_RENDERBUFFER, mirrorDepth);
@@ -426,10 +430,11 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     glDisable(GL_BLEND);
     if (!look.transparent) {
         glDisable(GL_CULL_FACE);
-        use(pPanel);
-        image(pPanel, "notesPicture", 0, flat.tex);
-        image(pPanel, "keysMirrored", 1, mirrorKeys.tex);
-        image(pPanel, "cloud", 2, cloud, GL_TEXTURE_3D);
+        const GLuint p = drawn(mood) ? pDrawnPanel : pPanel;
+        use(p);
+        image(p, "notesPicture", 0, flat.tex);
+        image(p, "keysMirrored", 1, mirrorKeys.tex);
+        image(p, "cloud", 2, cloud, GL_TEXTURE_3D);
         glBindVertexArray(emptyVao);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glEnable(GL_CULL_FACE);
@@ -452,7 +457,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     }
     if (!f.notes.empty()) {
         const bool living = mood != Mood::glass;
-        const GLuint p = living ? pLiving : pNote;
+        const GLuint p = drawn(mood) ? pDrawn : living ? pLiving : pNote;
         use(p);
         if (living)
             image(p, "cloud", 0, cloud, GL_TEXTURE_3D);
@@ -495,18 +500,39 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
-void Renderer::draw(const std::function<void(Frame&, double)>& build, double now, const Look& look, const Camera& camera, const Quality& quality)
+void Renderer::draw(const std::function<void(Frame&, double, const Look&)>& build, double now, const Look& look, const Camera& camera, const Quality& quality,
+                    Mood from, float progress)
 {
+    const bool turning = progress < 1.0f && from != moodOf(look);
+    Look old = look;
+    old.mood = (float) (int) from;
     glBeginQuery(GL_TIME_ELAPSED, queries[queryAt & 3u]);
     const int n = std::max(1, quality.samples);
-    GLuint result = picture.tex;
+    GLuint result = turning ? turned.tex : picture.tex;
     for (int i = 0; i < n; ++i) {
         const float u = n > 1 ? spread(i + 1, 2) - 0.5f : 0.0f, v = n > 1 ? spread(i + 1, 3) - 0.5f : 0.0f;
         const float turn = 6.2831853f * spread(i + 1, 5), radius = quality.aperture * std::sqrt(spread(i + 1, 7));
         const double at = now + quality.shutter * (n > 1 ? ((double) i + 0.5) / n - 0.5 : 0.0);
-        if (i == 0 || quality.shutter > 0.0)
-            build(frame, at);
+        if (turning) {
+            build(frame, at, old);
+            scene(frame, at, old, camera, 2.0f * u / (float) w, 2.0f * v / (float) h, n > 1 ? radius * std::cos(turn) : 0.0f, n > 1 ? radius * std::sin(turn) : 0.0f);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, picture.fbo);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, before.fbo);
+            glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        }
+        if (turning || i == 0 || quality.shutter > 0.0)
+            build(frame, at, look);
         scene(frame, at, look, camera, 2.0f * u / (float) w, 2.0f * v / (float) h, n > 1 ? radius * std::cos(turn) : 0.0f, n > 1 ? radius * std::sin(turn) : 0.0f);
+        if (turning) {
+            glBindFramebuffer(GL_FRAMEBUFFER, turned.fbo);
+            use(pTurn);
+            image(pTurn, "before", 0, before.tex);
+            image(pTurn, "after", 1, picture.tex);
+            image(pTurn, "cloud", 2, cloud, GL_TEXTURE_3D);
+            glUniform4f(glGetUniformLocation(pTurn, "turned"), progress, 0, 0, 0);
+            glBindVertexArray(emptyVao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
         if (n > 1) {
             glBindFramebuffer(GL_FRAMEBUFFER, sum.fbo);
             if (i == 0) {
@@ -516,7 +542,7 @@ void Renderer::draw(const std::function<void(Frame&, double)>& build, double now
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
             use(pUp); // (its tent on a step of nothing: a copy, times 1 / n)
-            image(pUp, "image", 0, picture.tex);
+            image(pUp, "image", 0, turning ? turned.tex : picture.tex);
             glUniform4f(glGetUniformLocation(pUp, "texel"), 0, 0, 1.0f / (float) n, 0);
             glBindVertexArray(emptyVao);
             glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -528,15 +554,15 @@ void Renderer::draw(const std::function<void(Frame&, double)>& build, double now
     // The bloom, down then up.
     glBindVertexArray(emptyVao);
     use(pDown);
-    GLuint from = result;
+    GLuint source = result;
     int fw = w, fh = h;
     for (std::size_t i = 0; i < bloom.size(); ++i) {
         glBindFramebuffer(GL_FRAMEBUFFER, bloom[i].fbo);
         glViewport(0, 0, bloom[i].w, bloom[i].h);
-        image(pDown, "image", 0, from);
+        image(pDown, "image", 0, source);
         glUniform4f(glGetUniformLocation(pDown, "texel"), 1.0f / (float) fw, 1.0f / (float) fh, i == 0 ? 1.0f : 0.0f, 0);
         glDrawArrays(GL_TRIANGLES, 0, 3);
-        from = bloom[i].tex;
+        source = bloom[i].tex;
         fw = bloom[i].w;
         fh = bloom[i].h;
     }

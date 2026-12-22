@@ -26,4 +26,12 @@ void drift(Frame& out, Mood mood, double clock, float power, float amount, const
 /// How a note's light wavers: a flame's, or the sun through water.
 float waver(Mood mood, double clock, std::uint32_t seed) noexcept;
 
+// The drawn moods' own (moods_drawn.cpp), which the above call: what comes off a note and how often, its strike, the air.
+struct Painter;
+struct Random;
+float shedEvery(Mood mood) noexcept; // seconds
+void shedDrawn(const Painter& paint, Mood mood, Random& r, Vec3 from, float t, const Strike& s, float light);
+void strikeDrawn(const Painter& paint, Mood mood, Random& r, Vec3 foot, const Strike& s, float hard, float light, float amount);
+void driftDrawn(const Painter& paint, Mood mood, double clock, float power, float amount, const Camera& camera);
+
 } // namespace pf::stage

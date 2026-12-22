@@ -21,7 +21,7 @@ vec3 dress(int kind, inout vec3 albedo, inout vec3 m, inout float varnish, float
 	vec3 shine = vec3(0.0);
 	float back = clamp(1.0 - world.z / kKeyLength, 0.0, 1.0), joint = black ? 0.285 - abs(world.x - boxCentre.x) : 0.483 - abs(world.x - boxCentre.x);
 	vec4 a = noise(vec3(world.x * 0.11, world.y * 0.2, world.z * 0.11)), b = noise(vec3(world.x * 0.37, 0.3, world.z * 0.37));
-	if (what == 1 || what == 5) { // wet: a film, drops standing on it
+	if (what == 1 || what == 5 || what == 13) { // wet: a film, drops standing on it
 		vec2 q = world.xz * 3.1, id = floor(q);
 		float h = hash(id), r = 0.10 + 0.26 * fract(h * 17.0);
 		vec2 at = fract(q) - 0.5 - 0.2 * vec2(sin(h * 40.0), cos(h * 70.0));
@@ -38,7 +38,7 @@ vec3 dress(int kind, inout vec3 albedo, inout vec3 m, inout float varnish, float
 		albedo = mix(albedo, mix(vec3(0.030, 0.075, 0.012), vec3(0.090, 0.150, 0.020), b.g), moss);
 		m = normalize(m + (noise(world * 1.3).rag - 0.5) * 0.9 * moss);
 		varnish = 1.0 - moss;
-	} else if (what == 4) { // stars in the varnish
+	} else if (what == 4 || what == 12) { // stars in the varnish
 		vec2 q = world.xz * 4.0, id = floor(q);
 		float h = hash(id);
 		vec2 at = fract(q) - 0.5 - 0.6 * (vec2(fract(h * 71.0), fract(h * 113.0)) - 0.5);
@@ -56,8 +56,8 @@ vec3 dress(int kind, inout vec3 albedo, inout vec3 m, inout float varnish, float
 		albedo = mix(albedo, vec3(0.55, 0.30, 0.055), g);
 		varnish = 1.0 + 7.0 * g;
 		shine = vec3(0.9, 0.48, 0.10) * g * (0.04 + 0.25 * pulse.w);
-	} else if (what == 8) { // light between the keys
-		vec3 line = mix(vec3(0.05, 0.75, 1.0), vec3(1.0, 0.08, 0.75), 0.5 + 0.5 * sin(world.x * 0.24 + time_() * 0.5));
+	} else if (what == 8 || what == 16) { // light between the keys
+		vec3 line = what == 16 ? pulse.rgb * 0.9 + 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + world.x * 0.02 - time_() * 0.12)) : mix(vec3(0.05, 0.75, 1.0), vec3(1.0, 0.08, 0.75), 0.5 + 0.5 * sin(world.x * 0.24 + time_() * 0.5));
 		shine = line * smoothstep(0.050, 0.0, joint) * (0.16 + 0.8 * pulse.w) * (black ? 1.2 : 0.40) * (0.35 + 0.65 * top);
 		varnish = 1.6;
 	} else if (what == 9) { // petals fallen there
@@ -70,6 +70,22 @@ vec3 dress(int kind, inout vec3 albedo, inout vec3 m, inout float varnish, float
 			albedo = mix(albedo, mix(vec3(0.80, 0.33, 0.45), vec3(0.88, 0.62, 0.68), y), petal);
 			varnish *= 1.0 - 0.85 * petal;
 		}
+	} else if (what == 10) { // the shade of leaves, moving
+		float leaf = smoothstep(0.47, 0.60, noise(vec3(world.x * 0.105 + 0.010 * sin(time_() * 0.9), 0.2, world.z * 0.120 + 0.008 * sin(time_() * 1.3))).b * 0.6 + noise(vec3(world.x * 0.04, 0.6, world.z * 0.05)).g * 0.4);
+		shine = albedo * vec3(0.40, 0.36, 0.25) * leaf * (0.25 + 0.75 * top);
+	} else if (what == 11) { // the lanterns over it
+		float lamp = exp(-sq((fract(world.x / 6.5 + 0.3) - 0.5) * 3.4)) * (0.92 + 0.08 * sin(time_() * 7.0 + floor(world.x / 6.5) * 9.0));
+		shine = albedo * vec3(0.55, 0.20, 0.055) * lamp * (0.3 + 0.7 * top) + (black ? vec3(0.055, 0.004, 0.003) : vec3(0.0)) * top;
+	} else if (what == 14) { // mother-of-pearl, and plum with glitter
+		vec3 pearl = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + world.x * 0.045 + world.z * 0.09 + a.r * 0.8 + dot(m, vec3(0.3))));
+		albedo = black ? vec3(0.060, 0.010, 0.045) : mix(albedo, albedo * (0.75 + 0.45 * pearl) * vec3(1.0, 0.88, 0.96), 0.75);
+		float h = hash(floor(world.xz * 18.0));
+		shine = (vec3(1.0, 0.75, 0.9) * step(black ? 0.93 : 0.985, h) * pow(0.5 + 0.5 * sin(time_() * (1.5 + 2.0 * h) + h * 700.0), 8.0) * 0.9) * top;
+		varnish = 1.5;
+	} else if (what == 15) { // cracks that light up at each blow
+		float crack = smoothstep(0.030, 0.010, abs(noise(vec3(world.x * 0.075, 0.6, world.z * 0.060)).r - 0.5 + 0.10 * (b.r - 0.5))) * top;
+		albedo *= 1.0 - 0.65 * crack;
+		shine = (pulse.rgb * 1.6 + vec3(0.10, 0.03, 0.09)) * crack * (0.25 + 0.75 * back);
 	}
 	return shine;
 }

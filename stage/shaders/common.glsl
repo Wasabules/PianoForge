@@ -7,7 +7,8 @@ layout(std140) uniform FrameBlock {
 	vec4 area;      // the notes' plane as drawn into its own picture: x0, x1, y0, y1
 	vec4 misc;      // time, width, height, how many lights
 	vec4 look;      // reflection, transparent, texels a key in the notes' picture, the light's power
-	vec4 mood;      // which (0 glass, 1 water, 2 fire, 3 nature, 4 cosmos, 5 storm, 6 ice, 7 gold, 8 neon, 9 blossom),
+	vec4 mood;      // which (0 glass, 1 water, 2 fire, 3 nature, 4 cosmos, 5 storm, 6 ice, 7 gold, 8 neon, 9 blossom,
+	                // 10 summer, 11 festival, 12 comet, 13 tide, 14 magic, 15 aura, 16 concert),
 	                // then the picture's top on the panel
 	vec4 pulse;     // what was just struck, as a light on the whole place; w: its force
 	vec4 placing;   // x: over a real piano; the heights the notes appear between

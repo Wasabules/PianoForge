@@ -2,7 +2,7 @@
 
 #include "moods.hpp"
 
-#include "random.hpp"
+#include "painter.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -11,47 +11,13 @@ namespace pf::stage {
 
 namespace {
 
-constexpr float kTurn = 6.2831853f;
-
-struct Air { // where something light goes: thrown, slowed by the air, lifted or pulled, and carried by its eddies
-    Vec3 from, thrown;
-    float drag = 2.0f, lift = 0.4f, eddy = 0.2f, phase = 0.0f, pace = 2.0f;
-    Vec3 at(float t) const
-    {
-        const float e = (1.0f - std::exp(-drag * t)) / drag, grown = eddy * std::min(t, 1.5f);
-        return { from.x + thrown.x * e + grown * (std::sin(pace * t + phase) + 0.5f * std::sin(2.3f * pace * t + 2.1f * phase)),
-                 from.y + thrown.y * e + lift * t + 0.4f * grown * std::sin(1.7f * pace * t + 3.3f * phase),
-                 from.z + thrown.z * e + 0.6f * grown * std::cos(0.8f * pace * t + phase) };
-    }
-};
-
-struct Painter {
-    Frame& out;
-    float reach;
-    void put(Vec3 p, float size, Vec3 way, SpriteKind kind, Vec3 colour, float light, float seed) const
-    {
-        if (light > 0.003f && p.y < reach + 1.0f && p.y > -2.0f)
-            out.sprites.push_back({ { p.x, p.y, p.z }, size, { way.x, way.y, way.z }, (float) kind, { colour.x * light, colour.y * light, colour.z * light }, seed });
-    }
-    void moving(const Air& a, float t, float size, SpriteKind kind, Vec3 colour, float light) const
-    {
-        const Vec3 p = a.at(t), q = a.at(std::max(0.0f, t - 0.016f));
-        put(p, size, { p.x - q.x, p.y - q.y, p.z - q.z }, kind, colour, light, a.phase);
-    }
-    /// A petal or a leaf: which way it points, how much it faces us, turning over as it goes.
-    void turning(Vec3 p, float size, float t, float phase, float pace, SpriteKind kind, Vec3 colour, float light) const
-    {
-        put(p, size, { phase * 3.0f + 0.9f * std::sin(pace * 0.6f * t + phase), std::cos(pace * t + phase * 2.0f), 0.0f }, kind, colour, light, phase);
-    }
-};
-
-Vec3 pale(Vec3 c, float w) { return { c.x + w, c.y + w, c.z + w }; }
-float fade(float t, float life, float in = 0.12f) { return std::clamp(t / (in * life), 0.0f, 1.0f) * std::pow(std::clamp(1.0f - t / life, 0.0f, 1.0f), 1.2f); }
-Vec3 leafGreen(float u) { return { 0.10f + 0.22f * u, 0.42f, 0.05f }; }
-
 /// One thing that comes off a note at a time: `t` seconds ago, from `from`.
 void shed(const Painter& paint, Mood mood, Random& r, Vec3 from, float t, const Strike& s, float light)
 {
+    if (drawn(mood)) {
+        shedDrawn(paint, mood, r, from, t, s, light);
+        return;
+    }
     const float phase = kTurn * r.uniform();
     if (mood == Mood::water) {
         const float life = r.between(1.0f, 2.4f), size = r.between(0.05f, 0.15f);
@@ -123,6 +89,8 @@ void shed(const Painter& paint, Mood mood, Random& r, Vec3 from, float t, const 
 
 } // namespace
 
+static void driftIn(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera);
+
 float waver(Mood mood, double clock, std::uint32_t seed) noexcept
 {
     const float t = (float) std::fmod(clock, 3600.0), p = (float) (seed % 1000u) * 0.0063f;
@@ -134,6 +102,12 @@ float waver(Mood mood, double clock, std::uint32_t seed) noexcept
         const float beat = 3.1f * t + 5.0f * p, u = beat - std::floor(beat);
         return 0.78f + 0.55f * std::exp(-5.0f * u) * (0.6f + 0.4f * std::sin(55.0f * u));
     }
+    if (mood == Mood::aura) { // drawn: another light at each drawing
+        const float u = std::sin(std::floor(12.0f * t) * 12.9898f + p) * 43758.5f;
+        return 0.86f + 0.28f * (u - std::floor(u));
+    }
+    if (mood == Mood::festival) // flames in paper
+        return 1.0f + 0.05f * std::sin(9.1f * t + p) + 0.04f * std::sin(14.3f * t + 2.7f * p);
     if (mood == Mood::neon) // a tube that crackles now and then
         return std::sin(1.7f * t + 9.0f * p) > 0.985f && std::sin(90.0f * t) > 0.0f ? 0.55f : 1.0f + 0.04f * std::sin(6.0f * t + p);
     return mood == Mood::cosmos ? 1.0f + 0.10f * std::sin(2.2f * t + p) : 1.0f;
@@ -146,7 +120,7 @@ void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, 
 
     // What comes off it on its way: each leaves the note where it was then, and stays in the air as it goes on.
     if (s.bar && amount > 0.0f && s.y0 < camera.reach) {
-        const float each = (mood == Mood::nature || mood == Mood::blossom ? 0.17f : mood == Mood::water || mood == Mood::storm || mood == Mood::neon ? 0.13f : mood == Mood::ice || mood == Mood::gold ? 0.10f : 0.075f) / std::max(0.05f, amount);
+        const float each = (drawn(mood) ? shedEvery(mood) : mood == Mood::nature || mood == Mood::blossom ? 0.17f : mood == Mood::water || mood == Mood::storm || mood == Mood::neon ? 0.13f : mood == Mood::ice || mood == Mood::gold ? 0.10f : 0.075f) / std::max(0.05f, amount);
         const float height = std::max(0.1f, s.length * s.speed);
         const float since = s.falling ? s.age + (camera.top + 1.0f) / std::max(0.5f, s.speed) : s.age - s.length; // since it came in (or, rising, left its key)
         const int last = (int) std::floor(since / each);
@@ -171,14 +145,16 @@ void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, 
     amount *= 1.0f + 0.22f * more;
     if (s.lowest && s.chord > 0.85f && age < 1.1f) {
         const float force = std::min(1.6f, s.chord - 0.55f), wave = 1.0f - std::exp(-2.8f * age);
-        const bool flat = mood == Mood::water || mood == Mood::storm || mood == Mood::ice || mood == Mood::blossom;
+        const bool flat = mood == Mood::water || mood == Mood::storm || mood == Mood::ice || mood == Mood::blossom || mood == Mood::tide;
         paint.put({ s.x + 2.0f, kStrikeLine + (flat ? 0.02f : 0.4f), kNotePlane + 0.4f }, 1.0f + 13.0f * std::sqrt(force) * wave, { flat ? 0.13f : 0.55f, 0.022f, 0 }, SpriteKind::ring, pale(s.colour, 0.12f),
                   0.75f * power * force * std::pow(1.0f - age / 1.1f, 2.2f), 0.0f);
         paint.put({ s.x + 2.0f, kStrikeLine + 0.6f, kNotePlane - 0.2f }, 7.0f * std::sqrt(force), {}, SpriteKind::glow, s.colour, 0.16f * power * force * std::exp(-age / 0.12f), 0.0f);
     }
     const Vec3 foot { s.x, kStrikeLine, kNotePlane + 0.35f };
     if (age < 3.2f) {
-        if (mood == Mood::water) {
+        if (drawn(mood))
+            strikeDrawn(paint, mood, r, foot, s, hard, light, amount);
+        else if (mood == Mood::water) {
             const int drops = (int) std::lround(amount * (12.0f + 46.0f * s.strength));
             for (int i = 0; i < drops; ++i) { // a crown, falling back
                 const float side = r.normal(), up = r.between(3.0f, 10.5f) * hard, depth = r.normal(), late = 0.05f * r.uniform(), size = r.between(0.022f, 0.075f), phase = r.uniform();
@@ -346,16 +322,60 @@ void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, 
     }
 
     // While it sounds: a stream from the key.
-    const float each = (mood == Mood::nature || mood == Mood::blossom ? 0.13f : mood == Mood::water || mood == Mood::neon ? 0.085f : mood == Mood::storm || mood == Mood::ice || mood == Mood::gold ? 0.06f : 0.035f) / std::max(0.05f, amount), sounding = std::min(age, s.length);
+    const float each = (drawn(mood) ? 0.6f * shedEvery(mood) : mood == Mood::nature || mood == Mood::blossom ? 0.13f : mood == Mood::water || mood == Mood::neon ? 0.085f : mood == Mood::storm || mood == Mood::ice || mood == Mood::gold ? 0.06f : 0.035f) / std::max(0.05f, amount), sounding = std::min(age, s.length);
     for (int i = std::max(0, (int) ((age - 3.0f) / each)); amount > 0.0f && (float) i * each < sounding; ++i) {
         Random own(s.seed * 7919u + (std::uint32_t) i);
         shed(paint, mood, own, { s.x + half * 1.3f * (2.0f * own.uniform() - 1.0f), kStrikeLine + 0.1f, kNotePlane + 0.3f + 0.3f * own.normal() }, age - (float) i * each, s, light);
     }
 }
 
+/// Over a real piano, the mood's air is the room's: what drifts before the panel of the 3D one is spread through all
+/// that the camera sees, from half as far as the keys to beyond them, going down (or up) the picture whatever its angle.
+static void fillRoom(Frame& out, std::size_t first, const Camera& camera)
+{
+    const float tall = camera.top + 2.0f;
+    for (std::size_t i = first; i < out.sprites.size(); ++i) {
+        Sprite& s = out.sprites[i];
+        const auto kind = (SpriteKind) (int) s.kind;
+        if (kind == SpriteKind::ring) // it lies on the keys: there it stays
+            continue;
+        const float away = camera.focus * (1.45f - 0.95f * std::clamp((s.position[2] + 0.6f) / 4.6f, 0.0f, 1.0f));
+        const float wide = 1.12f * away * camera.tanX, high = 1.12f * away * camera.tanY, x = (2.0f * (s.position[0] + 3.0f) / 58.0f - 1.0f) * wide, y = (2.0f * s.position[1] / tall - 1.0f) * high;
+        const auto spread = [&](float right, float up, float ahead, float* to) {
+            to[0] = camera.right.x * right + camera.up.x * up + camera.forward.x * ahead;
+            to[1] = camera.right.y * right + camera.up.y * up + camera.forward.y * ahead;
+            to[2] = camera.right.z * right + camera.up.z * up + camera.forward.z * ahead;
+        };
+        spread(x, y, away, s.position);
+        s.position[0] += camera.eye.x;
+        s.position[1] += camera.eye.y;
+        s.position[2] += camera.eye.z;
+        if (kind == SpriteKind::spark || kind == SpriteKind::drop)
+            spread(s.way[0] * 2.0f * wide / 58.0f, s.way[1] * 2.0f * high / tall, 0.0f, s.way);
+        for (float& c : s.colour) // (a camera's picture is busier than a panel of lacquer: larger and brighter than there)
+            c *= 1.7f;
+        s.size *= -1.7f; // (in the room: it does not appear with the notes, and no key hides it)
+    }
+}
+
 void drift(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera)
 {
+    if (!camera.placed) {
+        driftIn(out, mood, clock, power, amount, camera);
+        return;
+    }
+    const std::size_t first = out.sprites.size();
+    driftIn(out, mood, clock, power, amount, camera);
+    fillRoom(out, first, camera);
+}
+
+static void driftIn(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera)
+{
     const Painter paint { out, camera.reach };
+    if (drawn(mood)) {
+        driftDrawn(paint, mood, clock, power, amount, camera);
+        return;
+    }
     const float t = (float) std::fmod(clock, 3600.0), tall = camera.top + 2.0f;
     Random r(4242u);
     const int count = (int) (amount * (mood == Mood::water ? 70.0f : mood == Mood::fire ? 130.0f : mood == Mood::storm ? 420.0f : mood == Mood::ice ? 330.0f : mood == Mood::gold ? 120.0f : mood == Mood::neon ? 50.0f : mood == Mood::blossom ? 90.0f : 60.0f));

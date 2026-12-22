@@ -64,6 +64,37 @@ void main()
 			vec2 s = abs(q);
 			c *= (0.030 / (s.x * 9.0 * (1.0 + 14.0 * s.y) + 0.028) * exp(-s.y * 3.4) + 0.030 / (s.y * 9.0 * (1.0 + 14.0 * s.x) + 0.028) * exp(-s.x * 3.4)) * 0.6 + 2.5 * exp(-r2 * 90.0);
 			c *= sq(1.0 - r2);
+		} else if (kind > 18.5) { // a piece of coloured paper
+			float cover = smoothstep(1.0, 0.92, abs(q.x) * 1.45) * smoothstep(1.0, 0.92, abs(q.y) * 1.25);
+			c *= cover * (0.7 + 0.3 * step(0.0, q.x + q.y));
+			a = cover * clamp(dot(colour.rgb, vec3(3.0)), 0.0, 1.0);
+		} else if (kind > 17.5) { // a blow: a star of uneven points, white, then its colour
+			float turn_ = atan(q.y, q.x) / 6.28318 * 11.0, id = floor(turn_), long_ = 0.45 + 0.55 * hash(vec2(id, seed));
+			float edge = 0.20 + (long_ - 0.20) * pow(1.0 - abs(fract(turn_) - 0.5) * 2.0, 1.6), cover = 1.0 - smoothstep(edge - 0.02, edge + 0.02, r);
+			c = mix(c * 1.1, vec3(dot(c, vec3(0.5))) + c, 1.0 - smoothstep(edge * 0.55, edge * 0.62, r)) * cover + c * 0.10 * exp(-r * 4.0) * (1.0 - r);
+			a = cover * clamp(dot(colour.rgb, vec3(1.0)), 0.0, 1.0);
+		} else if (kind > 16.5) { // a magic circle: rings, a star of six, signs
+			float w = 0.012 + fwidth(r), turn_ = extra.y, on = smoothstep(w, 0.0, abs(r - 0.92)) + smoothstep(w, 0.0, abs(r - 0.80)) + 0.7 * smoothstep(w, 0.0, abs(r - 0.36));
+			for (int i = 0; i < 2; i++) {
+				float t = turn_ + 3.14159 * float(i);
+				vec2 s = mat2(cos(t), -sin(t), sin(t), cos(t)) * q;
+				on += smoothstep(w, 0.0, abs(max(-s.y, max(0.866 * s.x + 0.5 * s.y, -0.866 * s.x + 0.5 * s.y)) - 0.40)) * step(r, 0.81);
+			}
+			float sign_ = (atan(q.y, q.x) - turn_) / 6.28318 * 24.0;
+			on += smoothstep(0.05, 0.03, abs(r - 0.86)) * step(0.3, abs(fract(sign_) - 0.5) * 2.0) * step(0.4, hash(vec2(floor(sign_ * 3.0), 5.0))) * 0.8;
+			c = c * (on + 0.10 * (1.0 - r));
+		} else if (kind > 14.5 && kind < 15.5) { // a heart
+			vec2 p = vec2(abs(q.x), q.y + 0.72) * 0.72;
+			float d = p.y + p.x > 1.0 ? length(p - vec2(0.25, 0.75)) - 0.3536 : sqrt(min(dot(p - vec2(0.0, 1.0), p - vec2(0.0, 1.0)), dot(p - 0.5 * max(p.x + p.y, 0.0), p - 0.5 * max(p.x + p.y, 0.0)))) * sign(p.x - p.y);
+			float cover = 1.0 - smoothstep(-0.02, 0.03, d);
+			c = c * cover * (0.70 + 0.5 * step(0.05, q.y - q.x * 0.5)) + vec3(dot(c, vec3(0.4))) * exp(-dot(q - vec2(-0.35, 0.30), q - vec2(-0.35, 0.30)) * 40.0) + c * 0.12 * exp(-max(d, 0.0) * 8.0) * (1.0 - r);
+			a = cover * clamp(dot(colour.rgb, vec3(2.0)), 0.0, 1.0);
+		} else if (kind > 15.5) { // a seed on its parachute
+			float turn_ = atan(q.x, q.y + 0.1), hair = smoothstep(0.25, 0.0, abs(fract(turn_ * 3.2) - 0.5)) * step(abs(turn_), 1.25), l = length(q + vec2(0.0, 0.1));
+			float on = hair * smoothstep(0.95, 0.75, l) * step(-0.1, q.y) * 0.75 + exp(-sq((l - 0.88) / 0.10)) * step(abs(turn_), 1.25) * 0.6;
+			on += smoothstep(0.05, 0.02, abs(q.x)) * step(-0.85, q.y) * step(q.y, -0.05) * 0.8 + smoothstep(0.20, 0.10, length((q + vec2(0.0, 0.85)) * vec2(1.6, 0.8)));
+			c *= on;
+			a = 0.6 * clamp(on, 0.0, 1.0) * clamp(dot(colour.rgb, vec3(2.0)), 0.0, 1.0);
 		} else if (kind > 13.5) { // a snowflake: six arms and their barbs; a far one is a soft dot
 			float turn_ = atan(q.y, q.x), sixth = abs(mod(turn_ + 0.5236, 1.0472) - 0.5236);
 			vec2 s = r * vec2(cos(sixth), sin(sixth));

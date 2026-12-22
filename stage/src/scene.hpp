@@ -57,14 +57,19 @@ struct Layer {
 };
 
 /// What the notes are made of, and with it what they throw up, and what is behind them.
-enum class Mood { glass, water, fire, nature, cosmos, storm, ice, gold, neon, blossom };
-inline constexpr const char* kMoodNames[] = { "glass", "water", "fire", "nature", "cosmos", "storm", "ice", "gold", "neon", "blossom" };
-inline constexpr int kMoods = 10;
+/// From `summer` on they are drawn, flat and in tones, as an animated film's pictures: carp streamers under a summer sky,
+/// lanterns and fireworks, a comet at nightfall, wisps over the tide, ribbons and a magic circle, an aura, a concert.
+enum class Mood { glass, water, fire, nature, cosmos, storm, ice, gold, neon, blossom, summer, festival, comet, tide, magic, aura, concert };
+inline constexpr const char* kMoodNames[] = { "glass", "water", "fire", "nature", "cosmos", "storm", "ice", "gold", "neon", "blossom",
+                                              "summer", "festival", "comet", "tide", "magic", "aura", "concert" };
+inline constexpr int kMoods = 17;
+inline constexpr bool drawn(Mood mood) noexcept { return mood >= Mood::summer; }
 
 /// The look (pianoforge/stage_channel.hpp), and what depends on who watches.
 struct Look : pf::StageLook {
     bool transparent = false; // no panel: over a camera's picture
     bool placed = false;      // over a real piano in it: no keyboard either, only its keys' light
+    float room = 1.0f;        // and how much of the mood's air fills that picture
 };
 
 inline Mood moodOf(const Look& look) noexcept { return !(look.mood >= 0.5f) || look.mood >= (float) kMoods - 0.5f ? Mood::glass : (Mood) (int) (look.mood + 0.5f); }
@@ -106,8 +111,9 @@ struct Box {
 struct Light { float x, y0, y1, width; float colour[3], pad; };
 /// What flies: a spark (drawn out along its way), a strike's flare, a mote, a shaft of light, a drop, a bubble, a petal
 /// or a leaf (way: which way it points, how much it faces us), a ring (way: how flat, how thick), smoke, a star, a glow, a stroke of
-/// lightning (standing on the keys, as a shaft), a splinter of ice (as a petal), a snowflake.
-enum class SpriteKind { spark, flare, mote, shaft, drop, bubble, petal, leaf, ring, puff, star, glow, bolt, shard, flake };
+/// lightning (standing on the keys, as a shaft), a splinter of ice (as a petal), a snowflake, a heart, a seed on its
+/// parachute, a magic circle (as a ring), a blow as it is drawn (a jagged star), a piece of coloured paper.
+enum class SpriteKind { spark, flare, mote, shaft, drop, bubble, petal, leaf, ring, puff, star, glow, bolt, shard, flake, heart, seed, seal, impact, paper };
 struct Sprite { float position[3], size; float way[3], kind; float colour[3], seed; };
 
 struct Frame {

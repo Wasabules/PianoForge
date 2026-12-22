@@ -31,7 +31,9 @@ struct StageLook {
     float range = 88, rangeFirst = 36, rangeLast = 96, followOctaves = 3; // as the stream look's: -1 follows, 0 from-to
     float secondsAhead = 3, pitch = 26;
     float motion = 0;      // 0: the notes fall when the music is known, rise when played live; 1: always rise
-    float mood = 0;        // what the notes are made of: 0 glass, 1 water, 2 fire, 3 nature, 4 cosmos, 5 storm, 6 ice, 7 gold, 8 neon, 9 blossom
+    float mood = 0;        // what the notes are made of, and the place: a number of the stage's list (stage/src/scene.hpp, Mood)
+    float moodLoud = -1;   // the mood that takes over while it is played hard (-1: none)...
+    float moodForce = 50;  // ...and how hard that is, 0 to 100
     float offsetMs = 0;    // the pictures later (positive) than the sound
     bool operator==(const StageLook&) const = default;
 };
@@ -78,6 +80,8 @@ public:
         std::uint32_t placed = 0; // over a real piano a camera films: only the notes and their lights, where `piano` says
         double feedFrame = 0.0; // the feed's frame heard when the picture will be seen
         PianoPlacement piano;
+        float room = 1;         // over a real piano: how much falls, rises or flies through the whole picture
+        std::uint32_t reserved = 0;
         std::uint64_t ns = 0;   // when it was asked (set by ask())
     };
     void ask(Viewer viewer, Request request) noexcept;

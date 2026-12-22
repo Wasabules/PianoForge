@@ -2,6 +2,7 @@
 
 // The stage's scene, without a graphics card: where the notes and the keys are at an instant, the camera, and what
 // the live session makes of the music to come and of the keys played.
+#include "mood_turn.hpp"
 #include "session.hpp"
 
 #include <cmath>
@@ -205,6 +206,77 @@ int main()
         check(same, "every mood the same at the same instant");
         check(numbers, "and all of it somewhere");
         check(std::size(kMoodNames) == (std::size_t) kMoods, "a name for each");
+    }
+
+    // From a mood to another: in a second and a half, one at a time; by itself when it is played hard, for long enough.
+    {
+        MoodTurn turn;
+        pf::StageLook l;
+        l.mood = (float) Mood::water;
+        turn.follow(l, 0.0f, 10.0);
+        check(turn.mood() == Mood::water && turn.progress() == 1.0f, "the first mood is there at once");
+        l.mood = (float) Mood::fire;
+        turn.follow(l, 0.0f, 11.0);
+        turn.follow(l, 0.0f, 11.75);
+        check(turn.mood() == Mood::fire && turn.from() == Mood::water && std::fabs(turn.progress() - 0.5f) < 0.01f, "half-way from one mood to the next");
+        l.mood = (float) Mood::ice;
+        turn.follow(l, 0.0f, 12.0);
+        const bool waits = turn.mood() == Mood::fire;
+        turn.follow(l, 0.0f, 12.6);
+        check(waits && turn.mood() == Mood::ice && turn.from() == Mood::fire, "a third one waits for the second to be there");
+
+        NoteList soft, hard;
+        std::vector<Note> a, b;
+        for (int i = 0; i < 200; ++i) {
+            a.push_back({ i * 0.25, i * 0.25 + 0.2, (std::uint8_t) (60 + i % 12), 45 });
+            for (int k = 0; k < 4; ++k)
+                b.push_back({ i * 0.25, i * 0.25 + 0.2, (std::uint8_t) (40 + 4 * k + i % 12), 112 });
+        }
+        soft.set(a);
+        hard.set(b);
+        const float calm = driveOf({ { &soft, 20.0, 1.0, Motion::falling } }), full = driveOf({ { &hard, 20.0, 1.0, Motion::falling } });
+        std::printf("       drive: %.2f played softly, %.2f in loud chords\n", calm, full);
+        l.mood = (float) Mood::water;
+        l.moodLoud = (float) Mood::storm;
+        MoodTurn by;
+        double t = 0.0;
+        const auto play = [&](float drive, double seconds) { for (const double end = t + seconds; t < end; t += 0.02) by.follow(l, drive, t); };
+        play(calm, 5.0);
+        const bool stays = by.mood() == Mood::water;
+        play(full, 0.3);
+        play(calm, 1.0);
+        const bool oneChord = by.mood() == Mood::water;
+        play(full, 3.0);
+        const bool taken = by.mood() == Mood::storm;
+        play(calm, 3.0);
+        const bool holds = by.mood() == Mood::storm;
+        play(calm, 6.0);
+        check(stays && oneChord && taken && holds && by.mood() == Mood::water, "the loud mood: not for a chord, not lost for a breath, gone when it is calm again");
+    }
+
+    // The room over a real piano: what drifts is spread through the whole picture, seen from anywhere.
+    for (const pf::PianoPlacement& piano : { pf::PianoPlacement { { 0.1727f, 0.5021f, 0.8052f, 0.8958f, 0.7708f, 1.0417f, 0.1089f, 0.5563f } }, pf::PianoPlacement { { 0.1f, 0.70f, 0.9f, 0.70f, 0.92f, 0.82f, 0.08f, 0.82f } } }) {
+        Camera c;
+        Look snow;
+        snow.mood = (float) Mood::ice;
+        snow.placed = snow.transparent = true;
+        Frame air;
+        NoteList none;
+        const bool there = placedCamera(c, piano, 1920, 1080);
+        buildFrame(air, { { &none, 0.0, 1.0, Motion::falling } }, 5.0, snow, c);
+        int quarter[4] {}, all = 0;
+        for (const Sprite& s : air.sprites) {
+            if (s.size >= 0.0f)
+                continue;
+            const auto& m = c.projection;
+            const auto row = [&](std::size_t r) { return m[r] * s.position[0] + m[4 + r] * s.position[1] + m[8 + r] * s.position[2] + m[12 + r]; };
+            if (row(3) > 0.0f && std::fabs(row(0)) < row(3) && std::fabs(row(1)) < row(3)) {
+                ++quarter[(row(0) > 0.0f ? 1 : 0) + (row(1) > 0.0f ? 2 : 0)];
+                ++all;
+            }
+        }
+        std::printf("       snow in the room: %d flakes seen, %d %d %d %d by quarter\n", all, quarter[0], quarter[1], quarter[2], quarter[3]);
+        check(there && all > 150 && std::min({ quarter[0], quarter[1], quarter[2], quarter[3] }) > all / 7, "the snow falls in the whole room");
     }
 
     // Which hand, for music that does not say.

@@ -69,7 +69,7 @@ bool since(std::uint64_t ns, double seconds) noexcept
 } // namespace
 
 struct StageChannelHeader {
-    char magic[8]; // "PFSTAGE2" (a zeroed channel is a valid empty one)
+    char magic[8]; // "PFSTAGE3" (a zeroed channel is a valid empty one)
     Guarded<StageLook> look;
     Guarded<StageTransport> transport;
     Guarded<StageChannel::Request> requests[2]; // obs, window

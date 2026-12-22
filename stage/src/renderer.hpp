@@ -35,8 +35,11 @@ public:
         double shutter = 0.0;    // seconds the shutter stays open
         float aperture = 0.0f;   // the lens's radius, in keys
     };
-    /// Draws the picture at `now`; `build` fills the scene at an instant (called once a sample).
-    void draw(const std::function<void(Frame&, double)>& build, double now, const Look& look, const Camera& camera, const Quality& quality);
+    /// Draws the picture at `now`; `build` fills the scene at an instant in a look (called once a sample). On the way from
+    /// another mood (`progress` under 1), both are drawn, and the new one rises over the old one: twice the work, for the
+    /// time it takes.
+    void draw(const std::function<void(Frame&, double, const Look&)>& build, double now, const Look& look, const Camera& camera, const Quality& quality,
+              Mood from = Mood::glass, float progress = 1.0f);
 
     /// The picture's bytes, BGRA (premultiplied when transparent), its top row first, width x height x 4: asked for now, had at a
     /// later call (the card is not waited for). `finish`: all that was asked for, now.
@@ -61,11 +64,11 @@ private:
     void scene(const Frame& frame, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly);
 
     int w = 0, h = 0;
-    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0;
+    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pDrawnPanel = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0;
     GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0;
     int meshCount = 0;
     GLuint msFbo = 0, msColour = 0, msDepth = 0, mirrorDepth = 0;
-    Target flat, mirrorKeys, opaque, picture, sum, output;
+    Target flat, mirrorKeys, opaque, picture, sum, output, before, turned;
     GLuint keyLightFbo = 0, keyLight[2] {}, cloud = 0;
     std::vector<Target> bloom;
     static constexpr int kSamples = 4, kLightWidth = 768, kLightDepth = 48;

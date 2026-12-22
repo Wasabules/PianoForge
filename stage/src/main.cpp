@@ -3,6 +3,7 @@
 // PianoForge Stage, the program: what PianoForge plays, live, for OBS and PianoForge's window (--serve, started by
 // PianoForge); or a MIDI file drawn to raw pictures (for ffmpeg), or timed.
 #include "context.hpp"
+#include "mood_turn.hpp"
 #include "renderer.hpp"
 #include "serve.hpp"
 #include "session.hpp"
@@ -67,9 +68,23 @@ int main(int argc, char** argv)
     look.secondsAhead = (float) number("ahead", 3.0);
     look.pitch = (float) number("pitch", look.pitch);
     look.transparent = options.count("transparent") != 0;
-    for (int m = 0; m < kMoods; ++m)
-        if (text("mood", "glass") == kMoodNames[m])
-            look.mood = (float) m;
+    const auto moodNamed = [](const std::string& name, float otherwise) {
+        for (int m = 0; m < kMoods; ++m)
+            if (name == kMoodNames[m])
+                return (float) m;
+        return otherwise;
+    };
+    look.mood = moodNamed(text("mood", "glass"), 0.0f);
+    look.moodLoud = moodNamed(text("loud", ""), -1.0f);
+    look.moodForce = (float) number("force", look.moodForce);
+    look.room = (float) number("room", 1.0);
+    std::vector<std::pair<double, float>> changes; // --then fire@20,blossom@28.5: another mood from a second of the piece on
+    for (std::string all = text("then", ""); !all.empty();) {
+        const std::string one = all.substr(0, all.find(','));
+        all = all.size() > one.size() ? all.substr(one.size() + 1) : std::string {};
+        if (const auto at = one.find('@'); at != std::string::npos)
+            changes.push_back({ std::atof(one.c_str() + at + 1), moodNamed(one.substr(0, at), look.mood) });
+    }
     look.hueLeft = (float) number("left", look.hueLeft);
     look.hueRight = (float) number("right", look.hueRight);
     const Motion motion = options.count("rising") != 0 ? Motion::rising : Motion::falling;
@@ -103,7 +118,8 @@ int main(int argc, char** argv)
     quality.samples = (int) number("samples", 1);
     quality.shutter = quality.samples > 1 ? 0.5 / fps : 0.0;
     quality.aperture = quality.samples > 1 ? (float) number("aperture", 0.05) : 0.0f;
-    const auto build = [&](Frame& f, double t) { buildFrame(f, { { &notes, t, 1.0, motion } }, t, look, camera); };
+    const auto build = [&](Frame& f, double t, const Look& l) { buildFrame(f, { { &notes, t, 1.0, motion } }, t, l, camera); };
+    MoodTurn mood;
 
     const bool bench = options.count("bench") != 0;
     const int frames = (int) (seconds * fps);
@@ -120,7 +136,14 @@ int main(int argc, char** argv)
     const auto began = Clock::now();
     auto last = began;
     for (int i = 0; i < frames && !lost; ++i) {
-        renderer.draw(build, from + i / fps, look, camera, quality);
+        const double t = from + i / fps;
+        for (const auto& [at, to] : changes)
+            if (t >= at)
+                look.mood = to;
+        mood.follow(look, look.moodLoud >= -0.5f ? driveOf({ { &notes, t, 1.0, motion } }) : 0.0f, t);
+        Look shown = look;
+        shown.mood = (float) (int) mood.mood();
+        renderer.draw(build, t, shown, camera, quality, mood.from(), mood.progress());
         renderer.request();
         while (i - written >= 1 && renderer.fetch(pixels.data(), true)) // one picture behind: the card works while this one is copied
             put();

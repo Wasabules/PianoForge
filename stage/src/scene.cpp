@@ -448,7 +448,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
         out.boxes.push_back({ { mid + side * (mid + 1.55f), -0.35f, 3.3f }, 2.0f, { 1.5f, 1.15f, 4.4f }, 0.16f, { 0.008f, 0.008f, 0.010f }, 0, { 0, 0, 0, 0 } });
 
     if (mood != Mood::glass)
-        drift(out, mood, clock, power, amount, camera);
+        drift(out, mood, clock, power, camera.placed ? 2.2f * amount * std::clamp(look.room, 0.0f, 2.0f) : amount, camera);
 
     // Motes in the air, lit by what plays near them (the shader sees to it).
     Random r(77u);
