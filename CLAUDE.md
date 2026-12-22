@@ -131,7 +131,9 @@ setting usually has to be mirrored in several places:
   by `Mood` in `scene.hpp`, whose order the application's list (`Stage::moodNames`) and the settings follow; from `summer`
   on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`, `drawn_panel.frag.glsl`). `mood_turn.hpp`: the change from
   one to another, and the mood that comes when it is played hard. The virtual hands (`--hands 40`): `hands.cpp` chooses the fingers (Parncutt's spans, a beam search; one step at a time for
-  a player) and puts the bones in place, a function of the instant for known music, followed by `LiveHand` for a player;
+  a player) and puts the bones in place; `hand_gesture.cpp` is the movement (known music: the smoothest curve through the
+  whole piece, solved in advance; a player's: `LiveHand`'s springs) and which hand takes a note. `stage_hands_test` prints
+  how natural it is on any MIDI file given;
   `hands_common.glsl` is their solid (its `Hand` is `HandShape`, field for field), `hand.frag.glsl` their glass and what each
   mood makes of it, `handshade.frag.glsl` their shadow on the keys. On a real
   piano (`--piano x,y,...`, `Request.placed`), `placedCamera` makes the camera from the keyboard's four corners in
