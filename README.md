@@ -258,8 +258,8 @@ upright), how long ahead the notes are seen, the camera's angle, and the mood; t
 and sparkles are the stream look's. A double click (or F11) fills the screen. In OBS, the source "PianoForge 3D piano" shows
 the same at the canvas's size, wide or upright, over a camera if its background is transparent, in step with the sound.
 It is drawn by a program of its own, `pianoforge-stage`, on the strongest graphics card (on a laptop with two, whichever
-OBS runs on), only while someone watches: about 3 ms a picture in 1080p on a GeForce GTX 1660 Ti Max-Q, the copy back
-included, about 24 ms on an Intel UHD 630. It draws a file by itself too, to raw pictures for ffmpeg:
+OBS runs on), only while someone watches: about 4 ms a picture in 1080p on a GeForce GTX 1660 Ti Max-Q, the copy back
+included, about 25 ms on an Intel UHD 630 (the outlines alone smoothed). It draws a file by itself too, to raw pictures for ffmpeg:
 `pianoforge-stage --midi piece.mid --size 1080x1920 --samples 16 --raw - | ffmpeg -f rawvideo -pix_fmt bgra -s 1080x1920
 -r 60 -i - piece.mp4` (16 pictures averaged into each: motion blur, a lens's depth of field; `--mood fire` and so on).
 
@@ -280,15 +280,28 @@ says how hard.
 
 ![Six of the drawn moods](docs/images/stage-moods.jpg)
 
-*Hands* adds two hands of glass that play what is heard, light running up their bones at each strike; each mood makes them
-of something else. The notes of a file or of the autopilot are known in advance, whether they are shown falling or rising:
-each gets the finger a pianist would take, and the hands' whole movement is reckoned before it begins, so that they glide
-through the notes, leave for a leap in time and let go of a key rather than strain. Played live, nobody knows your next note
-nor your fingers: the hands follow your keys as they go down, sometimes with another finger than yours. The slider beside it
-goes from clear glass to full hands. The camera is raised when they are asked for: from the front, the knuckles hide the
-fingers. They cost 1.5 to 4 ms more a picture on the same GeForce. (`--hands 40` for a file drawn by itself.)
+*Hands* adds two hands that play what is heard, *of skin* or *of glass*. Of skin, they have their nails, the folds of their
+joints and their tendons; the notes light them, a finger before a bright note reddens at its edge, and the slider beside them
+goes from the fairest skin to the darkest. In the drawn moods they are drawn too, in two tones and a line. Of glass, light
+runs up their bones at each strike and each mood makes them of something else; the slider goes from clear glass to full
+hands. The notes of a file or of the autopilot are known in advance, whether they are shown falling or rising: each gets the
+finger a pianist would take, and the hands' whole movement is reckoned before it begins, so that they glide through the notes,
+leave for a leap in time and let go of a key rather than strain. Played live, nobody knows your next note nor your fingers:
+the hands follow your keys as they go down, sometimes with another finger than yours. The camera is raised when they are
+asked for: from the front, the knuckles hide the fingers. They cost 1 to 2 ms more a picture on the same GeForce. (`--hands
+40` for glass and `--hands 40 --skin 25` for skin, for a file drawn by itself.)
 
-![The hands, in glass](docs/images/stage-hands.jpg)
+![The hands, of skin](docs/images/stage-hands-skin.jpg)
+
+![And of glass](docs/images/stage-hands.jpg)
+
+*Smoothing* is the anti-aliasing: off, the outlines alone (4 or 8 points a pixel), or everything (the same, each point drawn
+for itself), which also calms the thin lines of light between the keys, the reflections and the notes. "Everything, 4x", the
+one to begin with, takes 2 to 5 ms a picture in 1080p on the same GeForce, 8x 4 to 10 ms. A card that cannot follow falls
+back to the outlines by itself, and the window says so.
+
+The keys take the notes' light and mirror them, the black ones above all: *Reflections*, in the stream look, says how much.
+Four moods also have light in the joints between the keys: fire (embers), liquid gold (an edge), liquid neon and concert.
 
 **On your own piano.** In OBS, with a camera that films the keys, the notes can fall on the real keyboard, and the light
 on the real keys, behind your hands: in the "PianoForge 3D piano" source, tick *On my own piano*, choose the camera, then

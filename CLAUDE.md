@@ -135,7 +135,9 @@ setting usually has to be mirrored in several places:
   whole piece, solved in advance; a player's: `LiveHand`'s springs) and which hand takes a note. `stage_hands_test` prints
   how natural it is on any MIDI file given;
   `hands_common.glsl` is their solid (its `Hand` is `HandShape`, field for field), `hand.frag.glsl` their glass and what each
-  mood makes of it, `handshade.frag.glsl` their shadow on the keys. On a real
+  mood makes of it, `handshade.frag.glsl` their shadow on the keys. Of flesh (`--skin 25`): a scan (`stage/assets/hand.mesh`, made by
+  `tools/hand/make_hand.py` from a CC0 one, with Blender's Python module) that `hand_skin.cpp` moves with those same bones,
+  `skin.vert.glsl` and `skin.frag.glsl` its light and its skin. On a real
   piano (`--piano x,y,...`, `Request.placed`), `placedCamera` makes the camera from the keyboard's four corners in
   the picture (`piano_placement.hpp`, shared with the OBS plugin). `app/src/Stage.cpp` feeds it and starts the
   program when someone asks; it ends by itself. Try it without the application: `pianoforge-stage --midi piece.mid
