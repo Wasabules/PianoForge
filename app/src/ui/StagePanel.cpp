@@ -169,13 +169,13 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
                     "the keyboard of the OBS plugin");
     rise.setToggleState(stage.get(Stage::Setting::alwaysRise) > 0.5, juce::dontSendNotification);
     rise.onClick = [this] { stage.set(Stage::Setting::alwaysRise, rise.getToggleState() ? 1.0 : 0.0); };
-    hands.setTooltip("Two hands of glass that play what is heard: a file or the autopilot, whose notes are known, with the fingers a pianist would take; "
+    hands.setTooltip("Two hands that play what is heard: a file or the autopilot, whose notes are known, with the fingers a pianist would take; "
                      "played live, they follow your keys as they go down. Seen best with the camera higher: it is raised when they are asked for. "
                      "In OBS too, but not on your own filmed piano, where yours are");
     hands.setToggleState(stage.get(Stage::Setting::hands) > 0.5, juce::dontSendNotification);
     hands.onClick = [this] {
         stage.set(Stage::Setting::hands, hands.getToggleState() ? 1.0 : 0.0);
-        handsBody.setEnabled(hands.getToggleState());
+        showHands();
         if (hands.getToggleState() && pitch.getValue() < 38.0) // looked at from the front, the fingers are behind the knuckles
             pitch.setValue(42.0, juce::sendNotificationSync);
     };
@@ -185,15 +185,40 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     handsBody.setValue(stage.get(Stage::Setting::handsBody), juce::dontSendNotification);
     handsBody.setTooltip("How much of a body the hands have: to the left, clear glass through which the keys are seen; to the right, full hands");
     handsBody.onValueChange = [this] { stage.set(Stage::Setting::handsBody, handsBody.getValue()); };
-    handsBody.setEnabled(hands.getToggleState());
+    handsOf.addItem("of glass", 1);
+    handsOf.addItem("of skin", 2);
+    handsOf.setSelectedId(stage.get(Stage::Setting::handsOf) > 0.5 ? 2 : 1, juce::dontSendNotification);
+    handsOf.setTooltip("What the hands are made of: glass with light in its bones, that each mood makes its own; or skin, with its nails and the "
+                       "folds of its joints, lit by the notes (as on an animated film's cel in the moods that are drawn)");
+    handsOf.onChange = [this] {
+        stage.set(Stage::Setting::handsOf, handsOf.getSelectedId() - 1.0);
+        showHands();
+    };
+    skin.setSliderStyle(juce::Slider::LinearHorizontal);
+    skin.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+    skin.setRange(0.0, 100.0, 1.0);
+    skin.setValue(stage.get(Stage::Setting::skin), juce::dontSendNotification);
+    skin.setTooltip("The skin's colour, from the fairest to the darkest");
+    skin.onValueChange = [this] { stage.set(Stage::Setting::skin, skin.getValue()); };
+    smoothing.addItem("off", 1);
+    smoothing.addItem("outlines, 4x", 2);
+    smoothing.addItem("outlines, 8x", 3);
+    smoothing.addItem("everything, 4x", 4);
+    smoothing.addItem("everything, 8x", 5);
+    smoothing.setSelectedId((int) stage.get(Stage::Setting::smoothing) + 1, juce::dontSendNotification);
+    smoothing.setTooltip("Anti-aliasing: how smooth the edges are. \"Outlines\" smooths the edges of the keys and of the hands; \"everything\" also what is drawn "
+                         "inside them, thin lines of light, reflections and notes, which no longer crawl: up to twice (4x) or four times (8x) the "
+                         "graphics card's work. In OBS too. A card that cannot follow falls back to \"outlines, 4x\" by itself, and says so here");
+    smoothing.onChange = [this] { stage.set(Stage::Setting::smoothing, smoothing.getSelectedId() - 1.0); };
     colours.setTooltip("The colours, lights, bloom, reflections and sparkles are the stream look's, shared with the OBS keyboard");
     colours.onClick = [this] { if (onColours) onColours(); };
     full.setTooltip("The picture alone over the whole screen (F11, or a double click on it); Escape to come back");
     full.onClick = [this] { toggleFullScreen(); };
     status.setColour(juce::Label::textColourId, theme::dim);
     status.setFont(theme::font(12.0f));
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsBody, &colours, &full, &status })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsBody, &skin, &smoothingLabel, &smoothing, &colours, &full, &status })
         addAndMakeVisible(c);
+    showHands();
     setSize(1100, 700);
     startTimerHz(3);
 }
@@ -248,6 +273,16 @@ void StagePanel::reload()
     force.setEnabled(l >= 0);
 }
 
+void StagePanel::showHands()
+{
+    const bool on = hands.getToggleState(), flesh = handsOf.getSelectedId() == 2;
+    handsOf.setEnabled(on);
+    handsBody.setEnabled(on);
+    skin.setEnabled(on);
+    handsBody.setVisible(!bare && !flesh);
+    skin.setVisible(!bare && flesh);
+}
+
 void StagePanel::chooseTour()
 {
     juce::PopupMenu menu;
@@ -273,12 +308,15 @@ void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
 void StagePanel::resized()
 {
     auto b = getLocalBounds();
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsBody, &colours, &full, &status, &ahead, &aheadLabel,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &smoothingLabel, &smoothing, &colours, &full, &status, &ahead, &aheadLabel,
                                                                         &pitch, &pitchLabel })
         c->setVisible(!bare);
+    showHands();
     if (!bare) {
-        auto bar = b.removeFromBottom(68).reduced(8, 4);
-        auto first = bar.removeFromTop(28), second = bar.removeFromBottom(26);
+        auto bar = b.removeFromBottom(98).reduced(8, 4);
+        auto first = bar.removeFromTop(30), second = bar.removeFromTop(30), third = bar.removeFromTop(30);
+        for (auto* row : { &first, &second, &third })
+            row->reduce(0, 1);
         moodLabel.setBounds(first.removeFromLeft(46));
         mood.setBounds(first.removeFromLeft(140).reduced(0, 2));
         first.removeFromLeft(10);
@@ -291,9 +329,18 @@ void StagePanel::resized()
         full.setBounds(first.removeFromRight(90).reduced(0, 2));
         first.removeFromRight(6);
         colours.setBounds(first.removeFromRight(150).reduced(0, 2));
-        rise.setBounds(first.removeFromLeft(124));
-        hands.setBounds(first.removeFromLeft(72));
-        handsBody.setBounds(first.removeFromLeft(70));
+        hands.setBounds(third.removeFromLeft(72));
+        handsOf.setBounds(third.removeFromLeft(96).reduced(0, 1));
+        const auto dial = third.removeFromLeft(110);
+        handsBody.setBounds(dial);
+        skin.setBounds(dial);
+        third.removeFromLeft(12);
+        smoothingLabel.setBounds(third.removeFromLeft(78));
+        smoothing.setBounds(third.removeFromLeft(140).reduced(0, 1));
+        third.removeFromLeft(12);
+        rise.setBounds(third.removeFromLeft(124));
+        third.removeFromLeft(12);
+        status.setBounds(third);
         rangeLabel.setBounds(second.removeFromLeft(42));
         range.setBounds(second.removeFromLeft(150).reduced(0, 1));
         second.removeFromLeft(8);
@@ -304,8 +351,6 @@ void StagePanel::resized()
         second.removeFromLeft(12);
         pitchLabel.setBounds(second.removeFromLeft(62));
         pitch.setBounds(second.removeFromLeft(190));
-        second.removeFromLeft(12);
-        status.setBounds(second);
     }
     view->setBounds(b);
 }

@@ -31,14 +31,15 @@ private:
     void timerCallback() override; // the status line
     void toggleFullScreen();
     void chooseTour();
+    void showHands(); // the dial of what they are made of
     void addDial(juce::Slider& s, juce::Label& l, const juce::String& name, Stage::Setting setting, double low, double high, double step,
                  const juce::String& suffix, const juce::String& help);
 
     Stage& stage;
     std::unique_ptr<View> view;
-    juce::ComboBox mood, loud, range, shape;
-    juce::Label moodLabel { {}, "Mood" }, loudLabel { {}, "When loud" }, rangeLabel { {}, "Keys" }, aheadLabel, pitchLabel, status;
-    juce::Slider ahead, pitch, force, handsBody;
+    juce::ComboBox mood, loud, range, shape, handsOf, smoothing;
+    juce::Label moodLabel { {}, "Mood" }, loudLabel { {}, "When loud" }, rangeLabel { {}, "Keys" }, aheadLabel, pitchLabel, smoothingLabel { {}, "Smoothing" }, status;
+    juce::Slider ahead, pitch, force, handsBody, skin;
     juce::ToggleButton rise { "Always rising" }, hands { "Hands" };
     juce::TextButton colours { "Colours and lights..." }, tour { "Tour..." }, full { "Full screen" };
     bool bare = false; // full screen: the picture alone
