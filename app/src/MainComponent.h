@@ -5,6 +5,7 @@
 #include "AudioDevices.h"
 #include "DesktopIntegration.h"
 #include "AudioExport.h"
+#include "OfflineRender.h"
 #include "AudioHost.h"
 #include "EngineSwitch.h"
 #include "KeyboardInput.h"
@@ -176,6 +177,9 @@ private:
     std::vector<RecordedEvent> drained; // reused buffer
     std::thread takeRender;             // renders a saved take to WAV in the background
     std::atomic<bool> renderingTake { false };
+    std::atomic<bool> cancelRender { false };
+    std::atomic<float> renderProgress { 0.0f };
+    bool exporting = false;             // the render is the player's export (message thread)
     BankLoader loader;
     std::thread modalLoader;            // loads modal-profile.bin in the background
     juce::String corpusSummary = "Corpus: none", profileSummary = "Modal profile: not loaded";
@@ -232,6 +236,11 @@ private:
     std::atomic<bool> updateBusy { false }, updateCancel { false };
     /// Renders `sequence` (seconds) with the engine heard, its settings, the room and the limiter as they are now, to
     /// `wavFile`, in the background; then `done(ok)` on the message thread.
+    SoundRender renderAsHeard(juce::MidiMessageSequence sequence, double rate); // the engine and its chain, as set now
+    /// Player > Export: the format asked for, then the file, then the render in the background.
+    void showExportMenu();
+    void chooseExportFile(SoundFormat format);
+    void exportMidi(const juce::File& target, SoundFormat format);
     void renderInBackground(juce::MidiMessageSequence sequence, double rate, juce::File wavFile, juce::String summary,
                             std::function<void(bool)> done = {});
     std::unique_ptr<PlayerBar> playerBar;

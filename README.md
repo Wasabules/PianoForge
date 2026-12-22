@@ -183,6 +183,11 @@ The player's buttons:
 - auto-play: a file starts as soon as it is opened, and the next one starts at its end;
 - repeat: off, all (the list from its start again), or one (the file).
 
+Export (beside Open, or Player > Export as sound) writes the file as sound, in WAV (32-bit float or 24-bit), FLAC, MP3 or
+Opus, faster than it plays and without playing it: the piano as it is set at that moment (engine, room, tone), the tracks,
+the transposition and the speed chosen. At full level by default, its loudest moment at -1 dB; otherwise at the volume
+heard, through the limiter. The button shows the progress, and stops the export.
+
 Under the position, the level along the piece shows where it is loud. It is read from the recording next to the
 MIDI file (the same name: WAV, FLAC, MP3, Opus, or a take's render); without one, it is estimated from the notes'
 velocities. A click on it moves there.

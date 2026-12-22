@@ -178,6 +178,12 @@ PlayerBar::PlayerBar(MidiFilePlayer& p, juce::PropertiesFile& s) : player(p), se
         if (onOpen)
             onOpen();
     };
+    exportButton.setTooltip("The MIDI file as a sound file (WAV, FLAC, MP3, Opus), played by the piano as it is set now: its room, "
+                            "its tone, the tracks, the transposition and the speed chosen");
+    exportButton.onClick = [this] {
+        if (onExport)
+            onExport();
+    };
     playButton.setTooltip("Play / pause (Ctrl+Space)");
     playButton.onClick = [this] { togglePlay(); };
     stopButton.setTooltip("Stop and back to the start (Ctrl+Home)");
@@ -294,7 +300,7 @@ PlayerBar::PlayerBar(MidiFilePlayer& p, juce::PropertiesFile& s) : player(p), se
     semitoneUp.setTooltip("A semitone up");
 
     // The keyboard keeps the focus: the computer keyboard goes on playing after a click here.
-    for (auto* c : std::initializer_list<juce::Component*> { &openButton, &playButton, &stopButton, &position, &autoButton, &repeatButton,
+    for (auto* c : std::initializer_list<juce::Component*> { &openButton, &exportButton, &playButton, &stopButton, &position, &autoButton, &repeatButton,
                                                              &partsButton, &octaveDown, &semitoneDown, &semitoneUp, &octaveUp, &previousButton,
                                                              &nextButton, &backButton, &forwardButton, &slower, &faster, &strip }) {
         c->setWantsKeyboardFocus(false);
@@ -519,6 +525,13 @@ void PlayerBar::refresh()
     }
 }
 
+void PlayerBar::setExportProgress(float progress)
+{
+    exportRunning = progress >= 0.0f;
+    exportButton.setButtonText(exportRunning ? "Stop " + juce::String(juce::roundToInt(100.0f * progress)) + " %" : juce::String("Export..."));
+    exportButton.setEnabled(exportRunning || player.sequence() != nullptr);
+}
+
 void PlayerBar::save()
 {
     settings.setValue("playerSpeed", speed.getValue());
@@ -547,6 +560,8 @@ void PlayerBar::resized()
     auto area = all.removeFromTop(28); // first row: the file, its parts, the transposition
     area.removeFromLeft(70); // the title
     openButton.setBounds(area.removeFromLeft(104).reduced(0, 1));
+    area.removeFromLeft(4);
+    exportButton.setBounds(area.removeFromLeft(88).reduced(0, 1));
     area.removeFromLeft(10);
     for (auto* b : { &previousButton, &backButton, &playButton, &stopButton, &forwardButton, &nextButton }) {
         b->setBounds(area.removeFromLeft(b == &playButton ? 44 : 36).reduced(0, 1));

@@ -1580,6 +1580,75 @@ int runSelfTest(const juce::StringArray& arguments)
                     + (problems.isEmpty() ? juce::String() : "; " + problems.joinIntoString(", ")));
     }
 
+    // The player's export (Player > Export): the file as the player is set (a part off, transposed, faster), rendered
+    // in each format; at full level, its peak at -1 dB; cancelled, no file left.
+    if (const auto path = folder.getParentDirectory().getChildFile("modal-profile.bin"); path.existsAsFile()) {
+        const auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-export-test");
+        dir.deleteRecursively();
+        dir.createDirectory();
+        auto file = std::make_shared<pf::MidiSequence>();
+        file->parts.resize(2);
+        for (int i = 0; i < 4; ++i) // two parts together: C4 up on the first, C2 up on the second
+            for (int part = 0; part < 2; ++part) {
+                file->events.push_back({ 0.5 * i, (std::uint8_t) (0x90 | part), (std::uint8_t) (60 - 24 * part + i), 80, (std::uint8_t) part });
+                file->events.push_back({ 0.5 * i + 0.4, (std::uint8_t) (0x80 | part), (std::uint8_t) (60 - 24 * part + i), 0, (std::uint8_t) part });
+            }
+        std::stable_sort(file->events.begin(), file->events.end(), [](const auto& x, const auto& y) { return x.seconds < y.seconds; });
+        file->length = 1.9;
+        file->notes = 8;
+        MidiFilePlayer midiPlayer;
+        midiPlayer.load(file);
+        midiPlayer.setPartEnabled(1, false);
+        midiPlayer.setTranspose(12);
+        midiPlayer.setSpeed(2.0);
+        const auto played = midiPlayer.asPlayed(48000.0);
+        int notes = 0;
+        bool asSet = true;
+        for (const auto* e : played)
+            if (e->message.isNoteOn()) {
+                asSet = asSet && e->message.getNoteNumber() == 72 + notes && std::abs(e->message.getTimeStamp() - 0.25 * notes) < 1e-4;
+                ++notes;
+            }
+        std::string error;
+        SoundRender job;
+        job.sequence = played;
+        job.profile = pf::loadModalProfile(path.getFullPathName().toStdString(), error);
+        job.fullLevel = true;
+        bool ok = notes == 4 && asSet && job.profile != nullptr && !midiPlayer.isPlaying();
+        juce::StringArray lines;
+        juce::AudioFormatManager formats;
+        formats.registerBasicFormats();
+        for (const auto& f : soundFormats()) {
+            if (!canWrite(f.format)) {
+                lines.add(juce::String(f.shortName) + " not on this system");
+                continue;
+            }
+            job.format = f.format;
+            job.target = dir.getChildFile(juce::String("piece-") + f.key + f.extension);
+            std::atomic<float> progress { 0.0f };
+            const auto result = renderToFile(job, &progress);
+            ok = ok && result.wasOk() && job.target.getSize() > 1000 && progress.load() > 0.9f;
+            juce::String line = juce::String(f.shortName) + (result.wasOk() ? " " + juce::String(job.target.getSize() / 1024) + " KB" : ": " + result.getErrorMessage());
+            if (f.format == SoundFormat::wavFloat || f.format == SoundFormat::flac) {
+                const std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(job.target));
+                juce::AudioBuffer<float> x(2, reader != nullptr ? (int) reader->lengthInSamples : 0);
+                if (reader != nullptr)
+                    reader->read(&x, 0, x.getNumSamples(), 0, true, true);
+                const float peak = juce::Decibels::gainToDecibels(x.getMagnitude(0, x.getNumSamples()));
+                ok = ok && std::abs(peak - SoundRender::kFullLevelDb) < 0.01f;
+                line << ", peak " << juce::String(peak, 2) << " dB";
+            }
+            lines.add(line);
+        }
+        std::atomic<bool> cancel { true };
+        job.format = SoundFormat::flac;
+        job.target = dir.getChildFile("cancelled.flac");
+        const bool stopped = renderToFile(job, nullptr, &cancel).failed() && !job.target.exists();
+        r.check(ok && stopped, "MIDI file exported as sound: " + juce::String(notes) + " notes " + (asSet ? "as the player is set" : "NOT AS SET") + "; "
+                                   + lines.joinIntoString("; ") + "; cancelled: " + (stopped ? "no file left" : "A FILE LEFT"));
+        dir.deleteRecursively();
+    }
+
     // 9. Modal engine, when the corpus state has a modal profile (forge export).
     if (const auto path = folder.getParentDirectory().getChildFile("modal-profile.bin"); path.existsAsFile()) {
         std::string error;

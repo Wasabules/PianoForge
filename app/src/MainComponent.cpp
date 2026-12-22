@@ -24,7 +24,7 @@ enum MenuId {
     // File
     kRecord = 1, kRecordMidi, kSaveTake, kTakes, kOpenRecordings, kOpenTakes, kChangeCorpus, kQuit, kOpenMidi, kRecordAtFirstNote,
     // Player
-    kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kSpeed = 100,
+    kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kExportMidi, kSpeed = 100,
     // Engine
     kEngineReference = 20, kEngineModal, kEngineModalB, kChooseProfileB, kMatchLevels, kEngineOption = 30, kEngineSettings = 50, kRoomToggle, kRoomSettings, kHeadphones, kToneSettings,
     // Audio
@@ -279,6 +279,7 @@ MainComponent::MainComponent()
     }
     playerBar = std::make_unique<PlayerBar>(host.filePlayer, *settings);
     playerBar->onOpen = [this] { chooseMidiFile(); };
+    playerBar->onExport = [this] { showExportMenu(); };
     playerBar->onLoadFile = [this](const juce::File& f) { return loadMidi(f); };
     playerBar->onClicked = [this] { keyboard.grabKeyboardFocus(); };
     addAndMakeVisible(*playerBar);
@@ -404,6 +405,8 @@ MainComponent::~MainComponent()
         pendingNames.pop_front();
     }
     saveSettings();
+    if (exporting)
+        cancelRender = true; // an export not finished is dropped; a take's render is waited for
     if (takeRender.joinable())
         takeRender.join();
     if (modalLoader.joinable())
@@ -507,6 +510,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
                                 juce::roundToInt(host.filePlayer.getSpeed() * 100.0) == kSpeedPresets[i]));
         menu.addSubMenu("Speed", speeds);
         menu.addSeparator();
+        menu.addItem(item(kExportMidi, exporting ? "Stop the export" : "Export as sound (WAV, FLAC, MP3...)", {}, false, fileLoaded || exporting));
         menu.addItem(item(kCloseMidi, "Close the MIDI file", {}, false, fileLoaded));
         break;
     }
@@ -676,6 +680,7 @@ void MainComponent::menuItemSelected(int id, int)
     case kTakes: openTakes(); break;
     case kChangeCorpus: chooseCorpus(); break;
     case kQuit: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
+    case kExportMidi: showExportMenu(); break;
     case kEngineReference: selectEngine(false); break;
     case kEngineModal: selectModalProfile(false); break;
     case kEngineModalB: selectModalProfile(true); break;
@@ -1769,6 +1774,131 @@ void MainComponent::saveLastTake(std::int64_t before)
     renderInBackground(TakeRecorder::toSequence(*take), take->sampleRate, wavFile, summary);
 }
 
+SoundRender MainComponent::renderAsHeard(juce::MidiMessageSequence sequence, double rate)
+{
+    // Every setting of the engine heard (tuning, sympathetic resonance, pedal catch, release noise...), the room, the
+    // tone and the limiter, as they are now.
+    SoundRender job;
+    job.sequence = std::move(sequence);
+    job.sampleRate = rate;
+    if (modalSelected())
+        job.profile = modal.sharedProfile();
+    if (job.profile == nullptr)
+        job.bank = player.sharedBank();
+    job.settings = modal.settings();
+    job.restrikeFadeSeconds = enginePanel->restrikeSeconds();
+    job.playWholeTake = enginePanel->isOn(EnginePanel::Option::wholeTake);
+    job.room = host.room.settings();
+    job.tone = host.outputTone();
+    job.limiter = host.limiter.enabled.load();
+    return job;
+}
+
+void MainComponent::showExportMenu()
+{
+    if (exporting) { // the button, while an export runs: stop it
+        cancelRender = true;
+        return;
+    }
+    if (host.filePlayer.sequence() == nullptr)
+        return;
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Export the MIDI file as sound");
+    for (int i = 0; i < (int) soundFormats().size(); ++i) {
+        const auto& f = soundFormats()[(size_t) i];
+        const bool can = canWrite(f.format);
+        menu.addItem(1 + i, juce::String(f.menuName) + (can ? "..." : "  (not on this system)"), can);
+    }
+    menu.addSeparator();
+    const bool full = properties.getUserSettings()->getBoolValue("exportFullLevel", true);
+    menu.addItem(100, "Full level: the loudest moment at -1 dB (off: the volume as heard)", true, full);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(playerBar->exportTarget()),
+                       [safe = juce::Component::SafePointer<MainComponent>(this), full](int id) {
+                           auto* self = safe.getComponent();
+                           if (self == nullptr || id == 0)
+                               return;
+                           if (id == 100) {
+                               self->properties.getUserSettings()->setValue("exportFullLevel", !full);
+                               self->properties.saveIfNeeded();
+                               self->showExportMenu(); // the choice made, the formats again
+                               return;
+                           }
+                           self->chooseExportFile(soundFormats()[(size_t) (id - 1)].format);
+                       });
+}
+
+void MainComponent::chooseExportFile(SoundFormat format)
+{
+    const auto sequence = host.filePlayer.sequence();
+    if (sequence == nullptr)
+        return;
+    const auto& info = infoFor(format);
+    juce::File folder(properties.getUserSettings()->getValue("exportFolder"));
+    if (!folder.isDirectory())
+        folder = juce::File::getSpecialLocation(juce::File::userMusicDirectory);
+    const auto name = juce::File::createLegalFileName(juce::File(juce::String::fromUTF8(sequence->path.c_str())).getFileNameWithoutExtension());
+    fileChooser = std::make_unique<juce::FileChooser>("Export as " + juce::String(info.shortName),
+                                                      folder.getChildFile((name.isEmpty() ? juce::String("piano") : name) + info.extension),
+                                                      "*" + juce::String(info.extension));
+    fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                 | juce::FileBrowserComponent::warnAboutOverwriting,
+                             [this, format](const juce::FileChooser& fc) {
+                                 if (const auto file = fc.getResult(); file != juce::File()) {
+                                     const juce::String extension(infoFor(format).extension);
+                                     // Added, not replaced: a dot in the name is the name's.
+                                     exportMidi(file.hasFileExtension(extension) ? file : file.getSiblingFile(file.getFileName() + extension), format);
+                                 }
+                                 keyboard.grabKeyboardFocus();
+                             });
+}
+
+void MainComponent::exportMidi(const juce::File& target, SoundFormat format)
+{
+    if (renderingTake.load()) {
+        showMessage("A render is running: try again once it is done", theme::busy);
+        return;
+    }
+    const double live = host.currentRate();
+    const double rate = live == 44100.0 || live == 48000.0 ? live : 48000.0;
+    auto job = renderAsHeard(host.filePlayer.asPlayed(rate), rate);
+    if (job.sequence.getNumEvents() == 0 || (job.profile == nullptr && job.bank == nullptr)) {
+        showMessage(job.sequence.getNumEvents() == 0 ? "Nothing to export: no part of the file is played" : "No engine to export with yet: the piano is loading",
+                    theme::busy);
+        return;
+    }
+    job.format = format;
+    job.target = target;
+    job.fullLevel = properties.getUserSettings()->getBoolValue("exportFullLevel", true);
+    job.gain = juce::Decibels::decibelsToGain((float) (volume.getValue() + levelTrimDb()));
+    properties.getUserSettings()->setValue("exportFolder", target.getParentDirectory().getFullPathName());
+    if (takeRender.joinable())
+        takeRender.join();
+    renderingTake = true;
+    exporting = true;
+    cancelRender = false;
+    renderProgress = 0.0f;
+    showMessage("Exporting " + target.getFileName() + "... (the button stops it; playing goes on meanwhile)", theme::busy);
+    takeRender = std::thread([job = std::move(job), this, safe = juce::Component::SafePointer<MainComponent>(this)] {
+        const auto result = renderToFile(job, &renderProgress, &cancelRender); // (the destructor waits for this thread)
+        juce::MessageManager::callAsync([safe, result, target = job.target] {
+            auto* self = safe.getComponent();
+            if (self == nullptr)
+                return;
+            const bool stopped = self->cancelRender.exchange(false);
+            self->renderingTake = false;
+            self->exporting = false;
+            if (result.wasOk()) {
+                self->showMessage("Exported " + target.getFileName() + " (" + juce::File::descriptionOfSizeInBytes(target.getSize()) + ") in "
+                                      + target.getParentDirectory().getFullPathName(), theme::good);
+                if (self->desktop != nullptr)
+                    self->desktop->saved("Exported " + target.getFileName());
+            } else {
+                self->showMessage(stopped ? "Export stopped" : "Export failed: " + result.getErrorMessage(), stopped ? theme::busy : theme::bad);
+            }
+        });
+    });
+}
+
 void MainComponent::renderInBackground(juce::MidiMessageSequence sequence, double rate, juce::File wavFile, juce::String summary,
                                        std::function<void(bool)> done)
 {
@@ -1785,26 +1915,13 @@ void MainComponent::renderInBackground(juce::MidiMessageSequence sequence, doubl
     if (takeRender.joinable())
         takeRender.join();
     renderingTake = true;
-    // Same engine and settings as heard live, at the rate it was played: the WAV is the take as heard.
-    // Every setting of the engine heard (tuning, sympathetic resonance, pedal catch, release noise...), the room and
-    // the limiter, as they are now; the tail is longer by the room's.
-    takeRender = std::thread([sequence = std::move(sequence), bank = std::move(bank), profile = std::move(profile),
-                              withModal, settings = modal.settings(), room = host.room.settings(), limit = host.limiter.enabled.load(),
-                              tone = host.outputTone(),
-                              rate, restrike = enginePanel->restrikeSeconds(), whole = enginePanel->isOn(EnginePanel::Option::wholeTake),
-                              wavFile, summary, done = std::move(done), safe = juce::Component::SafePointer<MainComponent>(this)] {
-        const double reverbTail = tone.convolution && tone.impulse != nullptr
-                                      ? tone.impulse->samples.getNumSamples() / tone.impulse->sampleRate : 0.0;
-        const double tail = 4.0 + std::max(room.enabled ? pf::Room::tailSeconds(room) : 0.0, reverbTail);
-        auto audio = withModal ? renderSequenceModal(sequence, profile, rate, settings, tail)
-                               : renderSequence(sequence, bank, rate, restrike, whole, tail);
-        std::unique_ptr<juce::AudioBuffer<float>> dry; // the sound before the room: the convolution's input
-        if (tone.convolution)
-            dry = std::make_unique<juce::AudioBuffer<float>>(audio);
-        applyRoom(audio, room, rate);
-        applyOutputTone(audio, dry.get(), tone, rate); // the reverb and the tone, as live
-        applyLimiter(audio, limit, rate);
-        const auto written = writeWav(audio, rate, wavFile);
+    cancelRender = false;
+    // At the rate it was played: the WAV is the take as heard; the tail is longer by the room's.
+    auto job = renderAsHeard(std::move(sequence), rate);
+    job.target = wavFile;
+    takeRender = std::thread([job = std::move(job), wavFile, summary, done = std::move(done), this,
+                              safe = juce::Component::SafePointer<MainComponent>(this)] {
+        const auto written = renderToFile(job, nullptr, &cancelRender); // (the destructor waits for this thread)
         juce::MessageManager::callAsync([safe, written, wavFile, summary, done] {
             if (auto* self = safe.getComponent()) {
                 self->renderingTake = false;
@@ -2663,6 +2780,7 @@ void MainComponent::timerCallback()
     }
 
     playerBar->refresh();
+    playerBar->setExportProgress(exporting ? renderProgress.load() : -1.0f);
     refreshFeed();
 
     // Corpus loading.

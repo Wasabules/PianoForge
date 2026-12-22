@@ -45,6 +45,10 @@ public:
     PlayerBar(MidiFilePlayer& p, juce::PropertiesFile& s);
 
     std::function<void()> onOpen;    // the Open button
+    std::function<void()> onExport;  // the Export button (while an export runs: stop it)
+    /// What the Export button shows: 0 to 1 while an export runs, negative otherwise.
+    void setExportProgress(float progress);
+    juce::Component* exportTarget() { return &exportButton; }
     std::function<void()> onClicked; // after any click on the bar (the keyboard takes the focus back)
     /// Loads a file of the list (the previous, the next one); false when it cannot be read.
     std::function<bool(const juce::File&)> onLoadFile;
@@ -85,7 +89,8 @@ private:
 
     MidiFilePlayer& player;
     juce::PropertiesFile& settings;
-    juce::TextButton openButton { "Open MIDI..." };
+    juce::TextButton openButton { "Open MIDI..." }, exportButton { "Export..." };
+    bool exportRunning = false;
     TransportButton playButton { "Play", TransportButton::Icon::play }, stopButton { "Stop", TransportButton::Icon::stop },
         previousButton { "Previous", TransportButton::Icon::previous }, nextButton { "Next", TransportButton::Icon::next },
         backButton { "Back", TransportButton::Icon::back }, forwardButton { "Forward", TransportButton::Icon::forward };

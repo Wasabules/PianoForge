@@ -26,6 +26,11 @@ public:
     /// (the buffer has room), no lock.
     void render(juce::MidiBuffer& midi, int numSamples, double sampleRate, int stride = 1, int offset = 0) noexcept;
 
+    /// Any thread but the audio one: the file as this player plays it (its parts, its transposition, its speed) from
+    /// its start to its end, timestamps in seconds, each on a sample of `sampleRate`: for an offline render. Played
+    /// by a player of its own: this one goes on undisturbed. Empty without a file.
+    juce::MidiMessageSequence asPlayed(double sampleRate) const;
+
 private:
     std::array<pf::Event, 4096> scratch {}; // a block's events: a release of everything fits (16 x 128 notes, pedals)
 };

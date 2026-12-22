@@ -16,25 +16,27 @@
 namespace pf::app {
 
 juce::AudioBuffer<float> renderSequence(const juce::MidiMessageSequence& sequence, std::shared_ptr<const SampleBank> bank,
-                                        double sampleRate, float restrikeFadeSeconds, bool playWholeTake, double tailSeconds)
+                                        double sampleRate, float restrikeFadeSeconds, bool playWholeTake, double tailSeconds,
+                                        std::atomic<float>* progress, const std::atomic<bool>* cancel)
 {
     ReferencePlayer player;
     player.installBank(std::move(bank));
     player.outputGain = 1.0f; // unity: the render is compared with other renders, the lab volume is not applied
     player.restrikeFadeSeconds = restrikeFadeSeconds;
     player.playWholeTake = playWholeTake;
-    return renderWith(player, sequence, sampleRate, tailSeconds);
+    return renderWith(player, sequence, sampleRate, tailSeconds, progress, cancel);
 }
 
 juce::AudioBuffer<float> renderSequenceModal(const juce::MidiMessageSequence& sequence,
                                              std::shared_ptr<const pf::ModalProfile> profile, double sampleRate,
-                                             const pf::ModalEngine::Settings& settings, double tailSeconds)
+                                             const pf::ModalEngine::Settings& settings, double tailSeconds,
+                                             std::atomic<float>* progress, const std::atomic<bool>* cancel)
 {
     pf::ModalEngine engine;
     engine.applySettings(settings); // before the profile: the free strings are tuned when it is installed
     engine.install(std::move(profile));
     engine.outputGain = 1.0f;
-    return renderWith(engine, sequence, sampleRate, tailSeconds);
+    return renderWith(engine, sequence, sampleRate, tailSeconds, progress, cancel);
 }
 
 void applyLimiter(juce::AudioBuffer<float>& audio, bool enabled, double sampleRate)
@@ -48,7 +50,7 @@ void applyLimiter(juce::AudioBuffer<float>& audio, bool enabled, double sampleRa
 
 void applyRoom(juce::AudioBuffer<float>& audio, const pf::Room::Settings& settings, double sampleRate)
 {
-    if (!settings.enabled || audio.getNumChannels() < 2)
+    if ((!settings.enabled && !settings.headphones) || audio.getNumChannels() < 2)
         return;
     pf::Room room;
     room.applySettings(settings);
@@ -60,7 +62,7 @@ void applyRoom(juce::AudioBuffer<float>& audio, const pf::Room::Settings& settin
 }
 
 juce::AudioBuffer<float> renderWith(pf::Engine& player, const juce::MidiMessageSequence& sequence, double sampleRate,
-                                    double tailSeconds)
+                                    double tailSeconds, std::atomic<float>* progress, const std::atomic<bool>* cancel)
 {
     constexpr int block = 512;
     player.prepare(sampleRate, block);
@@ -72,6 +74,10 @@ juce::AudioBuffer<float> renderWith(pf::Engine& player, const juce::MidiMessageS
     int next = 0;
     for (int pos = 0; pos < total; pos += block) {
         const int n = juce::jmin(block, total - pos);
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed))
+            break;
+        if (progress != nullptr)
+            progress->store((float) pos / (float) total, std::memory_order_relaxed);
         events.clear();
         while (next < sequence.getNumEvents()) {
             const auto& m = sequence.getEventPointer(next)->message;
@@ -109,8 +115,55 @@ juce::Result writeWav(const juce::AudioBuffer<float>& audio, double sampleRate, 
     auto writer = wav.createWriterFor(stream, options);
     if (writer == nullptr)
         return juce::Result::fail("cannot create a WAV writer for " + file.getFullPathName());
-    writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples());
-    return juce::Result::ok();
+    const bool written = writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples()) && writer->flush();
+    writer = nullptr; // closed: its header is final
+    if (written)
+        return juce::Result::ok();
+    file.deleteFile();
+    return juce::Result::fail("cannot write all of " + file.getFullPathName() + " (is the disk full?)");
+}
+
+juce::Result renderToFile(const SoundRender& job, std::atomic<float>* progress, const std::atomic<bool>* cancel)
+{
+    const auto cancelled = [cancel] { return cancel != nullptr && cancel->load(); };
+    if (job.profile == nullptr && job.bank == nullptr)
+        return juce::Result::fail("no engine to render with");
+    const double reverbTail = job.tone.convolution && job.tone.impulse != nullptr
+                                  ? job.tone.impulse->samples.getNumSamples() / job.tone.impulse->sampleRate : 0.0;
+    const double tail = 4.0 + std::max(job.room.enabled ? pf::Room::tailSeconds(job.room) : 0.0, reverbTail);
+    auto audio = job.profile != nullptr
+                     ? renderSequenceModal(job.sequence, job.profile, job.sampleRate, job.settings, tail, progress, cancel)
+                     : renderSequence(job.sequence, job.bank, job.sampleRate, job.restrikeFadeSeconds, job.playWholeTake, tail,
+                                      progress, cancel);
+    if (cancelled())
+        return juce::Result::fail("cancelled");
+    {
+        std::unique_ptr<juce::AudioBuffer<float>> dry; // the sound before the room: the convolution's input
+        if (job.tone.convolution)
+            dry = std::make_unique<juce::AudioBuffer<float>>(audio);
+        applyRoom(audio, job.room, job.sampleRate);
+        applyOutputTone(audio, dry.get(), job.tone, job.sampleRate); // the reverb and the tone, as live
+    }
+    if (job.fullLevel) {
+        if (const float peak = audio.getMagnitude(0, audio.getNumSamples()); peak > 0.0f)
+            audio.applyGain(juce::Decibels::decibelsToGain(SoundRender::kFullLevelDb) / peak);
+    } else {
+        if (job.gain != 1.0f)
+            audio.applyGain(job.gain);
+        applyLimiter(audio, job.limiter, job.sampleRate);
+    }
+    if (cancelled())
+        return juce::Result::fail("cancelled");
+    if (job.format == SoundFormat::wavFloat)
+        return writeWav(audio, job.sampleRate, job.target);
+    // The other formats are made from a WAV, as a recording's are.
+    if (!job.target.getParentDirectory().createDirectory())
+        return juce::Result::fail("cannot create " + job.target.getParentDirectory().getFullPathName());
+    const juce::TemporaryFile master(".wav");
+    if (const auto written = writeWav(audio, job.sampleRate, master.getFile()); written.failed())
+        return written;
+    audio.setSize(0, 0);
+    return convertSound(master.getFile(), job.target, job.format, nullptr, cancel);
 }
 
 int runOfflineRender(const juce::StringArray& arguments)
