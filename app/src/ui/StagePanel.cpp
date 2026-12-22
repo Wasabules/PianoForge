@@ -118,12 +118,35 @@ private:
 StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
 {
     addAndMakeVisible(*view);
-    // (In the order of the stage's own list: stage/src/scene.hpp, Mood.)
-    mood.addItemList({ "Glass", "Water", "Fire", "Nature", "Cosmos", "Storm", "Ice and snow", "Liquid gold", "Liquid neon", "Cherry blossom" }, 1);
-    mood.setSelectedId((int) stage.get(Stage::Setting::mood) + 1, juce::dontSendNotification);
+    const auto list = [](juce::ComboBox& box) {
+        for (int m = 0; m < Stage::moodNames().size(); ++m) {
+            if (m == 0)
+                box.addSectionHeading("Matter");
+            if (m == 10)
+                box.addSectionHeading("Drawn, as an animated film");
+            box.addItem(Stage::moodNames()[m], m + 1);
+        }
+    };
+    list(mood);
     mood.setTooltip("What the notes are made of, what a strike throws up, and the place behind the keyboard. The colours of the two hands stay "
                     "the stream look's. In OBS too");
     mood.onChange = [this] { stage.set(Stage::Setting::mood, mood.getSelectedId() - 1.0); };
+    loud.addItem("the same", 1000);
+    list(loud);
+    loud.setTooltip("Another mood that takes over by itself while you play hard, and leaves once it is calm again: water that turns to storm, "
+                    "a comet that turns to aura. The dial beside it says how hard");
+    loud.onChange = [this] {
+        stage.set(Stage::Setting::moodLoud, loud.getSelectedId() == 1000 ? -1.0 : loud.getSelectedId() - 1.0);
+        force.setEnabled(loud.getSelectedId() != 1000);
+    };
+    force.setSliderStyle(juce::Slider::LinearHorizontal);
+    force.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+    force.setRange(0.0, 100.0, 1.0);
+    force.setTooltip("How hard it must be played for the other mood to come: to the left, a lively passage is enough; to the right, only the loudest");
+    force.onValueChange = [this] { stage.set(Stage::Setting::moodForce, force.getValue()); };
+    tour.setTooltip("The moods that Page Down and Page Up go through here, and the two piano gestures (Keyboard > Piano gestures) from the piano itself");
+    tour.onClick = [this] { chooseTour(); };
+    reload();
     range.addItem("88 keys", 89);
     range.addItem("76 keys", 77);
     range.addItem("61 keys", 62);
@@ -152,7 +175,7 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     full.onClick = [this] { toggleFullScreen(); };
     status.setColour(juce::Label::textColourId, theme::dim);
     status.setFont(theme::font(12.0f));
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &rangeLabel, &range, &shape, &rise, &colours, &full, &status })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &colours, &full, &status })
         addAndMakeVisible(c);
     setSize(1100, 700);
     startTimerHz(3);
@@ -191,7 +214,35 @@ bool StagePanel::keyPressed(const juce::KeyPress& key)
         toggleFullScreen();
         return true;
     }
+    if (key == juce::KeyPress::pageDownKey || key == juce::KeyPress::pageUpKey) {
+        stage.stepMood(key == juce::KeyPress::pageDownKey ? 1 : -1);
+        reload();
+        return true;
+    }
     return false;
+}
+
+void StagePanel::reload()
+{
+    mood.setSelectedId((int) stage.get(Stage::Setting::mood) + 1, juce::dontSendNotification);
+    const int l = (int) stage.get(Stage::Setting::moodLoud);
+    loud.setSelectedId(l < 0 ? 1000 : l + 1, juce::dontSendNotification);
+    force.setValue(stage.get(Stage::Setting::moodForce), juce::dontSendNotification);
+    force.setEnabled(l >= 0);
+}
+
+void StagePanel::chooseTour()
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Gone through by the gestures and Page Up / Down");
+    for (int m = 0; m < Stage::moodNames().size(); ++m)
+        menu.addItem(juce::PopupMenu::Item(Stage::moodNames()[m]).setTicked(stage.inTour(m)).setAction([safe = juce::Component::SafePointer<StagePanel>(this), m] {
+            if (safe != nullptr) {
+                safe->stage.setInTour(m, !safe->stage.inTour(m));
+                safe->chooseTour(); // several at a time
+            }
+        }));
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(tour));
 }
 
 void StagePanel::timerCallback()
@@ -205,7 +256,7 @@ void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
 void StagePanel::resized()
 {
     auto b = getLocalBounds();
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &rangeLabel, &range, &shape, &rise, &colours, &full, &status, &ahead, &aheadLabel,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &colours, &full, &status, &ahead, &aheadLabel,
                                                                         &pitch, &pitchLabel })
         c->setVisible(!bare);
     if (!bare) {
@@ -213,16 +264,22 @@ void StagePanel::resized()
         auto first = bar.removeFromTop(28), second = bar.removeFromBottom(26);
         moodLabel.setBounds(first.removeFromLeft(46));
         mood.setBounds(first.removeFromLeft(140).reduced(0, 2));
-        first.removeFromLeft(8);
-        rangeLabel.setBounds(first.removeFromLeft(42));
-        range.setBounds(first.removeFromLeft(160).reduced(0, 2));
-        first.removeFromLeft(8);
-        shape.setBounds(first.removeFromLeft(150).reduced(0, 2));
+        first.removeFromLeft(10);
+        loudLabel.setBounds(first.removeFromLeft(76));
+        loud.setBounds(first.removeFromLeft(140).reduced(0, 2));
+        force.setBounds(first.removeFromLeft(80));
+        first.removeFromLeft(4);
+        tour.setBounds(first.removeFromLeft(64).reduced(0, 2));
         first.removeFromLeft(12);
         full.setBounds(first.removeFromRight(90).reduced(0, 2));
         first.removeFromRight(6);
         colours.setBounds(first.removeFromRight(150).reduced(0, 2));
         rise.setBounds(first.removeFromLeft(130));
+        rangeLabel.setBounds(second.removeFromLeft(42));
+        range.setBounds(second.removeFromLeft(150).reduced(0, 1));
+        second.removeFromLeft(8);
+        shape.setBounds(second.removeFromLeft(150).reduced(0, 1));
+        second.removeFromLeft(12);
         aheadLabel.setBounds(second.removeFromLeft(82));
         ahead.setBounds(second.removeFromLeft(190));
         second.removeFromLeft(12);

@@ -27,9 +27,17 @@ public:
     void poll();
 
     /// The settings of its own (beside the stream look's colours and lights), kept in the application's.
-    enum class Setting { range, secondsAhead, pitch, alwaysRise, mood };
+    enum class Setting { range, secondsAhead, pitch, alwaysRise, mood, moodLoud, moodForce, moodTour };
     double get(Setting s) const;
     void set(Setting s, double value);
+
+    /// The moods, in the order of the stage's own list (stage/src/scene.hpp, Mood).
+    static const juce::StringArray& moodNames();
+    /// The tour: the moods the gestures and the keys go through (a bit each in Setting::moodTour).
+    bool inTour(int mood) const;
+    void setInTour(int mood, bool in);
+    /// To the next one of the tour (+1) or the one before (-1).
+    void stepMood(int way);
 
     /// The program, beside this one (or where the build puts it; PIANOFORGE_STAGE names another).
     static juce::File program();

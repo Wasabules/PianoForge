@@ -1778,6 +1778,12 @@ void MainComponent::runGesture(int action, double start)
     case PianoAction::obsChapter: toObs(pf::FeedCommand::obsChapter); break;
     case PianoAction::obsNextScene: toObs(pf::FeedCommand::obsNextScene); break;
     case PianoAction::obsPreviousScene: toObs(pf::FeedCommand::obsPreviousScene); break;
+    case PianoAction::nextMood:
+    case PianoAction::previousMood:
+        stage->stepMood(action == (int) PianoAction::nextMood ? 1 : -1);
+        stagePanel->reload();
+        showMessage("Gesture " + gesture + ": the 3D piano's mood, " + Stage::moodNames()[(int) stage->get(Stage::Setting::mood)], theme::good);
+        break;
     default: break;
     }
 }

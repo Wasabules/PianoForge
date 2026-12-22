@@ -12,7 +12,7 @@ struct Known {
     const char* key;
     double fallback;
 };
-constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 } };
+constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 } };
 
 } // namespace
 
@@ -24,6 +24,31 @@ void Stage::set(Setting s, double value)
 {
     settings.setValue(kSettings[(int) s].key, value);
     poll();
+}
+
+const juce::StringArray& Stage::moodNames()
+{
+    static const juce::StringArray names { "Glass", "Water", "Fire", "Nature", "Cosmos", "Storm", "Ice and snow", "Liquid gold", "Liquid neon", "Cherry blossom",
+                                           "Summer sky", "Festival", "Comet", "Tide", "Magic", "Aura", "Concert" };
+    return names;
+}
+
+bool Stage::inTour(int mood) const { return ((std::uint32_t) get(Setting::moodTour) >> mood & 1u) != 0; }
+
+void Stage::setInTour(int mood, bool in)
+{
+    const auto bits = (std::uint32_t) get(Setting::moodTour), bit = 1u << mood;
+    set(Setting::moodTour, (double) (in ? bits | bit : bits & ~bit));
+}
+
+void Stage::stepMood(int way)
+{
+    const int count = moodNames().size(), now = (int) get(Setting::mood);
+    for (int i = 1; i <= count; ++i)
+        if (const int next = ((now + way * i) % count + count) % count; inTour(next)) {
+            set(Setting::mood, next);
+            return;
+        }
 }
 
 pf::StageLook Stage::lookNow() const
@@ -49,6 +74,8 @@ pf::StageLook Stage::lookNow() const
     l.pitch = (float) get(Setting::pitch);
     l.motion = get(Setting::alwaysRise) > 0.5 ? 1.0f : 0.0f;
     l.mood = (float) get(Setting::mood);
+    l.moodLoud = (float) get(Setting::moodLoud);
+    l.moodForce = (float) get(Setting::moodForce);
     return l;
 }
 
