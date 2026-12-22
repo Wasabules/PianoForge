@@ -160,7 +160,7 @@ EnginePanel::EnginePanel(pf::ModalEngine& m, ReferencePlayer& p, juce::Propertie
     voicingCorner.setRange(2.0, 10.0, 0.5);
     voicingCorner.setTextBoxStyle(juce::Slider::TextBoxRight, false, 64, 20);
     voicingCorner.setDoubleClickReturnValue(true, pf::ModalEngine::kDefaultVoicingCorner);
-    voicingCorner.setTooltip("Where the change sets in, in partials of the note (the shelf's midpoint): lower reaches more of the tone");
+    voicingCorner.setTooltip("Where the change sets in, in partials of the note (the shelf's midpoint, up to middle C; it comes down above): lower reaches more of the tone");
     voicingCorner.setValue(settings.getDoubleValue("voicingCorner", pf::ModalEngine::kDefaultVoicingCorner), juce::dontSendNotification);
     voicingCorner.onValueChange = [this] { applyVoicing(); };
     voicingCorner.onDragEnd = [this] { save(); };

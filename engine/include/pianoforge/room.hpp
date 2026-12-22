@@ -47,7 +47,8 @@ namespace pf {
 ///   the nearer ear through the head's shadow toward it, and the farther one around the head: later by Woodworth's
 ///   delay, (a / c)(theta + sin theta) (0.32 ms at the keyboard, 0.66 ms from the side), and through its shadow.
 ///   The shadow is Brown and Duda's first-order model, its gains taken against a source in front, since headphones
-///   are equalized for one: a mono sound passes at its level. Each early reflection reaches each ear likewise, from
+///   are equalized for one: a mono sound passes at its level, and two different sides keep, at each ear, the
+///   energy they came with, in the lows and in the highs. Each early reflection reaches each ear likewise, from
 ///   where its image source is. The late tail is made as coherent between the ears as a diffuse field is at that
 ///   spacing, 1 / (1 + (f / 590 Hz)^2): nearly whole under 200 Hz, little over 2 kHz, each ear keeping its energy.
 ///   With the room off, the engine's sound alone is heard so, from the keyboard. On speakers, none of this: the
@@ -196,12 +197,13 @@ private:
 
     // Headphones: the mix toward the ears (0 speakers, 1 headphones), the shadow's gains of the highs at the nearer and
     // the farther ear and the delay between them (samples), targets and current values. The head's crossover (its
-    // lows and highs), the late tail's coherence filters, the direct sound's air and crossover states, the farther
+    // lows and highs), the late tail's coherence filters, the direct sound's air, level and crossover states, the farther
     // ear's path of each side, and the reflections' line in the lows.
     float earsTarget = 0.0f, ears = 0.0f;
     float ipsiTarget = 1.0f, ipsi = 1.0f, contraTarget = 1.0f, contra = 1.0f, itdTarget = 0.0f, itd = 0.0f;
+    float earsTogetherTarget = 1.0f, earsTogether = 1.0f; // how far the two sides add up at an ear in the highs (1: wholly)
     float earCoef = 0.0f, coherenceCoef = 0.0f;
-    float earAirY[2] {}, earAirZ[2] {}, earLow[2] {};
+    float earAirY[2] {}, earAirZ[2] {}, earLow[2] {}, earLevel[2] {};
     float coherenceMid = 0.0f, coherenceSide = 0.0f;
     Delay farPath[2], monoLow;
     float monoLowY = 0.0f;

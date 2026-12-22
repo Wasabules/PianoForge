@@ -467,6 +467,7 @@ void Room::prepare(double sampleRate)
     ears = earsTarget;
     ipsi = ipsiTarget;
     contra = contraTarget;
+    earsTogether = earsTogetherTarget;
     itd = itdTarget;
 }
 
@@ -481,7 +482,7 @@ void Room::clearEars() noexcept
 {
     for (auto& d : farPath)
         std::fill(d.data.begin(), d.data.end(), 0.0f);
-    earAirY[0] = earAirY[1] = earAirZ[0] = earAirZ[1] = earLow[0] = earLow[1] = 0.0f;
+    earAirY[0] = earAirY[1] = earAirZ[0] = earAirZ[1] = earLow[0] = earLow[1] = earLevel[0] = earLevel[1] = 0.0f;
     coherenceMid = coherenceSide = 0.0f;
     earsActive = false;
 }
@@ -629,6 +630,9 @@ void Room::updateTargets() noexcept
     ipsiTarget = (float) headShadow(0.5 * kPi - side);
     contraTarget = (float) headShadow(0.5 * kPi + side);
     itdTarget = (float) (interauralDelay(side) * fs);
+    // The mean of cos(2 pi f delay) over 2 to 8 kHz.
+    const double turn = kTwoPi * interauralDelay(side);
+    earsTogetherTarget = turn > 1e-9 ? (float) ((std::sin(8000.0 * turn) - std::sin(2000.0 * turn)) / (6000.0 * turn)) : 1.0f;
 }
 
 void Room::earsDirect(float inL, float inR, float& outL, float& outR) noexcept
@@ -638,13 +642,23 @@ void Room::earsDirect(float inL, float inR, float& outL, float& outR) noexcept
     // wavelength) from the highs (each ear's gain): exactly Brown and Duda's shelf, taken against a source in front.
     // In the lows, both sides reach each ear alike: kb keeps each ear's energy there (a mono input passes at its level,
     // two uncorrelated sides each give half of theirs to each ear).
+    // In the highs, each ear's energy is kept likewise: (ipsi^2 + contra^2)(M + S) + 2 ipsi contra g (M - S) for a gain
+    // of 1, g being what is left, over 2 to 8 kHz, of the two sides' sum once one of them is late (1 far away, where
+    // they arrive together; about 0 at the keyboard). Without it the nearer ear's gain (+6 dB at the keyboard, taken
+    // against a source in front) is added to a sound recorded with its highs already there: about 1 dB too bright.
     const float kb = std::min(0.70710678f, std::sqrt((midEnergy + sideEnergy + 1e-12f) / (4.0f * midEnergy + 1e-12f)));
+    const float power = ipsi * ipsi + contra * contra, cross = 2.0f * ipsi * contra * earsTogether;
+    const float together = cross * (midEnergy - sideEnergy) / (midEnergy + sideEnergy + 1e-12f);
+    const float kh = 1.0f / std::sqrt(power + std::max(0.0f, together)); // never over two uncorrelated sides' gain, as kb
     const float in[2] = { inL, inR };
     float nearEar[2];
     for (int c = 0; c < 2; ++c) {
         earAirY[c] += (1.0f - air) * (in[c] - earAirY[c]);
         earAirZ[c] += (1.0f - air) * (earAirY[c] - earAirZ[c]);
-        const float x = direct * kb * earAirZ[c];
+        // The energy first (kb under the crossover, kh over it), then the shadows: what tells the ears apart is the
+        // model's, whatever the gains.
+        earLevel[c] += earCoef * (earAirZ[c] - earLevel[c]);
+        const float x = direct * (kb * earLevel[c] + kh * (earAirZ[c] - earLevel[c]));
         earLow[c] += earCoef * (x - earLow[c]);
         const float high = x - earLow[c];
         nearEar[c] = earLow[c] + ipsi * high;
@@ -667,6 +681,7 @@ void Room::processEarsOnly(float* left, float* right, int n, bool silent) noexce
         ears = earsTarget;   // nothing to fade
         ipsi = ipsiTarget;
         contra = contraTarget;
+        earsTogether = earsTogetherTarget;
         itd = itdTarget;
         return;
     }
@@ -675,6 +690,7 @@ void Room::processEarsOnly(float* left, float* right, int n, bool silent) noexce
         glideTo(ears, earsTarget, glide);
         glideTo(ipsi, ipsiTarget, glide);
         glideTo(contra, contraTarget, glide);
+        glideTo(earsTogether, earsTogetherTarget, glide);
         glideTo(itd, itdTarget, glide);
         const float inL = left[k], inR = right[k];
         const float midIn = 0.5f * (inL + inR), sideIn = 0.5f * (inL - inR);
@@ -687,7 +703,7 @@ void Room::processEarsOnly(float* left, float* right, int n, bool silent) noexce
         ++pos;
     }
     for (int c = 0; c < 2; ++c) {
-        for (float* state : { &earAirY[c], &earAirZ[c], &earLow[c] })
+        for (float* state : { &earAirY[c], &earAirZ[c], &earLow[c], &earLevel[c] })
             if (std::abs(*state) < 1e-20f)
                 *state = 0.0f;
     }
@@ -737,6 +753,7 @@ void Room::process(float* left, float* right, int n) noexcept
         glideTo(ears, earsTarget, glide);
         glideTo(ipsi, ipsiTarget, glide);
         glideTo(contra, contraTarget, glide);
+        glideTo(earsTogether, earsTogetherTarget, glide);
         glideTo(itd, itdTarget, glide);
         widthNow += (widthTarget - widthNow) * glide;
         early += (earlyTarget - early) * glide;
@@ -923,7 +940,7 @@ void Room::process(float* left, float* right, int n) noexcept
             airY[c] = 0.0f;
         if (std::abs(airZ[c]) < 1e-20f)
             airZ[c] = 0.0f;
-        for (float* state : { &earAirY[c], &earAirZ[c], &earLow[c] })
+        for (float* state : { &earAirY[c], &earAirZ[c], &earLow[c], &earLevel[c] })
             if (std::abs(*state) < 1e-20f)
                 *state = 0.0f;
     }

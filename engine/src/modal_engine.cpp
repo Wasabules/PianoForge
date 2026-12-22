@@ -416,6 +416,14 @@ float ModalEngine::voicingDb(int note, int velocity) const noexcept
     return db * ((1.0f - follow) + follow * (float) std::clamp(velocity, 0, 127) / 127.0f);
 }
 
+double ModalEngine::voicingCornerAt(int note) const noexcept
+{
+    const double corner = std::clamp((double) voicingCorner.load(std::memory_order_relaxed), 1.0, 16.0);
+    if (note <= 60)
+        return corner;
+    return std::max(std::min(corner, kLowestTrebleCorner), corner * std::pow(2.0, -(note - 60) / 24.0));
+}
+
 void ModalEngine::setVoicing(Voice& v, int note, int velocity, bool keepState) noexcept
 {
     auto& f = v.voicing;
@@ -426,7 +434,7 @@ void ModalEngine::setVoicing(Voice& v, int note, int velocity, bool keepState) n
     }
     // A high shelf (RBJ, slope 1) whose midpoint follows the note: the partials above the corner move by db.
     const double f0 = 440.0 * std::pow(2.0, (note - 69) / 12.0) * tuningRatio(note);
-    const double corner = std::clamp((double) voicingCorner.load(std::memory_order_relaxed), 1.0, 16.0) * f0;
+    const double corner = voicingCornerAt(note) * f0;
     f.f.take(Biquad::shelf(sampleRate, corner, db, true));
     if (!keepState || !f.on)
         f.f.reset();

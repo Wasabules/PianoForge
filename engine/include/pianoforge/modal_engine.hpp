@@ -126,7 +126,9 @@ public:
     /// Voicing, as a technician needles or hardens the hammers: the partials above `voicingCorner` (a partial number)
     /// lowered (negative dB: softer hammers, a rounder tone) or raised (harder: brighter), by a high shelf on each
     /// voice's whole sound (its modes and attack residual alike: the residual still cancels the modes extrapolated to
-    /// the note-on). The amount is set for the bass (A0), the middle (C4) and the treble (C8), linear in between, and
+    /// the note-on). Above middle C the corner, in partials, halves every two octaves (voicingCornerAt):
+    /// a treble hammer stays on its string for longer than the note's period, so that its felt already rounds the
+    /// second and third partials, and a corner kept at the fourth (over 8 kHz from C7 up) found nothing to move. The amount is set for the bass (A0), the middle (C4) and the treble (C8), linear in between, and
     /// follows the velocity by `voicingVelocity` (0: alike at every velocity; 1: proportional to it, felt mostly in
     /// the forte, as a needled felt is). 0 dB everywhere: no filter, the sound as measured. Applies at note-on.
     std::atomic<float> voicingBassDb { 0.0f }, voicingMiddleDb { 0.0f }, voicingTrebleDb { 0.0f };
@@ -134,6 +136,10 @@ public:
     std::atomic<float> voicingCorner { kDefaultVoicingCorner };
     /// The voicing of one strike (dB) at this note and velocity.
     float voicingDb(int note, int velocity) const noexcept;
+    /// The partial (a fraction allowed) the voicing's shelf is centred on for this note: voicingCorner up to middle C,
+    /// then falling as 2^(-octaves / 2), not under kLowestTrebleCorner (the fundamental mostly kept).
+    double voicingCornerAt(int note) const noexcept;
+    static constexpr double kLowestTrebleCorner = 1.5;
     /// Touch and resonance:
     /// - dynamicRange: each strike's level below the note's loudest layer, in dB, times this (1: as measured; 0.5:
     ///   the pianissimo half as far below the fortissimo; above 1, further). Every gain of the voice moves together

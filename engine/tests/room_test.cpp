@@ -734,6 +734,23 @@ int main()
             check(std::abs(lows) < 1.0 && highs > 12.0 && highs < 20.0, "one side: the ears alike in the lows, the far one shadowed in the highs");
             check(std::abs(perEar) < 0.3, "two uncorrelated sides: each ear keeps the input's energy in the lows");
         }
+        // Two different sides (a piano's, above 2 kHz): the highs as the input has them, neither brighter nor duller.
+        {
+            Signal l(n), r(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                l[i] = noise(rng);
+                r[i] = noise(rng);
+            }
+            const Signal inL = l, inR = r;
+            render(phones(false), l, r);
+            auto change = [&](double from, double to) {
+                return 10 * std::log10((bandEnergy(l, 0, n, from, to) + bandEnergy(r, 0, n, from, to))
+                                       / (bandEnergy(inL, 0, n, from, to) + bandEnergy(inR, 0, n, from, to)));
+            };
+            const double lows = change(50, 300), highs = change(3000, 12000);
+            std::printf("      two uncorrelated sides: %+.2f dB under 300 Hz, %+.2f dB at 3-12 kHz\n", lows, highs);
+            check(std::abs(lows) < 0.3 && std::abs(highs) < 0.6, "two uncorrelated sides: no brighter on headphones than on speakers");
+        }
         // Mono: both ears alike, at the input's level.
         {
             Signal l(n), r(n);

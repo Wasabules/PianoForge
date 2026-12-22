@@ -197,7 +197,7 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), processor(p)
     setupRow(voicingTreble, param::voicingTreble, "Treble", voicingTip);
     setupRow(voicingFollow, param::voicingFollow, "Follows", "How much of the voicing follows the velocity: 0 % alike at every "
                                                             "velocity, 100 % in proportion (a needled felt changes the forte most)");
-    setupRow(voicingCorner, param::voicingCorner, "From", "Where the voicing sets in, in partials of the note: lower reaches more of the tone");
+    setupRow(voicingCorner, param::voicingCorner, "From", "Where the voicing sets in, in partials of the note (up to middle C; lower and lower above it): lower reaches more of the tone");
     setupRow(dynamicRange, param::dynamicRange, "Dynamics", "Each strike's distance below the note's loudest: 100 % as measured, 50 % "
                                                              "the pianissimo half as far below the fortissimo");
     setupRow(sustainLength, param::sustainLength, "Sustain", "The strings' decay times: 1 x as measured");

@@ -1057,6 +1057,34 @@ int main()
               "harder hammers: the partials above the corner raised");
         const double atHalf = db(half, 3520.0) - 20.0 * std::log10(amplitude(play(0.0f, 1.0f, 64), 3520.0) / amplitude(plain, 3520.0));
         check(atHalf < -5.0 && atHalf > -7.0, "following the velocity: half the voicing at velocity 64");
+        // The treble: the corner comes down with the note, so that the voicing reaches the partials it still has.
+        {
+            auto high = std::make_shared<pf::ModalProfile>(*p);
+            auto& c7 = high->notes[0];
+            c7.midi = 96;
+            c7.f0 = 2093.0;
+            c7.layers[0].modes[0].freq = 2093.0;
+            c7.layers[0].modes[1].freq = 6279.0; // partial 3
+            c7.layers[0].partials[1].number = 3;
+            high->noteIndex.fill(-1);
+            high->noteIndex[96] = 0;
+            auto treble = [&](float voicing) {
+                pf::ModalEngine e;
+                e.install(high);
+                e.bodyEnabled = false;
+                e.voicingTrebleDb = e.voicingMiddleDb = voicing;
+                e.voicingVelocity = 0.0f;
+                e.prepare(kRate, 64);
+                std::vector<float> a, b;
+                render(e, { { 0, 0x90, 96, 100 } }, kRate, a, b);
+                return a;
+            };
+            const auto measured = treble(0.0f), needled = treble(-12.0f);
+            const double first = 20.0 * std::log10(amplitude(needled, 2093.0) / amplitude(measured, 2093.0));
+            const double third = 20.0 * std::log10(amplitude(needled, 6279.0) / amplitude(measured, 6279.0));
+            std::printf("      C7, voicing -12 dB: partial 1 %+.2f dB, partial 3 %+.2f dB\n", first, third);
+            check(third < -8.0 && first > -4.0, "softer hammers in the treble too: the third partial of C7 lowered, its fundamental mostly kept");
+        }
 
         // The attack's softness: the treble lowered at the strike, fading out; past it, the sound as measured.
         auto withEngine = [&](auto setup, std::vector<pf::Event> events, std::shared_ptr<const pf::ModalProfile> profile) {
