@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The stage's program as PianoForge and OBS use it: started beside this test, which plays both parts through a feed and
+// a channel of its own. Where no OpenGL 4.1 is to be had, it says so and nothing more is checked.
+#include "session.hpp"
+
+#include <pianoforge/audio_feed.hpp>
+#include <pianoforge/stage_channel.hpp>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <vector>
+
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#endif
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const char* what)
+{
+    std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what);
+    failures += ok ? 0 : 1;
+}
+void info(bool ok, const char* what)
+{
+    if (std::getenv("PIANOFORGE_NO_TIMING") != nullptr)
+        std::printf("[INFO] %s: %s\n", what, ok ? "yes" : "no");
+    else
+        check(ok, what);
+}
+
+/// How much of a picture's part is blue, and orange (its means).
+struct Colours { double blue = 0, orange = 0, alpha = 0; };
+Colours coloursOf(const std::vector<std::uint8_t>& p, std::uint32_t width, std::uint32_t y0, std::uint32_t y1)
+{
+    Colours c;
+    for (std::size_t i = (std::size_t) y0 * width * 4; i < (std::size_t) y1 * width * 4; i += 4) {
+        c.blue += std::max(0, p[i] - p[i + 2]);
+        c.orange += std::max(0, p[i + 2] - p[i]);
+        c.alpha += p[i + 3];
+    }
+    const double n = (double) (y1 - y0) * width;
+    return { c.blue / n, c.orange / n, c.alpha / n };
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+    using namespace std::chrono_literals;
+    if (argc < 2)
+        return 2;
+    const std::string name = "PianoForgeStageTest";
+#if defined(_WIN32)
+    _putenv_s("PIANOFORGE_AUDIO_FEED", name.c_str());
+    const std::string command = "\"\"" + std::string(argv[1]) + "\" --serve\"";
+#else
+    setenv("PIANOFORGE_AUDIO_FEED", name.c_str(), 1);
+    for (const std::string s : { name, name + "Stage1" })
+        shm_unlink(("/" + s).c_str());
+    const std::string command = "\"" + std::string(argv[1]) + "\" --serve";
+#endif
+    pf::AudioFeedWriter feed;
+    pf::StageChannel channel;
+    check(feed.create() && channel.open(), "a feed and a channel");
+    feed.setFormat(48000, 480);
+    channel.appIsHere();
+
+    // The music: a note of the left hand, one of the right, a second ahead.
+    channel.setLook({});
+    channel.setScore({ { 1.0, 3.0, 45, 90, 1, {} }, { 1.0, 3.0, 76, 90, 2, {} } });
+    const std::vector<float> silence(480, 0.0f);
+    const float* out[2] = { silence.data(), silence.data() };
+    const auto began = std::chrono::steady_clock::now();
+    double played = 0.0; // the blocks an audio device would have asked for by now
+    const auto play = [&] {
+        for (; played < std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(); played += 0.01) {
+            feed.write(out, 2, 480);
+            channel.setTransport({ (double) feed.written(), (double) feed.written() / 48000.0, 1.0, 1, 0 });
+        }
+        channel.appIsHere();
+    };
+
+    pf::StageChannel::Request ask;
+    ask.width = 640;
+    ask.height = 360;
+    channel.ask(pf::StageChannel::obs, ask);
+    int code = -1;
+    std::thread program([&] { code = std::system(command.c_str()); });
+    float ms = 0;
+    std::uint64_t serial = 0;
+    pf::StageChannel::Picture picture;
+    std::vector<std::uint8_t> pixels;
+    const auto take = [&](double seconds) { // the next picture, copied
+        const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        while (std::chrono::steady_clock::now() < until) {
+            if (channel.newest(serial, picture)) {
+                pixels.assign(picture.pixels, picture.pixels + (std::size_t) picture.width * picture.height * 4);
+                return channel.stillWhole(picture);
+            }
+            std::this_thread::sleep_for(200us);
+        }
+        return false;
+    };
+    const auto demand = [&](std::uint32_t w, std::uint32_t h, double feedFrame, bool transparent = false) {
+        play();
+        ask.width = w;
+        ask.height = h;
+        ask.feedFrame = feedFrame;
+        ask.transparent = transparent ? 1 : 0;
+        channel.ask(pf::StageChannel::obs, ask);
+    };
+
+    bool here = false;
+    for (int i = 0; i < 300 && !here && code == -1; ++i) {
+        demand(640, 360, 0.0);
+        here = take(0.05);
+    }
+    const std::string status = channel.status(ms);
+    std::printf("the stage says: %s\n", status.c_str());
+    if (!here && status.rfind("Cannot draw", 0) == 0) {
+        program.join();
+        std::printf("no OpenGL here: skipped\n");
+        return failures;
+    }
+    check(here && channel.stageIsHere(), "it draws, and says so");
+
+    demand(640, 360, 0.5 * 48000);
+    take(1.0);
+    while (picture.feedFrame != 0.5 * 48000 && take(1.0)) {}
+    const Colours before = coloursOf(pixels, 640, 0, 200);
+    demand(640, 360, 1.3 * 48000);
+    while (picture.feedFrame != 1.3 * 48000 && take(1.0)) {}
+    const Colours after = coloursOf(pixels, 640, 230, 340);
+    check(picture.feedFrame == 1.3 * 48000, "the picture of the instant asked for");
+    check(before.blue > 0.5 && before.orange > 0.5, "the notes to come, blue and orange, over the keys");
+    check(after.orange > 0.5 && after.blue > 0.5, "and on the keys once they play");
+    check(coloursOf(pixels, 640, 0, 360).alpha > 254.9, "opaque with its panel");
+    check(coloursOf(pixels, 640, 180, 190).alpha > 0 && pixels.size() == 640u * 360 * 4, "a picture of the size asked for");
+
+    demand(360, 640, 1.3 * 48000, true);
+    while (picture.width != 360 && take(2.0)) {}
+    check(picture.width == 360 && picture.height == 640, "another size, upright");
+    check(coloursOf(pixels, 360, 0, 200).alpha < 200, "transparent where nothing is, when asked");
+
+    // On a real piano: its corners told, the light falls on the key played there, and nothing is drawn off it.
+    ask.placed = 1;
+    std::array<double, 9> map {};
+    pf::placementMap(ask.piano, map);
+    demand(640, 362, 1.3 * 48000, true);
+    while (picture.height != 362 && take(2.0)) {}
+    const auto light = [&](int key) { // on a white key, near its front: orange less blue
+        const auto at = pf::placed(map, pf::stage::keyX(key) / 52.0, 0.85);
+        const std::size_t k = ((std::size_t) (at[1] * 362.0f) * 640 + (std::size_t) (at[0] * 640.0f)) * 4;
+        return (int) pixels[k + 2] - (int) pixels[k];
+    };
+    std::printf("on the real keys: E5 %d, A2 %d, middle C %d\n", light(76), light(45), light(60));
+    check(light(76) > 40 && light(45) < -40 && std::abs(light(60)) < 15, "on a real piano, the light on the keys played, in the hands' colours");
+    check(coloursOf(pixels, 640, 340, 362).alpha < 8.0, "and under the keyboard, no more than their glow");
+    ask.placed = 0;
+
+    // Each mood, through the channel: a whole picture (a pixel that is no number blackens those around it).
+    for (int m = 0; m < pf::stage::kMoods; ++m) {
+        pf::StageLook look;
+        look.mood = (float) m;
+        channel.setLook(look);
+        const std::uint32_t tall = 364 + 2 * (std::uint32_t) m;
+        demand(640, tall, 1.3 * 48000);
+        while (picture.height != tall && take(2.0)) {}
+        int lit = 0;
+        for (std::uint32_t tile = 0; tile < 48; ++tile) { // eight across, six down
+            int most = 0;
+            for (std::uint32_t y = tile / 8 * 60; y < tile / 8 * 60 + 60; ++y)
+                for (std::uint32_t x = tile % 8 * 80; x < tile % 8 * 80 + 80; ++x) {
+                    const std::size_t k = ((std::size_t) y * 640 + x) * 4;
+                    most = std::max({ most, (int) pixels[k], (int) pixels[k + 1], (int) pixels[k + 2] });
+                }
+            lit += most > 8 ? 1 : 0;
+        }
+        const std::string what = std::string("the mood \"") + pf::stage::kMoodNames[m] + "\", whole (" + std::to_string(lit) + " of 48 parts lit)";
+        check(picture.height == tall && lit == 48, what.c_str());
+    }
+    channel.setLook({});
+
+    // OBS's pace: a demand each 60th of a second, each answered before the next.
+    int answered = 0, exact = 0;
+    demand(1280, 720, 0.0);
+    while (picture.width != 1280 && take(2.0)) {}
+    auto next = std::chrono::steady_clock::now();
+    for (int i = 1; i <= 120; ++i) {
+        next += 16667us;
+        std::this_thread::sleep_until(next);
+        if (i > 1 && take(0.0005)) {
+            ++answered;
+            exact += picture.feedFrame == (double) (i - 1) * 800.0 ? 1 : 0;
+        }
+        demand(1280, 720, (double) i * 800.0);
+    }
+    channel.status(ms);
+    std::printf("%d of 119 answered in time, %d of the very instant; %.1f ms each\n", answered, exact, ms);
+    info(answered >= 117 && exact >= 117, "at 60 pictures a second, none late");
+
+    // PianoForge gone: the program ends by itself.
+    const auto left = std::chrono::steady_clock::now();
+    program.join();
+    const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - left).count();
+    check(code == 0 && took > 3.0 && took < 12.0, "nobody asking any more, it ends by itself");
+    check(!channel.stageIsHere(), "and is no longer there");
+#if !defined(_WIN32)
+    // A file drawn as for a video. At that instant a ray stops right in the middle of a note's glass, where it has no
+    // side: the pixel was no number, and the bloom blackened the lower half of the picture with it.
+    if (argc > 2) {
+        const std::string command = std::string("'") + argv[1] + "' --midi '" + argv[2] + "' --size 1080x1920 --from 40 --seconds 0.02 --samples 8 --raw - 2>/dev/null";
+        std::vector<std::uint8_t> whole(1080u * 1920u * 4u);
+        std::size_t got = 0;
+        if (FILE* pipe = popen(command.c_str(), "r")) {
+            got = std::fread(whole.data(), 1, whole.size(), pipe);
+            pclose(pipe);
+        }
+        int lit = 0; // of the picture's sixteen bands, those where something is seen
+        for (int band = 0; band < 16; ++band) {
+            int most = 0;
+            for (std::size_t k = (std::size_t) band * whole.size() / 16; k < (std::size_t) (band + 1) * whole.size() / 16; k += 4)
+                most = std::max(most, (int) whole[k]);
+            lit += most > 100 ? 1 : 0;
+        }
+        std::printf("%d of 16 bands lit\n", lit);
+        check(got == whole.size() && lit == 16, "a file drawn as for a video, the whole picture there");
+        // Transparent, over a camera: nothing dark over the keyboard, only lights and notes (motes unlit were black dots).
+        const std::string clear = std::string("'") + argv[1] + "' --midi '" + argv[2] + "' --size 1280x720 --from 0 --seconds 0.02 --transparent --raw - 2>/dev/null";
+        std::vector<std::uint8_t> over(1280u * 720u * 4u);
+        got = 0;
+        if (FILE* pipe = popen(clear.c_str(), "r")) {
+            got = std::fread(over.data(), 1, over.size(), pipe);
+            pclose(pipe);
+        }
+        int dark = 0;
+        for (std::size_t k = 0; k < 1280u * 400u * 4u; k += 4)
+            dark += over[k + 3] > 12 && std::max({ over[k], over[k + 1], over[k + 2] }) < over[k + 3] / 3 ? 1 : 0;
+        std::printf("%d dark points over the camera\n", dark);
+        check(got == over.size() && dark == 0, "transparent, nothing darkens what is behind");
+    }
+    for (const std::string s : { name, name + "Stage1" })
+        shm_unlink(("/" + s).c_str());
+#endif
+    std::printf("%d failure(s)\n", failures);
+    return failures;
+}

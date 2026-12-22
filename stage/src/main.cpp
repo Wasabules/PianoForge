@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// PianoForge Stage, the program: what PianoForge plays, live, for OBS and PianoForge's window (--serve, started by
+// PianoForge); or a MIDI file drawn to raw pictures (for ffmpeg), or timed.
+#include "context.hpp"
+#include "renderer.hpp"
+#include "serve.hpp"
+#include "session.hpp"
+
+#include <pianoforge/midi_sequence.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <string>
+
+using namespace pf::stage;
+
+int main(int argc, char** argv)
+{
+    std::map<std::string, std::string> options;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strncmp(argv[i], "--", 2) != 0)
+            continue;
+        std::string& value = options[argv[i] + 2];
+        if (i + 1 < argc && std::strncmp(argv[i + 1], "--", 2) != 0)
+            value = argv[++i];
+    }
+    const auto text = [&](const char* name, const char* fallback) { const auto it = options.find(name); return it == options.end() ? std::string(fallback) : it->second; };
+    const auto number = [&](const char* name, double fallback) { const auto it = options.find(name); return it == options.end() ? fallback : std::atof(it->second.c_str()); };
+    if (options.count("cards") != 0) {
+        for (const auto& name : Context::cards())
+            std::printf("%s\n", name.c_str());
+        return 0;
+    }
+    if (options.count("serve") != 0)
+        return serve(text("card", ""));
+    const std::string midi = text("midi", "");
+    if (midi.empty()) {
+        std::fprintf(stderr, "pianoforge-stage --midi file.mid [--size 1080x1920] [--from s] [--seconds s] [--fps 60] [--samples n]\n"
+                             "                 [--keys first-last] [--ahead s] [--pitch degrees] [--card name] [--rising] [--transparent]\n"
+                             "                 [--mood glass|water|fire|nature|cosmos|storm|ice|gold|neon|blossom] [--left hue] [--right hue]\n"
+                             "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
+                             "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
+                             "                 --raw - | --bench\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
+        return 2;
+    }
+    std::ifstream in(midi, std::ios::binary);
+    const std::vector<char> bytes { std::istreambuf_iterator<char>(in), {} };
+    std::string error;
+    const auto sequence = pf::readMidiFile(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size(), error);
+    if (sequence == nullptr) {
+        std::fprintf(stderr, "%s: %s\n", midi.c_str(), error.c_str());
+        return 1;
+    }
+    int width = 1920, height = 1080;
+    std::sscanf(text("size", "1920x1080").c_str(), "%dx%d", &width, &height);
+    Look look;
+    int firstKey = 21, lastKey = 108;
+    std::sscanf(text("keys", "21-108").c_str(), "%d-%d", &firstKey, &lastKey);
+    const auto keys = pfobs::viewOf(firstKey, lastKey);
+    look.secondsAhead = (float) number("ahead", 3.0);
+    look.pitch = (float) number("pitch", look.pitch);
+    look.transparent = options.count("transparent") != 0;
+    for (int m = 0; m < kMoods; ++m)
+        if (text("mood", "glass") == kMoodNames[m])
+            look.mood = (float) m;
+    look.hueLeft = (float) number("left", look.hueLeft);
+    look.hueRight = (float) number("right", look.hueRight);
+    const Motion motion = options.count("rising") != 0 ? Motion::rising : Motion::falling;
+
+    auto context = Context::make(text("card", ""), error);
+    Renderer renderer;
+    if (context == nullptr || !renderer.start(error) || !renderer.resize(width, height, error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    std::fprintf(stderr, "%s, %d x %d\n", (const char*) glGetString(GL_RENDERER), width, height);
+    NoteList notes;
+    notes.set(withHands(notesOf(*sequence), look));
+    Camera camera = makeCamera({ keys.first, keys.count }, look.pitch, width, height);
+    if (options.count("piano") != 0) {
+        pf::PianoPlacement piano;
+        auto& c = piano.corners;
+        piano.firstKey = (float) firstKey;
+        piano.lastKey = (float) lastKey;
+        piano.tilt = (float) number("tilt", 0.0);
+        piano.height = (float) number("height", 0.0);
+        if (std::sscanf(text("piano", "").c_str(), "%f,%f,%f,%f,%f,%f,%f,%f", &c[0], &c[1], &c[2], &c[3], &c[4], &c[5], &c[6], &c[7]) != 8
+            || !placedCamera(camera, piano, width, height)) {
+            std::fprintf(stderr, "These corners make no keyboard\n");
+            return 2;
+        }
+        look.placed = look.transparent = true;
+    }
+    const double fps = number("fps", 60), from = number("from", 0), seconds = number("seconds", 5);
+    Renderer::Quality quality;
+    quality.samples = (int) number("samples", 1);
+    quality.shutter = quality.samples > 1 ? 0.5 / fps : 0.0;
+    quality.aperture = quality.samples > 1 ? (float) number("aperture", 0.05) : 0.0f;
+    const auto build = [&](Frame& f, double t) { buildFrame(f, { { &notes, t, 1.0, motion } }, t, look, camera); };
+
+    const bool bench = options.count("bench") != 0;
+    const int frames = (int) (seconds * fps);
+    std::vector<std::uint8_t> pixels((std::size_t) width * (std::size_t) height * 4);
+    std::vector<double> card, whole;
+    int written = 0;
+    bool lost = false;
+    const auto put = [&] {
+        if (!bench && std::fwrite(pixels.data(), 1, pixels.size(), stdout) != pixels.size()) // BGRA
+            lost = true; // the disk full, or who reads them gone
+        ++written;
+    };
+    using Clock = std::chrono::steady_clock;
+    const auto began = Clock::now();
+    auto last = began;
+    for (int i = 0; i < frames && !lost; ++i) {
+        renderer.draw(build, from + i / fps, look, camera, quality);
+        renderer.request();
+        while (i - written >= 1 && renderer.fetch(pixels.data(), true)) // one picture behind: the card works while this one is copied
+            put();
+        const auto now = Clock::now();
+        if (i > 8) {
+            card.push_back(renderer.cardMs());
+            whole.push_back(std::chrono::duration<double, std::milli>(now - last).count());
+        }
+        last = now;
+    }
+    while (renderer.fetch(pixels.data(), true))
+        put();
+    const auto at = [](std::vector<double> v, double q) { if (v.empty()) return 0.0; std::sort(v.begin(), v.end()); return v[(std::size_t) (q * (double) (v.size() - 1))]; };
+    std::fprintf(stderr, "%d pictures; the card: median %.2f ms, 99 %% under %.2f ms; whole, with the copy back: median %.2f ms, 99 %% under %.2f ms; %.1f s in all\n",
+                 written, at(card, 0.5), at(card, 0.99), at(whole, 0.5), at(whole, 0.99), std::chrono::duration<double>(Clock::now() - began).count());
+    if (std::fflush(stdout) != 0 || lost) {
+        std::fprintf(stderr, "The pictures could not all be written\n");
+        return 1;
+    }
+    return written == frames && glGetError() == 0 ? 0 : 1;
+}

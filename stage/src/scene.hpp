@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+
+#include <pianoforge/stage_channel.hpp>
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+namespace pf {
+struct MidiSequence;
+}
+
+namespace pf::stage {
+
+/// The scene is measured in white keys (23.5 mm): x along the keyboard, from A0's left edge (0) to C8's right one (52);
+/// y up, from the top of the white keys; z toward the player, from the back of the keys. The notes live in a plane of
+/// their own just behind the keys, in front of the lacquered panel that reflects them.
+inline constexpr float kWhiteKeys = 52.0f, kKeyLength = 6.38f, kBlackLength = 4.04f, kNotePlane = -0.35f, kPanel = -1.1f,
+                       kStrikeLine = 0.35f; // the height the notes play at
+
+bool isBlack(int key) noexcept;
+/// The middle of a key along the keyboard.
+float keyX(int key) noexcept;
+
+enum class Hand : std::uint8_t { left = 0, right = 1 };
+
+/// A note as the stage knows it: in seconds on its layer's clock. `end` < `start`: still held, its end not known.
+struct Note {
+    double start = 0.0, end = 0.0;
+    std::uint8_t key = 60, velocity = 64;
+    Hand hand = Hand::right;
+};
+
+/// Notes, ascending starts, and the longest of them (how far back one still sounding may have begun).
+class NoteList {
+public:
+    void set(std::vector<Note> notes);
+    const std::vector<Note>& notes() const noexcept { return list; }
+    double longest() const noexcept { return most; }
+
+private:
+    std::vector<Note> list;
+    double most = 0.0;
+};
+
+/// Notes fall when what comes is known (a file, the autopilot); played live, they can only rise from the keys.
+enum class Motion { falling, rising, keysOnly }; // keysOnly: the keys, their sparks, no bar
+
+/// Notes on a clock of their own: a file's, at the instant it is heard, going `rate` as fast as time; or the player's.
+struct Layer {
+    const NoteList* notes = nullptr;
+    double now = 0.0, rate = 1.0;
+    Motion motion = Motion::falling;
+};
+
+/// What the notes are made of, and with it what they throw up, and what is behind them.
+enum class Mood { glass, water, fire, nature, cosmos, storm, ice, gold, neon, blossom };
+inline constexpr const char* kMoodNames[] = { "glass", "water", "fire", "nature", "cosmos", "storm", "ice", "gold", "neon", "blossom" };
+inline constexpr int kMoods = 10;
+
+/// The look (pianoforge/stage_channel.hpp), and what depends on who watches.
+struct Look : pf::StageLook {
+    bool transparent = false; // no panel: over a camera's picture
+    bool placed = false;      // over a real piano in it: no keyboard either, only its keys' light
+};
+
+inline Mood moodOf(const Look& look) noexcept { return !(look.mood >= 0.5f) || look.mood >= (float) kMoods - 0.5f ? Mood::glass : (Mood) (int) (look.mood + 0.5f); }
+
+/// The part of the keyboard shown, in white keys from A0.
+struct View { float first = 0.0f, count = kWhiteKeys; };
+
+struct Vec3 { float x = 0, y = 0, z = 0; };
+
+/// A camera that takes the keys of a view across the picture, the front of the keyboard at its bottom.
+struct Camera {
+    Vec3 eye, right, up, forward;
+    float tanX = 1, tanY = 1;
+    float top = 10;   // the height of the notes' plane at the top of the picture
+    float reach = 12; // up to where the panel, further back, still shows them at the top of the picture, lit and mirrored
+    float focus = 10; // the distance of the notes' plane where they play
+    float left = -2, right_ = 54; // what of the notes' plane is drawn, along the keyboard
+    std::array<float, 16> viewProjection(float jitterX, float jitterY, float lensX, float lensY) const; // column major
+    // Over a real piano (placedCamera): the picture's own projection, made from where its keys are seen.
+    bool placed = false, mirrored = false; // mirrored: the camera's picture is (a selfie's), and every face turns the other way
+    std::array<float, 16> projection {};
+    float tilt = 0;           // radians: the notes' plane leans away about the line they play on
+    float fadeFrom = 1e6f, fadeTo = 2e6f; // the heights the notes appear between
+};
+Camera makeCamera(const View& view, float pitch, int width, int height);
+/// The camera that films a real piano, from where its keys' corners are in the picture: false when they make no keyboard.
+bool placedCamera(Camera& out, const pf::PianoPlacement& piano, int width, int height);
+/// A camera as the leaning notes' own plane sees it, upright again: the notes are drawn with it, the keys with the other.
+Camera leaning(const Camera& c);
+
+/// A rounded box, as the shaders take it.
+struct Box {
+    float centre[3], kind;   // kind: 0 a white key, 1 a black one, 2 lacquer, 3 felt; a note: 0
+    float half[3], radius;
+    float colour[3], lit;    // a key: how much it glows; a note: its light
+    float extra[4];          // a key: its fall (at its front); a note: seconds since its strike (-1: to come), its phase
+};
+/// A line of light: a note, as what surrounds it sees it.
+struct Light { float x, y0, y1, width; float colour[3], pad; };
+/// What flies: a spark (drawn out along its way), a strike's flare, a mote, a shaft of light, a drop, a bubble, a petal
+/// or a leaf (way: which way it points, how much it faces us), a ring (way: how flat, how thick), smoke, a star, a glow, a stroke of
+/// lightning (standing on the keys, as a shaft), a splinter of ice (as a petal), a snowflake.
+enum class SpriteKind { spark, flare, mote, shaft, drop, bubble, petal, leaf, ring, puff, star, glow, bolt, shard, flake };
+struct Sprite { float position[3], size; float way[3], kind; float colour[3], seed; };
+
+struct Frame {
+    std::vector<Box> boxes, notes;
+    std::vector<Light> lights;
+    std::vector<Sprite> sprites;
+    Vec3 pulse;        // what was just struck, as one light on the whole place: its colour...
+    float shock = 0;   // ...and its force, about 1 for a loud chord
+    void clear();
+};
+
+/// What is where at an instant: from the notes alone, whatever was drawn before, so that a picture drawn live and
+/// the same one drawn again for a video, slower and finer, show the same thing. `clock`: seconds, for what moves by
+/// itself (the motes, the shimmer).
+inline constexpr int kMaxLights = 64;
+void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, const Look& look, const Camera& camera);
+
+/// The notes of a MIDI file as they are played: the parts `partOn` lets (none given: all but the percussion),
+/// `transpose` semitones up. A hand per part when there are two or more (a piano's two staves), else unknown.
+std::vector<pf::StageNote> notesOf(const MidiSequence& sequence, const std::function<bool(int)>& partOn = {}, int transpose = 0);
+
+Vec3 hsv(float hue, float saturation, float value) noexcept; // to linear light
+
+} // namespace pf::stage

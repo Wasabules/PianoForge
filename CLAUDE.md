@@ -21,7 +21,8 @@ cmake --build --preset linux-release --target modal_engine_test   # one target
 ctest --preset linux-release                               # all C++ tests
 ctest --preset linux-release -R modal_engine               # one test (names: velocity_curve, mode_bank, modal_engine,
                                                            # room, sequence, upsampler, limiter, tone, piano_gestures,
-                                                           # audio_feed, stream_look, plugin_host, plugin_host_lv2, obs_overlay, obs_plugin)
+                                                           # audio_feed, stream_look, plugin_host, plugin_host_lv2, stage_scene, stage_program,
+                                                           # obs_overlay, obs_plugin)
 xvfb-run -a ctest --preset linux-release                   # headless Linux: plugin_host needs a display
 build/linux-gcc/app/PianoForgeApp_artefacts/Release/PianoForge
 cmake --install build/linux-gcc --component pianoforge --prefix ~/.local   # Linux: app, menu entry, icons
@@ -47,7 +48,7 @@ is used only when the corpus has none.
 App headless modes (see `app/src/Main.cpp`): `--selftest <corpus pass folder> <report>`,
 `--render in.mid out.wav <corpus pass folder> [--engine modal]`, `--check-update <address> <report>`, `--list-audio`,
 `--midi-monitor`, `--ui-snapshots`, `--mirror-check`, `<piece.mid> --window-snapshot <file.png> [seconds] [--window-size
-WxH]` (the main window with the piece playing silently: README's docs/images; run with a scratch HOME and
+WxH] [--stage]` (the main window, or the 3D piano's, with the piece playing silently: README's docs/images; run with a scratch HOME and
 `PIANOFORGE_AUDIO_FEED` set so that the real settings and the OBS feed stay untouched).
 
 Python tools (three editable packages, one venv at the repo root, Python ≥ 3.11):
@@ -120,6 +121,19 @@ setting usually has to be mirrored in several places:
   `SingleInstance.cpp`: an abstract UNIX socket per user and settings folder (JUCE's single-instance mechanism is a
   TODO on Linux). `ObsFlatpak.cpp`: Flathub's OBS state through the flatpak CLI. `PianoForge --desktop-check` tries
   them all.
+- `stage/` — the 3D piano, a program of its own (`pianoforge-stage`: C++, OpenGL 4.1 core, no framework; contexts by
+  EGL device, WGL, CGL). `scene.cpp` is a pure function of an instant (notes to boxes, lights, sparks: the same live
+  and in a video), `session.cpp` what is played live and which notes fall or rise, `renderer.cpp` and
+  `shaders/*.glsl` the drawing, `serve.cpp` the live service. `StageChannel` (engine, a shared memory) carries the
+  music to come, the transport (audio thread, by the feed's frame), the look and the pictures; who watches (OBS
+  first, else the window) asks for each picture at its own pace, naming the feed's frame it will show. The moods
+  (`moods.cpp`, `living.frag.glsl` the notes, `panel.frag.glsl` the places, `keys.frag.glsl` the keys) are numbered
+  by `Mood` in `scene.hpp`, whose order the window's list (`StagePanel.cpp`) and the settings follow. On a real
+  piano (`--piano x,y,...`, `Request.placed`), `placedCamera` makes the camera from the keyboard's four corners in
+  the picture (`piano_placement.hpp`, shared with the OBS plugin). `app/src/Stage.cpp` feeds it and starts the
+  program when someone asks; it ends by itself. Try it without the application: `pianoforge-stage --midi piece.mid
+  --size 1920x1080 --from 12 --seconds 5 --bench`, or `--raw -` into ffmpeg (bgra); `--card intel` picks another
+  card.
 - `plugin/` — `EngineRunner.h` is the plugin's copy of that chain (any block size, reports upsampler latency);
   settings are exposed as automatable parameters in `PluginProcessor.cpp`. It reads the application's settings file
   (to find its corpus): both get its location from `app/src/SettingsLocation.h`. VST3 everywhere, AU on macOS, LV2 on

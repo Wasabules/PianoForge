@@ -47,6 +47,7 @@ add_custom_target(installer
     COMMAND ${CMAKE_COMMAND}
             -DVERSION=${PROJECT_VERSION}
             -DEXE=$<TARGET_FILE:PianoForgeApp>
+            -DSTAGE_EXE=$<TARGET_FILE:pianoforge_stage>
             -DSOURCE=${PROJECT_SOURCE_DIR}
             -DRUNTIME=${runtime_argument}
             -DOBS_DLL=${obs_dll}
@@ -62,7 +63,7 @@ add_custom_target(installer
             -P ${CMAKE_CURRENT_SOURCE_DIR}/make_installer.cmake
     VERBATIM
     COMMENT "Building the PianoForge installer")
-add_dependencies(installer PianoForgeApp)
+add_dependencies(installer PianoForgeApp pianoforge_stage)
 if(TARGET pianoforge-obs)
     add_dependencies(installer pianoforge-obs)
 endif()

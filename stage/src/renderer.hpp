@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+
+#include "gl.hpp"
+#include "scene.hpp"
+
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace pf::stage {
+
+/// Draws a Frame of the scene with OpenGL 4.1, in high range, on the current context. A picture goes through:
+/// - the notes flat, in a picture of their own plane, blurred by halves: every polished surface finds the notes'
+///   reflection there by meeting that plane, as soft as it is far (no ray traced, no noise);
+/// - the notes' light on the keys, with the black keys' shadows, in two small pictures at the keys' height;
+/// - the keyboard as the panel mirrors it, at half size;
+/// - the panel and the keyboard, then the glass notes over a copy of them (what they bend), then the sparks;
+/// - the bloom, and the film's curve.
+/// A finer picture (a video) is the mean of many drawn at instants, places on the pixel and on the lens a little apart:
+/// motion blur, smooth edges, depth of field.
+class Renderer {
+public:
+    Renderer() = default;
+    ~Renderer();
+    Renderer(const Renderer&) = delete;
+    Renderer& operator=(const Renderer&) = delete;
+
+    bool start(std::string& error);
+    bool resize(int width, int height, std::string& error);
+
+    struct Quality {
+        int samples = 1;         // pictures averaged into one
+        double shutter = 0.0;    // seconds the shutter stays open
+        float aperture = 0.0f;   // the lens's radius, in keys
+    };
+    /// Draws the picture at `now`; `build` fills the scene at an instant (called once a sample).
+    void draw(const std::function<void(Frame&, double)>& build, double now, const Look& look, const Camera& camera, const Quality& quality);
+
+    /// The picture's bytes, BGRA (premultiplied when transparent), its top row first, width x height x 4: asked for now, had at a
+    /// later call (the card is not waited for). `finish`: all that was asked for, now.
+    void request();
+    bool fetch(std::uint8_t* pixels, bool finish);
+
+    /// Milliseconds of the graphics card for the last picture measured (0: none yet).
+    double cardMs() const noexcept { return lastMs; }
+    int width() const noexcept { return w; }
+    int height() const noexcept { return h; }
+
+private:
+    struct Target { GLuint fbo = 0, tex = 0; int w = 0, h = 0; };
+    struct Pending { GLuint buffer = 0; GLsync fence = nullptr; };
+    bool target(Target& t, int width, int height, GLenum format, bool mips, std::string& error);
+    void drop(Target& t);
+    void dropSized();
+    GLuint program(const char* vertex, const char* fragment, bool scene, std::string& error);
+    void use(GLuint p);
+    void image(GLuint p, const char* name, int unit, GLuint texture, GLenum kind = GL_TEXTURE_2D);
+    void boxes(const std::vector<Box>& list, bool flat);
+    void scene(const Frame& frame, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly);
+
+    int w = 0, h = 0;
+    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0;
+    GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0;
+    int meshCount = 0;
+    GLuint msFbo = 0, msColour = 0, msDepth = 0, mirrorDepth = 0;
+    Target flat, mirrorKeys, opaque, picture, sum, output;
+    GLuint keyLightFbo = 0, keyLight[2] {}, cloud = 0;
+    std::vector<Target> bloom;
+    static constexpr int kSamples = 4, kLightWidth = 768, kLightDepth = 48;
+    std::vector<Pending> pending; // a ring of three
+    std::size_t asked = 0, had = 0;
+    GLuint queries[4] {};
+    unsigned queryAt = 0;
+    double lastMs = 0.0;
+    Frame frame;
+};
+
+} // namespace pf::stage

@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The notes' light on the keyboard, once a frame, at the keys' height: each note a line of light, seen from four of its
+// points, the black keys casting their shadows on the white ones.
+in vec2 uv;
+layout(std140) uniform LightBlock { vec4 lights[128]; }; // two a light: x, y0, y1, width; colour
+layout(location = 0) out vec4 onWhite;
+layout(location = 1) out vec4 onBlack;
+
+bool hidden(vec3 p, vec3 to)
+{
+	const float at[5] = float[5](0.88, 2.12, 3.85, 5.0, 6.15);
+	float x = p.x + 5.0;
+	for (int o = -1; o <= 1; o++)
+		for (int i = 0; i < 5; i++) {
+			float c = (floor(x / 7.0) + float(o)) * 7.0 + at[i];
+			if (abs(c - x) > 2.6) continue;
+			// the way to the light through the key's box (its top at 0.52, its front at 4.04)
+			vec3 a = vec3(c - 0.285, -1.0, 0.0), b = vec3(c + 0.285, 0.50, 4.04), q = vec3(x, p.yz);
+			vec3 inv = 1.0 / to, s = (a - q) * inv, t = (b - q) * inv, lo = min(s, t), hi = max(s, t);
+			float enter = max(lo.x, max(lo.y, lo.z)), leave = min(hi.x, min(hi.y, hi.z));
+			if (leave > max(enter, 0.0) && enter < 1.0) return true;
+		}
+	return false;
+}
+
+void main()
+{
+	vec3 low = vec3(mix(area.x, area.y, uv.x), 0.001, uv.y * kKeyLength), high = low + vec3(0.0, 0.52, 0.0);
+	vec3 a = vec3(0.0), b = vec3(0.0);
+	int count = int(misc.w + 0.5);
+	for (int i = 0; i < count; i++) {
+		vec4 l = lights[2 * i];
+		vec3 c = lights[2 * i + 1].rgb;
+		float dx = low.x - l.x, tall = min(l.z - l.y, 6.0);
+		if (dx * dx + l.y * l.y > 150.0 || l.y > 9.0) continue;
+		for (int k = 0; k < 4; k++) {
+			vec3 s = vec3(l.x + (hash(uv * 913.0 + float(k)) - 0.5) * l.w * 1.6, l.y + tall * (float(k) + 0.5) / 4.0, kNotes);
+			vec3 to = s - low;
+			float d2 = dot(to, to), d = sqrt(d2);
+			float power = l.w * tall * 0.25 * 2.1 * (0.35 + 0.65 * abs(to.z) / d) / (d2 + 0.12);
+			if (!hidden(low, to)) a += c * power * max(to.y / d, 0.0);
+			to = s - high; d2 = dot(to, to); d = sqrt(d2);
+			b += c * l.w * tall * 0.25 * 2.1 * (0.35 + 0.65 * abs(to.z) / d) / (d2 + 0.12) * max(to.y / d, 0.05);
+		}
+	}
+	onWhite = vec4(a, 1.0);
+	onBlack = vec4(b, 1.0);
+}

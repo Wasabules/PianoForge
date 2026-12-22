@@ -63,11 +63,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "vst3"; Description: "The VST3 plugin (PianoForge in a host: REAPER, FL Studio, Cubase...)"; GroupDescription: "Plugins:"
 #endif
 #if WithObs == "1"
-Name: "obsplugin"; Description: "The OBS Studio plugin (the PianoForge sound, keyboard and text sources, for streaming)"; GroupDescription: "OBS Studio:"; Check: ObsInstalled
+Name: "obsplugin"; Description: "The OBS Studio plugin (the PianoForge sound, keyboard, 3D piano and text sources, for streaming)"; GroupDescription: "OBS Studio:"; Check: ObsInstalled
 #endif
 
 [Files]
 Source: "{#StageDir}\PianoForge.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\pianoforge-stage.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\midi\*"; DestDir: "{app}\midi"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -9,6 +9,7 @@ file(MAKE_DIRECTORY "${STAGE}" "${OUTPUT}")
 
 # The application and the Visual C++ runtime it needs, next to it.
 file(COPY_FILE "${EXE}" "${STAGE}/PianoForge.exe")
+file(COPY_FILE "${STAGE_EXE}" "${STAGE}/pianoforge-stage.exe") # the 3D piano, which the application starts
 string(REPLACE "|" ";" runtime "${RUNTIME}")
 list(LENGTH runtime count)
 if(NOT count EQUAL 3)
@@ -60,13 +61,14 @@ endif()
 
 # Never the corpus nor a profile calibrated on it (rendered from a commercial library: its licence forbids passing
 # them on). Only the files above, by name; and the executable carries no data of that size (a profile is tens of MB).
-set(allowed PianoForge.exe LICENSE.txt NOTICE.md msvcp140.dll vcruntime140.dll vcruntime140_1.dll obs/pianoforge-obs.dll obs/en-US.ini obs/fr-FR.ini
+set(allowed PianoForge.exe pianoforge-stage.exe LICENSE.txt NOTICE.md msvcp140.dll vcruntime140.dll vcruntime140_1.dll obs/pianoforge-obs.dll obs/en-US.ini obs/fr-FR.ini
     obs/pianoforge-keyboard.effect
     vst3/PianoForge.vst3/Contents/x86_64-win/PianoForge.vst3 vst3/PianoForge.vst3/Contents/Resources/moduleinfo.json
     vst3/PianoForge.vst3/desktop.ini vst3/PianoForge.vst3/Plugin.ico)
 file(GLOB_RECURSE staged RELATIVE "${STAGE}" "${STAGE}/*")
 foreach(file IN LISTS staged)
-    if(NOT (file IN_LIST allowed OR file MATCHES "^midi/([^/]+/)?[^/]+\\.(mid|json|md)$")
+    if(NOT (file IN_LIST allowed OR file MATCHES "^midi/([^/]+/)?[^/]+\\.(mid|json|md)$"
+            OR file MATCHES "^improvisers/.*\\.(py|json|md|txt)$")
        OR file MATCHES "corpus|profile|\\.bin$|\\.flac$|\\.wav$")
         message(FATAL_ERROR "Not for the installer: ${file}")
     endif()

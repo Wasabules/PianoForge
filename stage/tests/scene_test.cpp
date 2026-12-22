@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The stage's scene, without a graphics card: where the notes and the keys are at an instant, the camera, and what
+// the live session makes of the music to come and of the keys played.
+#include "session.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <iterator>
+#include <vector>
+
+using namespace pf::stage;
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const char* what)
+{
+    std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what);
+    failures += ok ? 0 : 1;
+}
+
+/// Where a point falls in the picture (-1 to 1, its middle 0).
+struct Seen { float x, y; };
+Seen seen(const Camera& c, float x, float y, float z)
+{
+    const auto m = c.viewProjection(0, 0, 0, 0);
+    const auto row = [&](int r) { return m[(std::size_t) r] * x + m[(std::size_t) (4 + r)] * y + m[(std::size_t) (8 + r)] * z + m[(std::size_t) (12 + r)]; };
+    return { row(0) / row(3), row(1) / row(3) };
+}
+
+const Box* noteAt(const Frame& f, float x)
+{
+    for (const Box& b : f.notes)
+        if (std::fabs(b.centre[0] - x) < 0.01f)
+            return &b;
+    return nullptr;
+}
+float bottom(const Box& b) { return b.centre[1] - b.half[1]; }
+/// A key's fall at an instant (the keys are the first boxes, from A0).
+float fallOf(const Frame& f, int key) { return f.boxes[(std::size_t) (key - 21)].extra[0]; }
+
+} // namespace
+
+int main()
+{
+    // The keyboard.
+    check(std::fabs(keyX(21) - 0.5f) < 1e-6f && std::fabs(keyX(108) - 51.5f) < 1e-6f && std::fabs(keyX(60) - 23.5f) < 1e-6f, "A0, C8 and middle C where a piano has them");
+    bool ordered = true;
+    for (int k = 22; k <= 108; ++k)
+        ordered = ordered && keyX(k) > keyX(k - 1);
+    check(ordered, "the keys in order");
+
+    // The camera: the keys asked for across the picture, the keyboard at its bottom, in both formats.
+    for (const auto& [w, h] : { std::pair { 1920, 1080 }, std::pair { 1080, 1920 } }) {
+        const Camera c = makeCamera({ 14, 28 }, 26, w, h);
+        const Seen left = seen(c, 14, 0, 3.4f), right = seen(c, 42, 0, 3.4f), front = seen(c, 28, -1.05f, 7.05f), top = seen(c, 28, c.top, kNotePlane);
+        check(std::fabs(left.x + 1) < 0.01f && std::fabs(right.x - 1) < 0.01f, "the keys asked for fill the width");
+        check(std::fabs(front.y + 1) < 0.01f, "the front of the keyboard at the bottom");
+        check(std::fabs(top.y - 1) < 0.02f, "the notes enter at the top");
+    }
+
+    // Over a real piano: the corners pointed at are where the keys are drawn, whatever the camera (from the side, straight
+    // on, a selfie's mirrored picture, a shorter keyboard), and up is up, the player's side nearer.
+    {
+        struct Seat { const char* what; pf::PianoPlacement piano; int w, h; bool mirrored; };
+        const Seat seats[] = {
+            { "a real piano from the side", { { 0.1727f, 0.5021f, 0.8052f, 0.8958f, 0.7708f, 1.0417f, 0.1089f, 0.5563f } }, 1920, 1440, false },
+            { "a real piano straight on", { { 0.1865f, 0.6602f, 0.8117f, 0.6625f, 0.8424f, 0.7153f, 0.1596f, 0.7116f } }, 1920, 1080, false },
+            { "a real piano in a mirrored picture", { { 0.8135f, 0.6602f, 0.1883f, 0.6625f, 0.1576f, 0.7153f, 0.8404f, 0.7116f } }, 1920, 1080, true },
+            { "a real keyboard of 61 keys", { { 0.2f, 0.5f, 0.8f, 0.5f, 0.9f, 0.75f, 0.1f, 0.75f }, 36, 96 }, 1280, 720, false },
+        };
+        for (const Seat& s : seats) {
+            Camera c;
+            bool ok = placedCamera(c, s.piano, s.w, s.h) && c.placed && c.mirrored == s.mirrored;
+            const float x0 = keyX((int) s.piano.firstKey) - 0.5f, x1 = keyX((int) s.piano.lastKey) + 0.5f;
+            const auto off = [&](std::size_t corner, float x, float z) {
+                const auto& m = c.projection;
+                const auto row = [&](std::size_t r) { return m[r] * x + m[8 + r] * z + m[12 + r]; };
+                return std::hypot((row(0) / row(3) * 0.5f + 0.5f) - s.piano.corners[2 * corner], (0.5f - row(1) / row(3) * 0.5f) - s.piano.corners[2 * corner + 1]);
+            };
+            ok = ok && off(0, x0, 0) < 1e-3f && off(1, x1, 0) < 1e-3f && off(2, x1, kKeyLength) < 1e-3f && off(3, x0, kKeyLength) < 1e-3f;
+            ok = ok && c.up.y > 0.0f && c.eye.y > 0.0f && c.eye.z > 0.0f && c.fadeTo > kStrikeLine;
+            check(ok, s.what);
+        }
+        Camera c;
+        pf::PianoPlacement folded;
+        std::swap(folded.corners[0], folded.corners[2]);
+        std::swap(folded.corners[1], folded.corners[3]);
+        check(!placedCamera(c, folded, 1920, 1080), "corners that make no keyboard are refused");
+    }
+
+    // Falling notes.
+    Look look;
+    const Camera camera = makeCamera({}, look.pitch, 1920, 1080);
+    NoteList notes;
+    notes.set({ { 10.0, 11.0, 60, 100, Hand::right }, { 10.5, 10.6, 61, 40, Hand::left } });
+    Frame f;
+    const auto at = [&](double t, Motion m = Motion::falling, double rate = 1.0) { buildFrame(f, { { &notes, t, rate, m } }, t, look, camera); };
+    at(10.0 - look.secondsAhead);
+    check(noteAt(f, keyX(60)) != nullptr && std::fabs(bottom(*noteAt(f, keyX(60))) - camera.top) < 0.01f, "a note enters as long before it plays as asked");
+    at(10.0);
+    check(noteAt(f, keyX(60)) != nullptr && std::fabs(bottom(*noteAt(f, keyX(60))) - kStrikeLine) < 0.01f, "it meets the keys when it plays");
+    at(9.9);
+    check(fallOf(f, 60) == 0.0f, "its key still up a tenth of a second before");
+    at(10.3);
+    const float held = fallOf(f, 60);
+    const std::size_t sprites = f.sprites.size();
+    check(held > 0.39f && fallOf(f, 62) == 0.0f, "down while it sounds, the others up");
+    at(9.0);
+    check(sprites > f.sprites.size() + 10, "sparks once struck");
+    at(11.3);
+    check(fallOf(f, 60) == 0.0f && noteAt(f, keyX(60)) == nullptr, "up again, and the note gone, after it ends");
+    at(9.0, Motion::falling, 0.5);
+    check(std::fabs(bottom(*noteAt(f, keyX(60))) - (kStrikeLine + 2.0f / look.secondsAhead * (camera.top - kStrikeLine))) < 0.02f,
+          "at half the speed a second of music is two seconds high");
+    at(10.6);
+    const auto first = f.sprites;
+    at(12.0);
+    at(10.6);
+    bool same = first.size() == f.sprites.size();
+    for (std::size_t i = 0; same && i < first.size(); ++i)
+        same = first[i].position[1] == f.sprites[i].position[1];
+    check(same, "the same instant drawn again is the same picture");
+
+    // Rising notes: held, they grow from the keys; let go, they leave.
+    notes.set({ { 5.0, 4.0, 72, 90, Hand::right } });
+    at(5.5, Motion::rising);
+    check(noteAt(f, keyX(72)) != nullptr && std::fabs(bottom(*noteAt(f, keyX(72))) - kStrikeLine) < 0.01f && fallOf(f, 72) > 0.39f, "a key held live grows a note from it");
+    notes.set({ { 5.0, 5.5, 72, 90, Hand::right } });
+    at(6.0, Motion::rising);
+    check(noteAt(f, keyX(72)) != nullptr && bottom(*noteAt(f, keyX(72))) > kStrikeLine + 0.5f, "let go, it rises away");
+    at(6.0, Motion::keysOnly);
+    check(f.notes.empty(), "no bar for a key played over falling notes");
+
+    // Many notes: the lights stay within what the shader takes.
+    std::vector<Note> many;
+    for (int i = 0; i < 300; ++i)
+        many.push_back({ 1.0 + i * 0.005, 3.0 + i * 0.005, (std::uint8_t) (21 + i % 88), 80, Hand::left });
+    notes.set(many);
+    at(1.5);
+    check((int) f.lights.size() <= kMaxLights && f.notes.size() > 200, "no more lights than the shaders take, every note drawn");
+
+    // The live session.
+    constexpr double rate = 48000.0;
+    Session s;
+    s.setRate(rate);
+    pf::StageLook l;
+    s.setLook(l);
+    s.setScore({ { 1.0, 1.5, 40, 80, 1, {} }, { 1.0, 1.5, 76, 80, 2, {} }, { 4.0, 5.0, 52, 80, 0, {} } });
+    std::vector<Layer> layers;
+    View view;
+    s.at(48000.0, 0.016, layers, view);
+    check(!s.falling() && layers.size() == 1 && layers[0].motion == Motion::rising, "music loaded but not started: played live, notes rise");
+    s.setTransport({ 96000.0, 0.5, 1.0, 1, 0 }); // at the feed's second 2, the music at 0.5
+    check(s.falling() && std::fabs(s.songAt(96000.0 + 24000.0) - 1.0) < 1e-9, "the music's position from the feed's frame");
+    const pf::FeedEvent chord[] = { { 120000, 0x90, 40, 80, 0, 0 }, { 120000, 0x90, 76, 80, 0, 0 }, { 120000, 0x90, 64, 70, 0, 0 } };
+    s.add(chord, 3);
+    s.at(121000.0, 0.016, layers, view);
+    check(layers.size() == 2 && layers[0].motion == Motion::falling && layers[1].motion == Motion::keysOnly && layers[1].notes->notes().size() == 1
+              && layers[1].notes->notes()[0].key == 64,
+          "a key the music plays is the falling note's, another one the player's");
+    s.setTransport({ 144000.0, 1.2, 1.0, 0, 0 });
+    check(s.falling() && s.songAt(900000.0) == 1.2, "paused, the music hangs where it is");
+    s.setTransport({ 144000.0, 1.0, 0.5, 1, 0 });
+    check(std::fabs(s.songAt(144000.0 + 48000.0) - 1.5) < 1e-9, "at half speed");
+    l.motion = 1;
+    s.setLook(l);
+    s.at(121000.0, 0.016, layers, view);
+    check(layers.size() == 1 && layers[0].motion == Motion::rising && layers[0].notes->notes().size() == 3, "always rising: every key played");
+    const pf::FeedEvent up[] = { { 130000, 0x80, 64, 0, 0, 0 } };
+    s.add(up, 1);
+    s.at(140000.0, 0.016, layers, view);
+    int open = 0;
+    for (const Note& n : layers[0].notes->notes())
+        open += n.end < n.start ? 1 : 0;
+    check(open == 2, "a key let go ends its note");
+
+    // The moods: each has its name, and is the same at the same instant however it was reached (a video's pictures are the
+    // live ones).
+    {
+        const Camera wide = makeCamera({}, 26, 1920, 1080);
+        const auto thrown = [&](Mood mood, std::vector<Note> played, double t, Frame& out) {
+            NoteList list;
+            list.set(std::move(played));
+            Look dressed;
+            dressed.mood = (float) mood;
+            buildFrame(out, { { &list, t, 1.0, Motion::falling } }, t, dressed, wide);
+            return out.sprites.size();
+        };
+        const std::vector<Note> chord { { 1.0, 2.0, 48, 110, Hand::left }, { 1.0, 2.0, 52, 110, Hand::left }, { 1.0, 2.0, 55, 110, Hand::left } };
+        bool same = true, numbers = true;
+        for (int m = 0; m < kMoods; ++m) {
+            Frame first, again;
+            thrown((Mood) m, chord, 1.12, first);
+            thrown((Mood) m, chord, 0.4, again);
+            thrown((Mood) m, chord, 1.12, again);
+            same = same && first.sprites.size() == again.sprites.size() && first.notes.size() == again.notes.size();
+            for (std::size_t i = 0; same && i < first.sprites.size(); ++i)
+                same = std::memcmp(&first.sprites[i], &again.sprites[i], sizeof first.sprites[i]) == 0;
+            for (const auto& s : first.sprites)
+                numbers = numbers && std::isfinite(s.position[0] + s.position[1] + s.position[2] + s.size);
+        }
+        check(same, "every mood the same at the same instant");
+        check(numbers, "and all of it somewhere");
+        check(std::size(kMoodNames) == (std::size_t) kMoods, "a name for each");
+    }
+
+    // Which hand, for music that does not say.
+    const auto hands = withHands({ { 0, 1, 36, 80, 0, {} }, { 0, 1, 43, 80, 0, {} }, { 0, 1, 76, 80, 0, {} }, { 0, 1, 84, 80, 0, {} } }, {});
+    check(hands[0].hand == Hand::left && hands[1].hand == Hand::left && hands[2].hand == Hand::right && hands[3].hand == Hand::right, "a wide chord shared between the hands");
+
+    // The view following the music to come.
+    l = {};
+    l.range = -1;
+    s.setLook(l);
+    s.setTransport({ 0.0, 0.2, 1.0, 1, 0 });
+    for (int i = 0; i < 300; ++i)
+        s.at(0.0, 0.016, layers, view);
+    check(view.count < 40 && view.first <= 11 && view.first + view.count >= 33, "the view goes to the keys to come");
+
+    std::printf("%d failure(s)\n", failures);
+    return failures;
+}

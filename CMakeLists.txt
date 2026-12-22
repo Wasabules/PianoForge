@@ -27,6 +27,7 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 add_subdirectory(engine)
+add_subdirectory(stage) # the 3D piano: glass notes, lacquer and lights, for OBS, the application and videos
 add_subdirectory(app)
 
 # The forge's tools: its native kernels (C++, loaded by the Python forge) and the forge monitor (a small window that

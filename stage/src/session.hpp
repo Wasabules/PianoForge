@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#pragma once
+
+#include "overlay.hpp" // the OBS keyboard's logic: which hand plays, the view that follows the playing
+#include "scene.hpp"
+
+#include <pianoforge/audio_feed.hpp>
+
+#include <deque>
+
+namespace pf::stage {
+
+/// What the piano plays, live, as the stage sees it: the music to come and where it is (a file, the autopilot), and the
+/// keys as they reached the engine, told apart: a key the music itself plays is the falling note's, any other one the
+/// player's. Everything on the feed's frames, so that a picture shows what is heard with it.
+class Session {
+public:
+    Session() { reset(); }
+    void setRate(double framesPerSecond) { rate = framesPerSecond; }
+    void setLook(const pf::StageLook& l);
+    void setScore(const std::vector<pf::StageNote>& notes);
+    void setTransport(const pf::StageTransport& t) { transport = t; }
+    /// Events of the feed, in order: those read together at once (a chord is one hand's or two's as a whole).
+    void add(const pf::FeedEvent* events, int count);
+    void reset(); // the feed began again
+
+    /// The music's position at a frame of the feed.
+    double songAt(double feedFrame) const noexcept;
+    /// The notes fall: there is music to come and it was started (paused, it hangs where it is).
+    bool falling() const noexcept;
+
+    /// What to draw at a frame of the feed, `dt` seconds after the last time: the layers, and the keys to show.
+    void at(double feedFrame, double dt, std::vector<Layer>& layers, View& view);
+
+private:
+    struct Played {
+        Note note; // seconds of the feed
+        bool ofTheMusic = false;
+    };
+    bool inTheMusic(int key, double feedFrame) const noexcept;
+
+    double rate = 48000.0;
+    pf::StageLook look;
+    pf::StageTransport transport;
+    NoteList score, live;
+    std::deque<Played> played;
+    bool changed = true, wasFalling = false;
+    pfobs::HandEstimator hands;
+    pfobs::ViewFollower follower;
+};
+
+/// The music's notes for the stage, the hands not known estimated.
+std::vector<Note> withHands(const std::vector<pf::StageNote>& notes, const pf::StageLook& look);
+
+} // namespace pf::stage

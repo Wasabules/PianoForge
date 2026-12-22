@@ -3,27 +3,12 @@
 #include "pianoforge/look_channel.hpp"
 
 #include "pianoforge/audio_feed.hpp"
+#include "shared_memory.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
 #include <cstring>
-
-#if defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
 
 namespace pf {
 
@@ -60,80 +45,13 @@ constexpr std::size_t kBytes = kFrameOffset + kFrameBytes;
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free && std::atomic<std::uint32_t>::is_always_lock_free,
               "the channel's atomics must be lock-free to be shared between processes");
 
-/// The channel's name: the feed's ("PianoForgeFeed", or PIANOFORGE_AUDIO_FEED's value) followed by "Look".
-std::string channelName()
-{
-    std::string name;
-#if defined(_WIN32)
-    char* custom = nullptr;
-    std::size_t length = 0;
-    if (_dupenv_s(&custom, &length, "PIANOFORGE_AUDIO_FEED") == 0 && custom != nullptr) {
-        name = custom;
-        std::free(custom);
-    }
-#else
-    if (const char* custom = std::getenv("PIANOFORGE_AUDIO_FEED"); custom != nullptr)
-        name = custom;
-#endif
-    return (name.empty() ? std::string("PianoForgeFeed") : name) + "Look";
-}
-
-void* mapChannel(void*& handle)
-{
-#if defined(_WIN32)
-    const std::string ascii = channelName();
-    const std::wstring name = L"Local\\" + std::wstring(ascii.begin(), ascii.end());
-    HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, (DWORD) ((std::uint64_t) kBytes >> 32),
-                                  (DWORD) (kBytes & 0xFFFFFFFFu), name.c_str()); // created, or opened as it is
-    if (h == nullptr)
-        return nullptr;
-    void* view = MapViewOfFile(h, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, kBytes);
-    if (view == nullptr) {
-        CloseHandle(h);
-        return nullptr;
-    }
-    handle = h;
-    return view;
-#else
-    const std::string name = "/" + channelName();
-    const int fd = shm_open(name.c_str(), O_CREAT | O_RDWR, 0600);
-    if (fd < 0)
-        return nullptr;
-    struct stat st {}; // sized by whichever side comes first (macOS refuses to resize an existing object)
-    if (fstat(fd, &st) != 0 || (st.st_size < (off_t) kBytes && ftruncate(fd, (off_t) kBytes) != 0)) {
-        ::close(fd);
-        return nullptr;
-    }
-    void* view = mmap(nullptr, kBytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    ::close(fd);
-    if (view == MAP_FAILED)
-        return nullptr;
-    handle = nullptr;
-    return view;
-#endif
-}
-
-void unmapChannel(void* view, void* handle)
-{
-#if defined(_WIN32)
-    if (view != nullptr)
-        UnmapViewOfFile(view);
-    if (handle != nullptr)
-        CloseHandle((HANDLE) handle);
-#else
-    (void) handle;
-    if (view != nullptr)
-        munmap(view, kBytes);
-#endif
-}
-
 } // namespace
 
 bool LookChannel::open(Side s)
 {
     if (header != nullptr)
         return true;
-    void* view = mapChannel(mapping);
+    void* view = shared::map(shared::channelName("Look"), kBytes, mapping);
     if (view == nullptr)
         return false;
     header = static_cast<LookChannelHeader*>(view);
@@ -145,7 +63,7 @@ bool LookChannel::open(Side s)
 
 void LookChannel::close()
 {
-    unmapChannel(header, mapping);
+    shared::unmap(header, mapping, kBytes);
     header = nullptr;
     mapping = nullptr;
 }

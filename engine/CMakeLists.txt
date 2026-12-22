@@ -7,9 +7,9 @@ add_library(pianoforge_engine STATIC
     src/midi_sequence.cpp
     src/room.cpp
     src/compressor.cpp)
-# Not in a browser: the profile from a file, and the OBS plugin's shared memories (the feed, the stream look's channel).
+# Not in a browser: the profile from a file, and the shared memories (the feed, the stream look's channel, the 3D piano's).
 if(NOT EMSCRIPTEN)
-    target_sources(pianoforge_engine PRIVATE src/modal_profile_file.cpp src/audio_feed.cpp src/look_channel.cpp)
+    target_sources(pianoforge_engine PRIVATE src/modal_profile_file.cpp src/audio_feed.cpp src/look_channel.cpp src/stage_channel.cpp)
 endif()
 add_library(pianoforge::engine ALIAS pianoforge_engine)
 # Linked into shared objects too (the VST3 plugin): position-independent code, which Linux and macOS require there.

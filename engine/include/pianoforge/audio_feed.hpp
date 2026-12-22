@@ -96,6 +96,9 @@ public:
     /// The same sound in every mix, no event, volume 1 (tests).
     void write(const float* const* channels, int numChannels, int numFrames) noexcept;
 
+    /// The frames written since the feed was created (the writer's own count).
+    std::uint64_t written() const noexcept;
+
     /// Message thread: the state for overlays (published whole: a reader never sees half of it).
     void setInfo(const FeedInfo& info) noexcept;
     /// Message thread: a mark (a chapter of an OBS recording), at most 127 bytes of UTF-8.

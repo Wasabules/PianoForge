@@ -353,6 +353,11 @@ void AudioFeedWriter::write(const float* const* channels, int numChannels, int n
     write(b);
 }
 
+std::uint64_t AudioFeedWriter::written() const noexcept
+{
+    return header != nullptr ? header->written.load(std::memory_order_acquire) : 0;
+}
+
 void AudioFeedWriter::setInfo(const FeedInfo& info) noexcept
 {
     if (header == nullptr)
