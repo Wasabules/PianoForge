@@ -4,137 +4,147 @@
 // The module (pianoforge.wasm, built from web/src/exports.cpp) comes in the processor's options; the profile
 // arrives later as bytes, from the page (which keeps it in the browser: it is never uploaded); so does a MIDI file,
 // which plays here to the sample (the lab's sequence player).
+//
+// What reaches the engine goes back to the page with its position to the sample (a take can then always be saved),
+// and so does the sound while it is recorded, half a second at a time. Positions are the audio context's frames.
+import { Host } from './host.js';
+import { Recording } from './recording.js';
+
 const INFO_HZ = 30;
 
 class PianoForgeProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     try {
-      const module = new WebAssembly.Module(options.processorOptions.wasm);
-      // The only import: the memory grew (the views below are made again whenever the buffer changes).
-      this.pf = new WebAssembly.Instance(module, { env: { emscripten_notify_memory_growth() {} } }).exports;
-      this.pf._initialize?.();
-      this.pf.pf_init(sampleRate);
+      this.host = new Host(options.processorOptions.wasm, sampleRate);
     } catch (error) {
       this.port.postMessage({ type: 'error', message: String(error) });
       return;
     }
     this.untilInfo = 0;
     this.peak = 0;
+    this.played = [];           // since the last information sent: frame, status, data1, data2, ...
+    this.recording = null;
+    this.gesturesOn = false;
+    this.learning = false;
+    this.lastKey = { seconds: 0, frame: 0 }; // a MIDI key's time on the page's clock, and the frame it came at
+    this.struck = []; // the same of the last keys struck: where a gesture's first note is in the sound
     this.port.onmessage = ({ data }) => this.command(data);
     this.port.postMessage({ type: 'ready', sampleRate });
   }
 
-  /** A C string of the module's memory (ASCII). */
-  text(pointer) {
-    const bytes = new Uint8Array(this.pf.memory.buffer, pointer);
-    let s = '';
-    for (let i = 0; bytes[i] !== 0 && i < 1000; i++) s += String.fromCharCode(bytes[i]);
-    return s;
-  }
-
-  /** Copies bytes into the module's memory, runs `use(pointer, length)`, frees them. */
-  withBytes(bytes, use) {
-    const { pf } = this;
-    const data = new Uint8Array(bytes);
-    const pointer = pf.pf_alloc(data.length);
-    if (pointer === 0) return -1;
-    new Uint8Array(pf.memory.buffer, pointer, data.length).set(data);
-    const status = use(pointer, data.length);
-    pf.pf_free(pointer);
-    return status;
-  }
-
-  loadMidi(bytes) {
-    const { pf } = this;
-    const status = this.withBytes(bytes, (pointer, length) => pf.pf_midi_load(pointer, length));
-    return status === 0
-      ? { ok: true, notes: pf.pf_midi_notes(), tracks: pf.pf_midi_tracks(), length: pf.pf_midi_length(), parts: this.parts() }
-      : { ok: false, error: status < 0 ? 'out of memory' : this.text(pf.pf_error()) };
-  }
-
-  /** The parts of the MIDI file (its instruments) and whether each plays. */
-  parts() {
-    const { pf } = this;
-    const list = [];
-    for (let i = 0; i < pf.pf_midi_parts(); i++) {
-      list.push({ name: this.text(pf.pf_midi_part_name(i)), instrument: this.text(pf.pf_midi_part_instrument(i)),
-        track: pf.pf_midi_part_track(i), channel: pf.pf_midi_part_channel(i), notes: pf.pf_midi_part_notes(i),
-        enabled: pf.pf_midi_part_enabled(i) !== 0 });
-    }
-    return list;
-  }
-
-  loadProfile(bytes) {
-    const { pf } = this;
-    const status = this.withBytes(bytes, (pointer, length) => pf.pf_load_profile(pointer, length));
-    return status === 0
-      ? { ok: true, notes: pf.pf_profile_notes(), layers: pf.pf_profile_layers() }
-      : { ok: false, error: status < 0 ? 'out of memory for the profile' : this.text(pf.pf_error()) };
-  }
-
   /** The keys the MIDI file has sounding (for the keyboard's display). */
   fileKeys() {
+    const { pf } = this.host;
     const keys = [];
-    for (let key = 21; key <= 108; key++) if (this.pf.pf_midi_sounding(key) > 0) keys.push(key);
+    for (let key = 21; key <= 108; key++) if (pf.pf_midi_sounding(key) > 0) keys.push(key);
     return keys;
   }
 
+  /** A key of a MIDI keyboard (`seconds`: when, on the page's clock): the gesture it may complete. */
+  gesture(status, key, velocity, seconds) {
+    const { pf } = this.host;
+    const type = status & 0xf0;
+    if (type !== 0x90 && type !== 0x80) return;
+    this.lastKey = { seconds, frame: currentFrame };
+    const down = type === 0x90 && velocity > 0;
+    if (down) {
+      this.struck.push(this.lastKey);
+      if (this.struck.length > 16) this.struck.shift();
+    }
+    const action = pf.pf_gesture_note(key, down ? 1 : 0, seconds);
+    if (action < 0 || !this.gesturesOn) return;
+    // Where its first note reached the engine, a little before: a recording or a take ends there. The frame it came at,
+    // not one worked out from its time: on a busy page the messages come later than they were played, unevenly.
+    const start = pf.pf_gesture_start();
+    const first = this.struck.find((k) => k.seconds >= start - 1e-6) ?? this.lastKey;
+    const before = first.frame - Math.round(0.01 * sampleRate);
+    this.sendPlayed();
+    this.port.postMessage({ type: 'gesture', action, before });
+  }
+
+  /** What was played since the last information, before something that needs it. */
+  sendPlayed() {
+    this.port.postMessage({ type: 'played', played: this.played });
+    this.played = [];
+  }
+
   command(c) {
-    const { pf } = this;
+    const { host } = this;
+    const { pf } = host;
     switch (c.type) {
       case 'profile': { // decoded here, on the audio thread: the sound pauses meanwhile (the page says so)
         const started = Date.now();
-        const result = this.loadProfile(c.bytes);
+        const result = host.loadProfile(c.bytes);
         this.port.postMessage({ type: 'profile', ms: Date.now() - started, ...result });
         break;
       }
-      case 'midi': pf.pf_event(c.status, c.data1, c.data2, c.curved ? 1 : 0); break;
-      case 'midiFile': this.port.postMessage({ type: 'midiFile', ...this.loadMidi(c.bytes) }); break;
-      case 'midiClose': pf.pf_midi_close(); break;
-      case 'midiPlay': pf.pf_midi_play(); break;
-      case 'midiPause': pf.pf_midi_pause(); break;
-      case 'midiStop': pf.pf_midi_stop(); break;
-      case 'midiSeek': pf.pf_midi_seek(c.seconds); break;
-      case 'midiSpeed': pf.pf_midi_speed(c.factor); break;
-      case 'midiLoop': pf.pf_midi_loop(c.on ? 1 : 0); break;
-      case 'midiPart': pf.pf_midi_set_part(c.part, c.on ? 1 : 0); break;
-      case 'midiTranspose': pf.pf_midi_transpose(c.semitones); break;
-      case 'allSoundOff': pf.pf_all_sound_off(); break;
-      case 'volume': pf.pf_set_volume_db(c.db); break;
-      case 'option': pf.pf_set_option(c.option, c.on ? 1 : 0); break;
-      case 'sympathetic': pf.pf_set_sympathetic_db(c.db); break;
-      case 'unison': pf.pf_set_unison(c.spread); break;
-      case 'absorption': pf.pf_set_restrike_absorption(c.share); break;
-      case 'tuning': pf.pf_set_tuning(c.a4); break;
-      case 'room': pf.pf_set_room(c.on ? 1 : 0, c.levelDb, c.size, c.decay, c.brightness, c.distance, c.keepLoudness ? 1 : 0, c.width,
-                                  c.headphones ? 1 : 0); break;
-      case 'curve': pf.pf_set_velocity_curve(c.inputMin, c.inputMax, ...c.points); break;
-      default: break;
+      case 'midi':
+        pf.pf_event(c.status, c.data1, c.data2, c.curved ? 1 : 0);
+        if (c.seconds !== undefined) this.gesture(c.status, c.data1, c.data2, c.seconds);
+        break;
+      case 'midiFile': this.port.postMessage({ type: 'midiFile', ...host.loadMidi(c.bytes) }); break;
+      case 'gestures': // [text of each action's gesture]
+        this.gesturesOn = c.on;
+        c.list.forEach((text, action) => host.withBytes(Uint8Array.from(text, (x) => x.charCodeAt(0)), (pointer, length) => {
+          pf.pf_gesture_set(action, pointer, length);
+          return 0;
+        }));
+        break;
+      case 'gestureLearn':
+        this.learning = c.on;
+        pf.pf_gesture_learn(c.on ? 1 : 0);
+        break;
+      case 'record':
+        this.recording = new Recording(sampleRate, currentFrame, c.atFirstNote ? currentFrame + Math.round((c.after ?? 0) * sampleRate) : -1);
+        break;
+      case 'recordStop': {
+        const result = this.recording?.stop(c.before ?? Infinity) ?? { frames: 0, start: 0, chunks: [] };
+        this.recording = null;
+        this.sendPlayed();
+        this.sendSound(result.chunks);
+        this.port.postMessage({ type: 'recorded', start: result.start, frames: result.frames });
+        break;
+      }
+      default: host.command(c); break;
     }
   }
 
+  sendSound(chunks) {
+    for (const chunk of chunks) this.port.postMessage({ type: 'sound', samples: chunk }, [chunk.buffer]);
+  }
+
   process(_inputs, outputs) {
-    const { pf } = this;
-    if (!pf) return false;
+    const { host } = this;
+    if (!host) return false;
+    const { pf } = host;
     const output = outputs[0];
     const frames = output[0].length;
-    pf.pf_render(frames);
-    if (this.buffer !== pf.memory.buffer || this.frames !== frames) {
-      this.buffer = pf.memory.buffer;
-      this.frames = frames;
-      this.left = new Float32Array(this.buffer, pf.pf_left(), frames);
-      this.right = new Float32Array(this.buffer, pf.pf_right(), frames);
-    }
-    output[0].set(this.left);
-    if (output[1]) output[1].set(this.right);
+    host.render(frames);
+    const { left, right } = host;
+    output[0].set(left);
+    if (output[1]) output[1].set(right);
     for (let i = 0; i < frames; i++) {
-      const level = Math.max(Math.abs(this.left[i]), Math.abs(this.right[i]));
+      const level = Math.max(Math.abs(left[i]), Math.abs(right[i]));
       if (level > this.peak) this.peak = level;
     }
+    for (let i = 0, n = pf.pf_event_count(); i < n; i++) {
+      const at = 8 * i, frame = currentFrame + host.events.getUint32(at, true);
+      const status = host.events.getUint8(at + 4), data1 = host.events.getUint8(at + 5), data2 = host.events.getUint8(at + 6);
+      this.played.push(frame, status, data1, data2);
+      if ((status & 0xf0) === 0x90 && data2 > 0) this.recording?.note(frame);
+    }
+    if (this.recording) this.sendSound(this.recording.push(left, right, currentFrame));
     this.untilInfo -= frames;
     if (this.untilInfo <= 0) {
       this.untilInfo = sampleRate / INFO_HZ;
+      if (this.learning) {
+        const learned = host.text(pf.pf_gesture_learned(this.lastKey.seconds + (currentFrame - this.lastKey.frame) / sampleRate));
+        if (learned) {
+          this.learning = false;
+          this.port.postMessage({ type: 'gestureLearned', text: learned });
+        }
+      }
       this.port.postMessage({
         type: 'info',
         voices: pf.pf_voices(),
@@ -148,8 +158,11 @@ class PianoForgeProcessor extends AudioWorkletProcessor {
         lastLayer: pf.pf_last_layer(),
         peak: this.peak,
         file: { position: pf.pf_midi_position(), playing: pf.pf_midi_playing() !== 0, keys: this.fileKeys() },
+        played: this.played,
+        recorded: this.recording ? { waiting: this.recording.waiting, seconds: this.recording.seconds } : null,
       });
       this.peak = 0;
+      this.played = [];
     }
     return true;
   }

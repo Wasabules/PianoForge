@@ -1,15 +1,36 @@
 # PianoForge in a browser
 
 The modal engine and its room, compiled to WebAssembly, played from a page: an 88-key keyboard (mouse, computer
-keyboard, Web MIDI), the sustain and sostenuto pedals, the room, the engine's options, and a MIDI file player (the
-lab's own sequence player, to the sample in the audio worklet; open or drop a .mid file, Ctrl+Space to play).
+keyboard, Web MIDI), the pedals, the room, the engine's options, and a MIDI file player (the lab's own sequence player,
+to the sample in the audio worklet; open or drop a .mid file, Ctrl+Space to play). With them, from the application:
 
-- `src/exports.cpp`: the engine's C interface (`pf_*`), a standalone module with no Emscripten JavaScript.
-- `site/`: the page (`index.html`, `app.js`, `style.css`) and the audio worklet (`worklet.js`), which instantiates
-  `pianoforge.wasm` on the browser's audio thread. The build copies the module and the MIDI library (`media/midi`,
-  as `site/midi/`) next to it: the player's library, each piece with its credit.
-- `check.mjs`: runs the module under Node as the worklet does: imports, the real profile, the same sound as the
-  native engine (level per window), the cost (dry, with the room, on headphones).
+- the sound presets (the application's ten, and one's own), the voicing of the hammers, the attack, the touch, the
+  dampers, the lid, the output tone, the historical temperaments;
+- a convolution reverb, with an impulse response of one's own (kept in the browser; 12 s at most);
+- recording (R; 24-bit WAV, with its MIDI), the last take (Ctrl+S: what was played since the last ten seconds of
+  silence, nothing to press before), and the open MIDI file exported as sound, faster than it plays;
+- the piano gestures: keys of the MIDI keyboard that record, save the take or play the file.
+
+Recordings, takes and exports stay in the page, listed until it closes: each is saved by its button. A minute of
+sound takes about 16 MB of memory. The autopilot is the application's only.
+
+## Files
+
+- `src/exports.cpp`: the engine's C interface (`pf_*`), a standalone module with no Emscripten JavaScript, built twice:
+  `pianoforge.wasm`, and `pianoforge-relaxed.wasm` with fused multiply-adds (WebAssembly's relaxed SIMD). The page
+  takes the second where the browser accepts it, the first elsewhere.
+- `instrument.mjs`: writes `site/instrument.json` at the build, from the engine's own tables
+  (`engine/include/pianoforge/instrument.hpp`): the rooms, the positions, the temperaments and the presets are the
+  application's and the plugin's, not a copy.
+- `site/`: the page (`index.html`, `app.js`, `style.css`).
+  - `host.js`: the module and its memory, a command per setting; the audio worklet (`worklet.js`) and the exports'
+    worker (`render-worker.js`) both play through it, so an export sounds as what is heard.
+  - `sound.js`: the settings' sliders, the presets and the gestures, as the page's controls and as commands.
+  - `recording.js` (what is heard, gathered on the audio thread), `take.js` (what was played; the MIDI and WAV files).
+  - The build copies the modules and the MIDI library (`media/midi`, as `site/midi/`) next to them.
+- `tests/page.test.mjs`: the page's logic and both modules, under Node, without a browser or a profile (in ctest).
+- `check.mjs`: runs both modules under Node as the worklet does: imports, the real profile, the same sound as the
+  native engine (level per window), the cost (dry, with the room, on headphones, with a convolution reverb).
 
 Online: <https://wasabules.github.io/PianoForge/>, published by `.github/workflows/pages.yml` (the module built and
 its tests run, then `site/` as it is) at every push to main that changes `web/` or the engine, or by hand.
@@ -34,9 +55,9 @@ Emscripten (emsdk, for instance in `~/emsdk`), CMake and Ninja:
 ```
 source ~/emsdk/emsdk_env.sh
 emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build/wasm          # also copies pianoforge.wasm into web/site/
-ctest --test-dir build/wasm       # the engine's tests, run by Node
-node web/check.mjs                # the module against the native engine (needs the native build and a profile)
+cmake --build build/wasm          # also copies the modules into web/site/ and writes instrument.json there
+ctest --test-dir build/wasm       # the engine's tests and the page's, run by Node
+node web/check.mjs                # the modules against the native engine (needs the native build and a profile)
 ```
 
 ## Play
@@ -50,7 +71,8 @@ python -m http.server 8080 --bind 127.0.0.1 --directory web/site
 then <http://localhost:8080>: choose `corpus/reference/noire-dry/modal-profile.bin` once, then Start.
 
 Measured (Node 22, 48 kHz, render quanta of 128): the profile parses in about 0.1 s; 64 voices with the pedal down
-and the sympathetic strings take about 55 % of the audio thread (the native engine, AVX2: 17 to 20 %). The output
-latency is the browser's and the system's (10 to 40 ms), not ASIO's. Web MIDI: Chrome, Edge, Firefox; not Safari. The page
+and the sympathetic strings, blocks of 128, take 18 % of the audio thread with the relaxed module and 21 % with the plain
+one (29 % before the two; a laptop's Core i7-9750H), 1 to 2 % more with the room, about 5 % more with a 3 s
+convolution reverb. An export runs at about twelve times the playing speed. The output latency is the browser's and the system's (10 to 40 ms), not ASIO's. Web MIDI: Chrome, Edge, Firefox; not Safari. The page
 asks for it only on "Connect a MIDI keyboard" (Firefox's question is a dialog over the page, installing a permission
 add-on for the site; asked at Start, it held the page still); once allowed, the keyboards connect by themselves.

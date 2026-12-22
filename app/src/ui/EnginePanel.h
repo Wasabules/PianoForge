@@ -3,8 +3,8 @@
 #pragma once
 
 #include "../ReferencePlayer.h"
-#include "../Tuning.h"
 
+#include <pianoforge/instrument.hpp>
 #include <pianoforge/modal_engine.hpp>
 
 #include <juce_data_structures/juce_data_structures.h>

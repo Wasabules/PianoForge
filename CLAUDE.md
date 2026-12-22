@@ -67,7 +67,8 @@ The forge's native kernels must be built for the native-vs-Python tests to run (
 (also built by the main project). The build copies the library into `tools/forge/forge/_native/`.
 
 WebAssembly (see `web/README.md`): `emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release`, build,
-`ctest --test-dir build/wasm` (engine tests under Node), `node web/check.mjs` (wasm vs native, needs a profile).
+`ctest --test-dir build/wasm` (the engine's tests and the page's logic, under Node), `node web/check.mjs` (wasm vs native,
+needs a profile). `node --test web/tests/page.test.mjs` runs the page's tests alone (after a build: they need the modules).
 
 CI (`.github/workflows/build.yml`) runs on push to main and on pull requests only once the repo is public (its jobs
 skip while it is private: Actions minutes are counted), and by hand. `release.yml` turns a `vX.Y.Z` tag (equal to
@@ -132,7 +133,14 @@ setting usually has to be mirrored in several places:
   sees the repository, not the host's `/tmp`; it needs `--device=shm` to see the host's feed). The keyboard's
   `.effect` must suit OBS's OpenGL translator too: no arrays of uniforms (OBS writes them as one value).
 - `web/` — `src/exports.cpp` is a C API (`pf_*`); every new export must also be added to `EXPORTED_FUNCTIONS` in
-  `web/CMakeLists.txt`. The page lives in `web/site/`.
+  `web/CMakeLists.txt`. The page lives in `web/site/`: `host.js` (the module; shared by the audio worklet and the exports'
+  worker), `sound.js` (settings and presets as commands), `app.js` (the interface). The module is built twice, plain and
+  with relaxed SIMD (`simd::madd` in `mode_bank.hpp`); the page picks. No autopilot there (by choice).
+
+The rooms, listening positions, temperaments and factory presets are one table for all shells,
+`engine/include/pianoforge/instrument.hpp` (the application's settings names as keys); the web build writes it as
+`web/site/instrument.json`. A new sound setting used by a preset must be known to `app/src/Presets.h` and to
+`web/site/sound.js` (a web test fails on an unknown one).
 
 **Cross-language contracts** (change both sides together):
 - `modal-profile.bin`: written by `tools/forge/forge/export.py` (`MAGIC = b"PFMODAL1"`, `VERSION`, tagged sections
@@ -142,6 +150,13 @@ setting usually has to be mirrored in several places:
   `tools/forge/forge/native.py`; on a mismatch the forge silently falls back to the (much slower) Python code.
   The Python implementation is the reference; tests compare the two. `PIANOFORGE_FORGE_NATIVE=0` forces Python.
 
+**`improvisers/`** holds the autopilot's engines (Player > Autopilot), each a folder with an `improviser.json` and a
+program that PianoForge runs beside itself. The protocol (JSON lines) and the manifest are in `improvisers/README.md`;
+`lib/pianoforge_improviser.py` is the engines' side, `app/src/Improviser.cpp` (session), `Improvisers.cpp` (the list),
+`ImproviserPlayer.cpp` (audio thread) and `PipedProcess.cpp` the application's: change both sides together. Nothing in
+the application may name an engine. The models are never in the repository or the packages (two are non-commercial):
+`manage.py` downloads them to the user's data folder. The self-test plays one whole (`PIANOFORGE_TEST_ENGINE=<id>`).
+
 **`media/midi/`** is the MIDI library (`library.json` and 22 files from piano-midi.de, CC BY-SA 3.0 DE, not AGPL):
 the app finds it beside its executable, in `<prefix>/share/pianoforge/midi` or its bundle's Resources
 (`MidiLibrary.cpp`, Player > Library); the wasm build copies it to `web/site/midi`; the self-test reads every piece.
@@ -149,13 +164,6 @@ the app finds it beside its executable, in `<prefix>/share/pianoforge/midi` or i
 **`studies/`** are standalone scripts behind design decisions (precision, CPU budget, fits), not part of any
 package. The design rationale lives in the French documents at the root; `Pré-analyse - Concept, forme et choix
 techniques.md` is the "analysis document" that code comments refer to.
-
-**`improvisers/`** holds the autopilot's engines (Player > Autopilot), each a folder with an `improviser.json` and a
-program that PianoForge runs beside itself. The protocol (JSON lines) and the manifest are in `improvisers/README.md`;
-`lib/pianoforge_improviser.py` is the engines' side, `app/src/Improviser.cpp` (session), `Improvisers.cpp` (the list),
-`ImproviserPlayer.cpp` (audio thread) and `PipedProcess.cpp` the application's: change both sides together. Nothing in
-the application may name an engine. The models are never in the repository or the packages (two are non-commercial):
-`manage.py` downloads them to the user's data folder. The self-test plays one whole (`PIANOFORGE_TEST_ENGINE=<id>`).
 
 ## Conventions
 

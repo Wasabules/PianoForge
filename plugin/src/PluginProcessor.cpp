@@ -6,9 +6,7 @@
 
 #include "../../app/src/CurveText.h"
 #include "../../app/src/Presets.h"
-#include "../../app/src/RoomPresets.h"
 #include "../../app/src/SettingsLocation.h"
-#include "../../app/src/Tuning.h"
 
 #include <chrono>
 #include <filesystem>
@@ -51,7 +49,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout parameterLayout()
     addFloat(param::unison, "Unison tuning", { 0.0f, 300.0f, 1.0f }, 100.0f, "%", percent);
     addFloat(param::absorption, "Re-strike absorption", { 0.0f, 95.0f, 1.0f }, 100.0f * pf::kDefaultRestrikeAbsorption, "%", percent);
     addBool(param::room, "Room", true);
-    const auto& hall = app::kRoomPresets[(size_t) app::kDefaultRoomPreset];
+    const auto& hall = pf::kRoomPresets[(size_t) pf::kDefaultRoomPreset];
     addFloat(param::roomSize, "Room volume", { 0.0f, 1.0f, 0.005f }, hall.size, "m3", [](float v, int) {
         return String(roundToInt(60.0 * std::pow(40000.0 / 60.0, (double) v))) + String::fromUTF8(" m\xc2\xb3");
     });
@@ -60,13 +58,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout parameterLayout()
     addFloat(param::roomWidth, "Room width", { 0.0f, 1.0f, 0.01f }, hall.width, "%", fraction);
     addFloat(param::roomLevel, "Room level", { -20.0f, 20.0f, 0.5f }, 0.0f, "dB", db);
     addFloat(param::distance, "Distance", skewed(1.0f, 30.0f, 0.1f, 6.0f),
-             app::kListeningPositions[(size_t) app::kDefaultPosition].distance, "m", [](float v, int) { return String(v, 1) + " m"; });
+             pf::kListeningPositions[(size_t) pf::kDefaultPosition].distance, "m", [](float v, int) { return String(v, 1) + " m"; });
     addBool(param::keepLoudness, "Keep loudness", true);
     list.push_back(std::make_unique<AudioParameterChoice>(ParameterID { param::heardOn, 1 }, "Heard on",
                                                           StringArray { "Speakers", "Headphones (binaural)" }, 0));
     addFloat(param::a4, "A4", { 415.0f, 466.0f, 0.1f }, 440.0f, "Hz", [](float v, int) { return String(v, 1) + " Hz"; });
     StringArray temperaments;
-    for (const auto& t : app::kTemperaments)
+    for (const auto& t : pf::kTemperaments)
         temperaments.add(t.name);
     list.push_back(std::make_unique<AudioParameterChoice>(ParameterID { param::temperament, 1 }, "Temperament", temperaments, 0));
     list.push_back(std::make_unique<AudioParameterChoice>(ParameterID { param::root, 1 }, "Temperament root",
@@ -182,8 +180,8 @@ Processor::Processor()
     toneBass = raw(param::toneBass);
     tonePresence = raw(param::tonePresence);
     toneAir = raw(param::toneAir);
-    roomPresetName = app::kRoomPresets[(size_t) app::kDefaultRoomPreset].name;
-    positionName = app::kListeningPositions[(size_t) app::kDefaultPosition].name;
+    roomPresetName = pf::kRoomPresets[(size_t) pf::kDefaultRoomPreset].name;
+    positionName = pf::kListeningPositions[(size_t) pf::kDefaultPosition].name;
     events.resize(8192);
     chunk.resize(EngineRunner::kMaxEvents);
     curveTable.set(curve);
@@ -371,14 +369,14 @@ void Processor::applyParameters() noexcept
     r.headphones = juce::roundToInt(heardOn.get()) == 1;
     runner.room.applySettings(r); // the room only reconfigures what changed
     runner.limiter.enabled = limiter.on();
-    const int t = juce::jlimit(0, (int) app::kTemperaments.size() - 1, juce::roundToInt(temperament.get()));
+    const int t = juce::jlimit(0, (int) pf::kTemperaments.size() - 1, juce::roundToInt(temperament.get()));
     const int pc = juce::jlimit(0, 11, juce::roundToInt(root.get()));
     if (a4.get() != appliedA4 || t != appliedTemperament || pc != appliedRoot) {
         appliedA4 = a4.get();
         appliedTemperament = t;
         appliedRoot = pc;
         e.referenceA4 = appliedA4;
-        const auto offsets = app::pitchClassOffsets(app::kTemperaments[(size_t) t], pc);
+        const auto offsets = pf::pitchClassOffsets(pf::kTemperaments[(size_t) t], pc);
         for (int i = 0; i < 12; ++i)
             e.pitchClassCents[(size_t) i] = (float) offsets[(size_t) i];
         e.tuningVersion.fetch_add(1); // the free strings follow
@@ -528,12 +526,12 @@ void Processor::applyProgram(int index)
     for (const auto& link : kLinks)
         if (auto* p = parameters.getParameter(link.id))
             set(link.id, p->convertFrom0to1(p->getDefaultValue()));
-    int roomIndex = app::kDefaultRoomPreset;
-    float metres = app::kListeningPositions[(size_t) app::kDefaultPosition].distance;
+    int roomIndex = pf::kDefaultRoomPreset;
+    float metres = pf::kListeningPositions[(size_t) pf::kDefaultPosition].distance;
     for (const auto& [key, value] : preset.values) {
         const juce::String k(key);
         if (k == "roomPreset")
-            roomIndex = juce::jlimit(0, (int) app::kRoomPresets.size() - 1, (int) value - 1);
+            roomIndex = juce::jlimit(0, (int) pf::kRoomPresets.size() - 1, (int) value - 1);
         else if (k == "roomDistance")
             metres = (float) (double) value;
         else
@@ -541,7 +539,7 @@ void Processor::applyProgram(int index)
                 if (k == link.key)
                     set(link.id, (float) (double) value * link.scale);
     }
-    const auto& hall = app::kRoomPresets[(size_t) roomIndex];
+    const auto& hall = pf::kRoomPresets[(size_t) roomIndex];
     set(param::roomSize, hall.size);
     set(param::roomDecay, hall.decay);
     set(param::roomBrightness, hall.brightness);
@@ -549,7 +547,7 @@ void Processor::applyProgram(int index)
     set(param::distance, metres);
     roomPresetName = hall.name;
     positionName = "Custom";
-    for (const auto& p : app::kListeningPositions)
+    for (const auto& p : pf::kListeningPositions)
         if (std::abs(p.distance - metres) < 0.05f)
             positionName = p.name;
     currentProgram = index;

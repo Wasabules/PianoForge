@@ -2,9 +2,9 @@
 
 #include "PluginEditor.h"
 
-#include "../../app/src/RoomPresets.h"
 
 #include <BinaryData.h>
+#include <pianoforge/instrument.hpp>
 
 namespace pf::plugin {
 
@@ -163,8 +163,8 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), processor(p)
 
     setupToggle(roomOn, param::room, "The room around the piano, heard from the listening position");
     roomPresetLabel.setText("Preset", juce::dontSendNotification);
-    for (int i = 0; i < (int) app::kRoomPresets.size(); ++i)
-        roomPreset.addItem(app::kRoomPresets[(size_t) i].name, i + 1);
+    for (int i = 0; i < (int) pf::kRoomPresets.size(); ++i)
+        roomPreset.addItem(pf::kRoomPresets[(size_t) i].name, i + 1);
     roomPreset.addItem("Custom", kCustomId);
     roomPreset.onChange = [this] { chooseRoomPreset(); };
     setupRow(roomSize, param::roomSize, "Volume", "The room's volume (a shoebox), 60 to 40 000 cubic metres");
@@ -173,9 +173,9 @@ Editor::Editor(Processor& p) : juce::AudioProcessorEditor(p), processor(p)
     setupRow(roomWidth, param::roomWidth, "Width", "The reverberation's width");
     setupRow(roomLevel, param::roomLevel, "Level", "The room's reflections against what the physics gives (0 dB: as computed)");
     positionLabel.setText("Position", juce::dontSendNotification);
-    for (int i = 0; i < (int) app::kListeningPositions.size(); ++i)
-        position.addItem(juce::String(app::kListeningPositions[(size_t) i].name) + " ("
-                             + juce::String(juce::roundToInt(app::kListeningPositions[(size_t) i].distance)) + " m)",
+    for (int i = 0; i < (int) pf::kListeningPositions.size(); ++i)
+        position.addItem(juce::String(pf::kListeningPositions[(size_t) i].name) + " ("
+                             + juce::String(juce::roundToInt(pf::kListeningPositions[(size_t) i].distance)) + " m)",
                          i + 1);
     position.addItem("Custom", kCustomId);
     position.onChange = [this] { choosePosition(); };
@@ -338,9 +338,9 @@ pf::Room::Settings Editor::currentRoom() const
 void Editor::chooseRoomPreset()
 {
     const int id = roomPreset.getSelectedId();
-    if (id < 1 || id > (int) app::kRoomPresets.size())
+    if (id < 1 || id > (int) pf::kRoomPresets.size())
         return;
-    const auto& p = app::kRoomPresets[(size_t) (id - 1)];
+    const auto& p = pf::kRoomPresets[(size_t) (id - 1)];
     setParameter(param::roomSize, p.size);
     setParameter(param::roomDecay, p.decay);
     setParameter(param::roomBrightness, p.brightness);
@@ -351,10 +351,10 @@ void Editor::chooseRoomPreset()
 void Editor::choosePosition()
 {
     const int id = position.getSelectedId();
-    if (id < 1 || id > (int) app::kListeningPositions.size())
+    if (id < 1 || id > (int) pf::kListeningPositions.size())
         return;
-    setParameter(param::distance, app::kListeningPositions[(size_t) (id - 1)].distance);
-    processor.positionName = app::kListeningPositions[(size_t) (id - 1)].name;
+    setParameter(param::distance, pf::kListeningPositions[(size_t) (id - 1)].distance);
+    processor.positionName = pf::kListeningPositions[(size_t) (id - 1)].name;
 }
 
 void Editor::refreshPresets()
@@ -362,23 +362,23 @@ void Editor::refreshPresets()
     // The preset whose values the room has, else Custom; the same for the position.
     const auto close = [](float a, float b) { return std::abs(a - b) < 0.006f; };
     int presetId = kCustomId;
-    for (int i = 0; i < (int) app::kRoomPresets.size(); ++i) {
-        const auto& p = app::kRoomPresets[(size_t) i];
+    for (int i = 0; i < (int) pf::kRoomPresets.size(); ++i) {
+        const auto& p = pf::kRoomPresets[(size_t) i];
         if (close(parameter(param::roomSize), p.size) && close(parameter(param::roomDecay), p.decay)
             && close(parameter(param::roomBrightness), p.brightness) && close(parameter(param::roomWidth), p.width))
             presetId = i + 1;
     }
     if (roomPreset.getSelectedId() != presetId)
         roomPreset.setSelectedId(presetId, juce::dontSendNotification);
-    processor.roomPresetName = presetId == kCustomId ? juce::String("Custom") : juce::String(app::kRoomPresets[(size_t) (presetId - 1)].name);
+    processor.roomPresetName = presetId == kCustomId ? juce::String("Custom") : juce::String(pf::kRoomPresets[(size_t) (presetId - 1)].name);
     int positionId = kCustomId;
-    for (int i = 0; i < (int) app::kListeningPositions.size(); ++i)
-        if (std::abs(parameter(param::distance) - app::kListeningPositions[(size_t) i].distance) < 0.05f)
+    for (int i = 0; i < (int) pf::kListeningPositions.size(); ++i)
+        if (std::abs(parameter(param::distance) - pf::kListeningPositions[(size_t) i].distance) < 0.05f)
             positionId = i + 1;
     if (position.getSelectedId() != positionId)
         position.setSelectedId(positionId, juce::dontSendNotification);
     processor.positionName = positionId == kCustomId ? juce::String("Custom")
-                                                     : juce::String(app::kListeningPositions[(size_t) (positionId - 1)].name);
+                                                     : juce::String(pf::kListeningPositions[(size_t) (positionId - 1)].name);
 }
 
 void Editor::refreshCurveControls()

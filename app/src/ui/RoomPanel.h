@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "../RoomPresets.h"
 
+#include <pianoforge/instrument.hpp>
 #include <pianoforge/room.hpp>
 
 #include <juce_data_structures/juce_data_structures.h>
@@ -44,7 +44,7 @@ public:
     void paint(juce::Graphics&) override;
     void resized() override;
 
-    using Preset = RoomPreset; // the tables are shared with the plugin (RoomPresets.h)
+    using Preset = RoomPreset; // the tables are shared with the plugin (pianoforge/instrument.hpp)
     static const std::array<Preset, 5>& presets() { return kRoomPresets; }
     using Position = ListeningPosition;
     static const std::array<Position, 5>& positions() { return kListeningPositions; }

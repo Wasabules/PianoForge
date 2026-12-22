@@ -21,6 +21,20 @@
 
 namespace pf {
 
+#if defined(__wasm_simd128__) && !defined(__AVX2__)
+/// a b + c and c - a b, fused where WebAssembly's relaxed SIMD is there (-mrelaxed-simd: the browser then uses the
+/// processor's own fused multiply-add, about 30 % less work for the banks), a multiply and an add otherwise.
+namespace simd {
+#if defined(__wasm_relaxed_simd__)
+inline v128_t madd(v128_t a, v128_t b, v128_t c) noexcept { return wasm_f32x4_relaxed_madd(a, b, c); }
+inline v128_t nmadd(v128_t a, v128_t b, v128_t c) noexcept { return wasm_f32x4_relaxed_nmadd(a, b, c); }
+#else
+inline v128_t madd(v128_t a, v128_t b, v128_t c) noexcept { return wasm_f32x4_add(c, wasm_f32x4_mul(a, b)); }
+inline v128_t nmadd(v128_t a, v128_t b, v128_t c) noexcept { return wasm_f32x4_sub(c, wasm_f32x4_mul(a, b)); }
+#endif
+} // namespace simd
+#endif
+
 /// A bank of decaying complex exponentials (modes) with a stereo output, the core of the modal engine.
 ///
 /// Mode k is a phasor u_k that turns and decays by its pole p_k every sample, u_k <- p_k u_k, and is heard as
@@ -269,7 +283,7 @@ private:
 #endif
 
 #if defined(__wasm_simd128__) && !defined(__AVX2__)
-    /// WebAssembly (128-bit SIMD, no fused multiply-add): G groups of 8 modes as 2 G vectors of 4, the same
+    /// WebAssembly (128-bit SIMD, see simd::madd): G groups of 8 modes as 2 G vectors of 4, the same
     /// arithmetic as the AVX2 path.
     template <int G>
     void renderGroupsWasm(std::size_t o, float* accL, float* accR, int n) noexcept
@@ -295,12 +309,10 @@ private:
             for (int j = 0; j < V; ++j) {
                 const std::size_t k = (std::size_t) j * 4;
                 const int h = j & 1; // the half of the 8 lanes this vector adds into
-                l[h] = wasm_f32x4_sub(wasm_f32x4_add(l[h], wasm_f32x4_mul(wasm_v128_load(al + k), xr[j])),
-                                      wasm_f32x4_mul(wasm_v128_load(bl + k), xi[j]));
-                r[h] = wasm_f32x4_sub(wasm_f32x4_add(r[h], wasm_f32x4_mul(wasm_v128_load(ar + k), xr[j])),
-                                      wasm_f32x4_mul(wasm_v128_load(br + k), xi[j]));
-                const v128_t nr = wasm_f32x4_sub(wasm_f32x4_mul(xr[j], qr[j]), wasm_f32x4_mul(xi[j], qi[j]));
-                xi[j] = wasm_f32x4_add(wasm_f32x4_mul(xr[j], qi[j]), wasm_f32x4_mul(xi[j], qr[j]));
+                l[h] = simd::nmadd(wasm_v128_load(bl + k), xi[j], simd::madd(wasm_v128_load(al + k), xr[j], l[h]));
+                r[h] = simd::nmadd(wasm_v128_load(br + k), xi[j], simd::madd(wasm_v128_load(ar + k), xr[j], r[h]));
+                const v128_t nr = simd::nmadd(xi[j], qi[j], wasm_f32x4_mul(xr[j], qr[j]));
+                xi[j] = simd::madd(xr[j], qi[j], wasm_f32x4_mul(xi[j], qr[j]));
                 xr[j] = nr;
             }
             wasm_v128_store(oL, l[0]);
@@ -574,14 +586,11 @@ private:
             for (int j = 0; j < V; ++j) {
                 const std::size_t k = (std::size_t) j * 4;
                 const int h = j & 1;
-                l[h] = wasm_f32x4_sub(wasm_f32x4_add(l[h], wasm_f32x4_mul(wasm_v128_load(al + k), xr[j])),
-                                      wasm_f32x4_mul(wasm_v128_load(bl + k), xi[j]));
-                r[h] = wasm_f32x4_sub(wasm_f32x4_add(r[h], wasm_f32x4_mul(wasm_v128_load(ar + k), xr[j])),
-                                      wasm_f32x4_mul(wasm_v128_load(br + k), xi[j]));
+                l[h] = simd::nmadd(wasm_v128_load(bl + k), xi[j], simd::madd(wasm_v128_load(al + k), xr[j], l[h]));
+                r[h] = simd::nmadd(wasm_v128_load(br + k), xi[j], simd::madd(wasm_v128_load(ar + k), xr[j], r[h]));
                 // u <- p u + b x
-                const v128_t nr = wasm_f32x4_add(wasm_f32x4_sub(wasm_f32x4_mul(xr[j], qr[j]), wasm_f32x4_mul(xi[j], qi[j])),
-                                                 wasm_f32x4_mul(b[j], x));
-                xi[j] = wasm_f32x4_add(wasm_f32x4_mul(xr[j], qi[j]), wasm_f32x4_mul(xi[j], qr[j]));
+                const v128_t nr = simd::madd(b[j], x, simd::nmadd(xi[j], qi[j], wasm_f32x4_mul(xr[j], qr[j])));
+                xi[j] = simd::madd(xr[j], qi[j], wasm_f32x4_mul(xi[j], qr[j]));
                 xr[j] = nr;
             }
             wasm_v128_store(oL, l[0]);

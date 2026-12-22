@@ -22,11 +22,12 @@
       <label><input id="roomOn" type="checkbox" checked> Room</label>
       <select id="roomPreset" title="The room"></select>
     </span>
+    <label class="field">Sound <select id="soundPreset" title="A sound preset: the hammers, the touch, the lid, the tone, the room (Settings > Sound saves your own)"></select></label>
     <span id="pedal" class="lamp" title="Sustain pedal (Space)">Pedal</span>
     <span id="sostenuto" class="lamp" title="Sostenuto pedal (B)">Sost.</span>
     <span id="soft" class="lamp" title="Soft pedal, una corda (N)">Soft</span>
     <span id="meter" class="meter"><span id="meterFill"></span></span>
-    <button id="openSettings" class="settingsButton" title="Settings: the engine, the room, the keyboard and the pedal, the tuning" aria-haspopup="dialog">
+    <button id="openSettings" class="settingsButton" title="Settings: the presets, the hammers, the tone, the room, the keyboard and the pedal, the gestures, the tuning" aria-haspopup="dialog">
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.3 7.3 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.3 7.3 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5c.1.2.4.3.6.2l2.5-1c.5.4 1.1.7 1.7 1l.4 2.6c0 .2.3.4.5.4h4c.2 0 .5-.2.5-.4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1c.2.1.5 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
       <span>Settings</span>
     </button>
@@ -109,8 +110,19 @@
       <label><input id="midiLoop" type="checkbox"> Loop</label>
     </section>
 
+    <section class="player card" id="recorder">
+      <h2>Recording</h2>
+      <button id="record" title="Record what is heard (R)" disabled><span class="dot" aria-hidden="true"></span> <span id="recordText">Record</span></button>
+      <button id="saveTake" title="What was played since the last ten seconds of silence, as a MIDI file and as sound (Ctrl+S): nothing to press before playing" disabled>Save the last take</button>
+      <button id="exportMidi" title="The open MIDI file as a WAV file, with the piano as it is set now; faster than it plays" disabled>Export the MIDI file as sound</button>
+      <label title="Record waits for the first note, and starts a quarter of a second before it"><input id="recordFirstNote" type="checkbox" checked> Start at the first note</label>
+      <label title="Exports and takes: the loudest moment at -1 dB. Off: the volume as heard"><input id="exportFull" type="checkbox" checked> Exports at full level</label>
+      <span id="recordStatus" class="dim" role="status"></span>
+      <ul id="results" class="results" aria-label="Recordings, takes and exports"></ul>
+    </section>
+
     <p id="message" class="message"></p>
-    <p class="hint">Computer keyboard from C<span id="octave">4</span>: A W S E D F T G Y H U J K O L P (QWERTY places; Q Z S E... on AZERTY) &nbsp; Z / X octave &nbsp; C / V velocity <output id="velocityOut">100</output> &nbsp; Space pedal &nbsp; B sostenuto &nbsp; N soft pedal. The mouse plays too: lower on a key is louder.</p>
+    <p class="hint">Computer keyboard from C<span id="octave">4</span>: A W S E D F T G Y H U J K O L P (QWERTY places; Q Z S E... on AZERTY) &nbsp; Z / X octave &nbsp; C / V velocity <output id="velocityOut">100</output> &nbsp; Space pedal &nbsp; B sostenuto &nbsp; N soft pedal &nbsp; R record. The mouse plays too: lower on a key is louder.</p>
     <div id="keyboard" class="keyboard" aria-label="88-key keyboard"></div>
     <input id="profileFile" type="file" accept=".bin" hidden>
     <p class="dim">PianoForge is free software under the GNU Affero General Public License, version 3 or later, with no
@@ -149,12 +161,23 @@
     <div class="modalBody">
       <nav class="tabs" role="tablist" aria-label="Settings">
         <button class="tab" role="tab" data-tab="sound">Sound</button>
+        <button class="tab" role="tab" data-tab="shape">Hammers &amp; touch</button>
+        <button class="tab" role="tab" data-tab="tone">Tone &amp; reverb</button>
         <button class="tab" role="tab" data-tab="room">Room</button>
         <button class="tab" role="tab" data-tab="keyboard">Keyboard &amp; pedal</button>
+        <button class="tab" role="tab" data-tab="gestures">Piano gestures</button>
         <button class="tab" role="tab" data-tab="tuning">Tuning</button>
       </nav>
       <div class="panes">
         <section class="pane" data-pane="sound" role="tabpanel">
+          <h3>Preset</h3>
+          <div class="row">
+            <label for="soundPreset2">Sound preset</label>
+            <div class="control"><select id="soundPreset2"></select>
+              <button id="presetRevert" title="The preset again, as it was before the changes">Revert</button>
+              <button id="presetSave">Save as...</button><button id="presetDelete">Delete</button></div>
+            <p id="presetNote" class="note"></p>
+          </div>
           <h3>The modal engine</h3>
           <div id="options" class="options"></div>
           <div class="row">
@@ -174,6 +197,28 @@
             <p class="note">A note struck again strikes its string while it rings, and the strikes add up; the hammer absorbs this
               share of the vibration (0 %: they add exactly; 50 %: fitted on the reference's repeated notes).</p>
           </div>
+        </section>
+        <section class="pane" data-pane="shape" role="tabpanel" hidden>
+          <h3>The hammers <button class="reset" data-reset="voicing">As measured</button></h3>
+          <p class="note">Needled or hardened per register, as a technician does. The notes struck from then on.</p>
+          <div data-sliders="voicing"></div>
+          <h3>Touch and resonance <button class="reset" data-reset="touch">As measured</button></h3>
+          <div data-sliders="touch"></div>
+        </section>
+        <section class="pane" data-pane="tone" role="tabpanel" hidden>
+          <h3>The output's tone <button class="reset" data-reset="tone">Flat</button></h3>
+          <div data-sliders="tone"></div>
+          <h3>Convolution reverb</h3>
+          <p class="note">The piano in a real place: its impulse response, a sound file of your own (a hall's, a church's; OpenAIR and
+            EchoThief publish free ones), beside the room or, with the room off, alone. It stays in this browser.</p>
+          <div class="row">
+            <label for="reverbOn">Reverb</label>
+            <div class="control"><input id="reverbOn" type="checkbox">
+              <label class="button">Choose a file... <input id="impulseFile" type="file" accept="audio/*,.wav,.flac,.ogg,.mp3,.aif,.aiff" hidden></label>
+              <button id="impulseClear" disabled>Remove</button></div>
+            <p id="impulseLine" class="note">No impulse response yet.</p>
+          </div>
+          <div data-sliders="reverb"></div>
         </section>
         <section class="pane" data-pane="room" role="tabpanel" hidden>
           <h3>The room around the piano</h3>
@@ -245,12 +290,30 @@
               only (not Space, nor MIDI files).</p>
           </div>
         </section>
+        <section class="pane" data-pane="gestures" role="tabpanel" hidden>
+          <h3>Piano gestures</h3>
+          <p class="note">Keys struck together that no piece asks for, or one key struck twice quickly, on the MIDI keyboard, do what is
+            chosen here, without leaving the piano. Their notes sound as any others; a recording stopped by a gesture ends before them,
+            and a take saved by one leaves them out. The keyboard on the page marks their keys.</p>
+          <div class="row">
+            <label for="gesturesOn">Piano gestures on</label>
+            <div class="control"><input id="gesturesOn" type="checkbox" checked></div>
+          </div>
+          <div id="gestureRows"></div>
+        </section>
         <section class="pane" data-pane="tuning" role="tabpanel" hidden>
           <h3>Tuning</h3>
           <div class="row">
             <label for="a4">Reference A4</label>
             <div class="control"><input id="a4" type="number" min="415" max="466" step="0.1" value="440"> Hz</div>
-            <p class="note">Equal temperament; every note follows.</p>
+            <p class="note">Every note follows.</p>
+          </div>
+          <div class="row">
+            <label for="temperament">Temperament</label>
+            <div class="control"><select id="temperament"></select>
+              <select id="temperamentRoot" title="The key the temperament is built on"></select></div>
+            <p class="note">How the twelve notes share the octave: equal today; the historical ones have purer chords near their
+              key, and rougher ones far from it. A4 keeps its frequency.</p>
           </div>
         </section>
       </div>

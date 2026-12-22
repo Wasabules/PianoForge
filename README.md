@@ -34,11 +34,15 @@ its length.
 ![The plugin's editor](docs/images/plugin.png)
 
 **In a browser**, at <https://geoffrey-lecoq.fr/PianoForge/>: the engine compiled to WebAssembly. Three steps lead to
-the first note (a piano, the engine, the keys); the MIDI gallery gives each piece's facts and its credit.
+the first note (a piano, the engine, the keys); the MIDI gallery gives each piece's facts and its credit. It has the
+sound presets, the hammers' voicing, the tone, the convolution reverb, the temperaments, the recording and the exports
+of the application; the autopilot stays the application's.
 
 ![The web page, before the first note](docs/images/web-start.png)
 
 ![The web page's MIDI gallery](docs/images/web-gallery.png)
+
+![The web page's settings: the hammers and the touch](docs/images/web-sound.png)
 
 The pictures come from the programs themselves: `PianoForge <piece.mid> --window-snapshot <file.png> [seconds]`
 (the window, the piece playing silently), `PianoForge --ui-snapshots <folder>` (the panels), the web page driven in
@@ -57,11 +61,11 @@ a headless browser.
 | `studies/` | Standalone computations and spikes behind design decisions (resonator precision, CPU budget, resynthesis). |
 | `plugin/` | The VST3 instrument (JUCE): the same engine, room, headphones, output tone and limiter in a host. |
 | `obs/` | OBS Studio plugin: the PianoForge sound (on speakers, as heard or dry, its own level), keyboard (lit keys and pedals, rounded notes, lights and sparkles, with the sound) and text sources, and chapter markers in OBS's recordings; fed by the application through shared memory. |
+| `improvisers/` | The autopilot's engines (Player > Autopilot): their adapters, their installer and the protocol, for adding others. |
 | `media/midi/` | The MIDI library: 22 piano pieces by Bernd Krueger (piano-midi.de, CC BY-SA 3.0 DE), from Bach to Debussy, in Player > Library and on the web page. |
-| `web/` | The modal engine and the room in WebAssembly, played from a browser page: <https://wasabules.github.io/PianoForge/> (it asks for a modal profile, kept in the browser). |
+| `web/` | The modal engine and its whole sound chain in WebAssembly, played from a browser page: <https://wasabules.github.io/PianoForge/> (it asks for a modal profile, kept in the browser). |
 | `installer/` | The Windows installer (Inno Setup 6) and the update manifest it comes with. |
 | `corpus/` | Rendered takes and plugin states. Local only, never committed (commercial sample library licences). |
-| `improvisers/` | The autopilot's engines (Player > Autopilot): their adapters, their installer and the protocol, for adding others. |
 
 ## Build the application
 
@@ -189,10 +193,6 @@ Opus, faster than it plays and without playing it: the piano as it is set at tha
 the transposition and the speed chosen. At full level by default, its loudest moment at -1 dB; otherwise at the volume
 heard, through the limiter. The button shows the progress, and stops the export.
 
-Under the position, the level along the piece shows where it is loud. It is read from the recording next to the
-MIDI file (the same name: WAV, FLAC, MP3, Opus, or a take's render); without one, it is estimated from the notes'
-velocities. A click on it moves there.
-
 Player > Autopilot (Ctrl+I) has an engine improvise: from what was just played, from the MIDI file open in the player
 (taking over from where it is, or after its first half minute), or from nothing. How many notes, how loud and how
 surprising it plays can be changed while it plays; Finish brings the piece to its end. Its notes go to the piano as if
@@ -200,6 +200,10 @@ played, so they can be recorded, saved (Ctrl+S) and played along with. The engin
 piano and musicar-S piano are models, installed from the window from their authors (the last two are not for commercial
 use), and Broken chords is a few rules with nothing to download. Others can be added as folders, without a change to
 PianoForge: [improvisers/README.md](improvisers/README.md). Engines need Python 3.11 or later on the computer.
+
+Under the position, the level along the piece shows where it is loud. It is read from the recording next to the
+MIDI file (the same name: WAV, FLAC, MP3, Opus, or a take's render); without one, it is estimated from the notes'
+velocities. A click on it moves there.
 
 Presets saves the whole instrument under a name (the engine and its settings, the tuning, the room and the
 listening position, the curves, the volume) and switches between them; Presets > Export settings / Import settings
@@ -313,7 +317,7 @@ Shaping the instrument and the output, at 0 or 100 % the sound as measured, bit 
   The first three are in the instrument presets and the take renders. The plugin has the voicing, the touch, the
   lid and the output tone as parameters, and the factory presets as its programs.
 
-In a browser (WebAssembly, the modal engine and the room, Web MIDI): see `web/README.md`.
+In a browser (WebAssembly: the same engine, sound settings and presets, Web MIDI, recording): see `web/README.md`.
 
 Offline render of a MIDI file, through the reference player or the modal engine:
 

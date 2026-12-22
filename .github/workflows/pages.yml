@@ -58,9 +58,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Configure
         run: emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release
-      - name: Build (the module, copied into web/site/)
+      - name: Build (the modules, copied into web/site/)
         run: cmake --build build/wasm
-      - name: Test (the engine's tests, under Node)
+      - name: Test (the engine's tests and the page's, under Node)
         env:
           PIANOFORGE_NO_TIMING: "1"
         run: ctest --test-dir build/wasm --output-on-failure
@@ -89,6 +89,8 @@ jobs:
       - name: The site
         run: |
           test -s web/site/pianoforge.wasm
+          test -s web/site/pianoforge-relaxed.wasm
+          test -s web/site/instrument.json
           ls -lR web/site
       - uses: actions/upload-pages-artifact@v3
         with:
