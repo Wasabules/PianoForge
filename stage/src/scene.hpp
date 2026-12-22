@@ -94,7 +94,8 @@ struct Camera {
     float tilt = 0;           // radians: the notes' plane leans away about the line they play on
     float fadeFrom = 1e6f, fadeTo = 2e6f; // the heights the notes appear between
 };
-Camera makeCamera(const View& view, float pitch, int width, int height);
+/// `below`: how much more is seen under the keyboard's front, for the hands (in white keys of the picture's height).
+Camera makeCamera(const View& view, float pitch, int width, int height, float below = 0.0f);
 /// The camera that films a real piano, from where its keys' corners are in the picture: false when they make no keyboard.
 bool placedCamera(Camera& out, const pf::PianoPlacement& piano, int width, int height);
 /// A camera as the leaning notes' own plane sees it, upright again: the notes are drawn with it, the keys with the other.
@@ -116,7 +117,20 @@ struct Light { float x, y0, y1, width; float colour[3], pad; };
 enum class SpriteKind { spark, flare, mote, shaft, drop, bubble, petal, leaf, ring, puff, star, glow, bolt, shard, flake, heart, seed, seal, impact, paper };
 struct Sprite { float position[3], size; float way[3], kind; float colour[3], seed; };
 
+/// A hand of glass, as the shaders take it (hands.hpp): points and, with each, the flesh's radius there.
+struct HandShape {
+    using Point = std::array<float, 4>;
+    std::array<std::array<Point, 4>, 5> fingers {}; // the thumb first; its root in the wrist, the others' the knuckle; then to the tip
+    std::array<Point, 4> palm {};                   // where the bones of the palm leave the wrist, one a finger but the thumb
+    std::array<Point, 4> arm {};                    // the forearm's two bones: at the wrist, at the elbow
+    Point colour {};                                // and how much of it is there, 0 to 1
+    std::array<Point, 5> light {};                  // a finger's: its colour's strength, seconds since its strike, how pressed
+    Point back {};                                  // which way the back of the hand faces
+    std::array<Point, 6> bounds {};                 // a sphere about each finger, and about the rest
+};
+
 struct Frame {
+    std::array<HandShape, 2> hands; // left, right; nothing drawn of one that is not there
     std::vector<Box> boxes, notes;
     std::vector<Light> lights;
     std::vector<Sprite> sprites;
@@ -134,6 +148,9 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
 /// The notes of a MIDI file as they are played: the parts `partOn` lets (none given: all but the percussion),
 /// `transpose` semitones up. A hand per part when there are two or more (a piano's two staves), else unknown.
 std::vector<pf::StageNote> notesOf(const MidiSequence& sequence, const std::function<bool(int)>& partOn = {}, int transpose = 0);
+
+/// A note's colour, by the look's mode of colouring.
+Vec3 colourOf(const Note& n, const Look& look);
 
 Vec3 hsv(float hue, float saturation, float value) noexcept; // to linear light
 

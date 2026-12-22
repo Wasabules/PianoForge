@@ -34,6 +34,7 @@ struct StageLook {
     float mood = 0;        // what the notes are made of, and the place: a number of the stage's list (stage/src/scene.hpp, Mood)
     float moodLoud = -1;   // the mood that takes over while it is played hard (-1: none)...
     float moodForce = 50;  // ...and how hard that is, 0 to 100
+    float hands = 0;       // the virtual hands: 0 none, else how much there is of them, to 100 (a breath of glass, or a body)
     float offsetMs = 0;    // the pictures later (positive) than the sound
     bool operator==(const StageLook&) const = default;
 };

@@ -3,6 +3,7 @@
 // PianoForge Stage, the program: what PianoForge plays, live, for OBS and PianoForge's window (--serve, started by
 // PianoForge); or a MIDI file drawn to raw pictures (for ffmpeg), or timed.
 #include "context.hpp"
+#include "hands.hpp"
 #include "mood_turn.hpp"
 #include "renderer.hpp"
 #include "serve.hpp"
@@ -98,7 +99,15 @@ int main(int argc, char** argv)
     std::fprintf(stderr, "%s, %d x %d\n", (const char*) glGetString(GL_RENDERER), width, height);
     NoteList notes;
     notes.set(withHands(notesOf(*sequence), look));
-    Camera camera = makeCamera({ keys.first, keys.count }, look.pitch, width, height);
+    look.hands = options.count("hands") != 0 ? (float) std::clamp(number("hands", 40), 1.0, 100.0) : 0.0f; // (alone: as many as by default)
+    if (look.hands == 1.0f && text("hands", "").empty())
+        look.hands = 40.0f;
+    HandPlan leftHand(Hand::left), rightHand(Hand::right);
+    if (look.hands > 0.0f) {
+        leftHand.set(notes.notes());
+        rightHand.set(notes.notes());
+    }
+    Camera camera = makeCamera({ keys.first, keys.count }, look.pitch, width, height, look.hands > 0.0f ? (float) number("below", kBelowForHands) : 0.0f);
     if (options.count("piano") != 0) {
         pf::PianoPlacement piano;
         auto& c = piano.corners;
@@ -118,7 +127,11 @@ int main(int argc, char** argv)
     quality.samples = (int) number("samples", 1);
     quality.shutter = quality.samples > 1 ? 0.5 / fps : 0.0;
     quality.aperture = quality.samples > 1 ? (float) number("aperture", 0.05) : 0.0f;
-    const auto build = [&](Frame& f, double t, const Look& l) { buildFrame(f, { { &notes, t, 1.0, motion } }, t, l, camera); };
+    const auto build = [&](Frame& f, double t, const Look& l) {
+        buildFrame(f, { { &notes, t, 1.0, motion } }, t, l, camera);
+        if (l.hands > 0.0f)
+            placeHands(f, leftHand.at(t), rightHand.at(t), l, t);
+    };
     MoodTurn mood;
 
     const bool bench = options.count("bench") != 0;

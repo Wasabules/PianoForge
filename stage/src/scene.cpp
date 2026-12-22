@@ -89,7 +89,7 @@ std::array<float, 16> Camera::viewProjection(float jitterX, float jitterY, float
     return m;
 }
 
-Camera makeCamera(const View& view, float pitch, int width, int height)
+Camera makeCamera(const View& view, float pitch, int width, int height, float below)
 {
     Camera c;
     const float aspect = (float) width / (float) std::max(1, height);
@@ -106,7 +106,7 @@ Camera makeCamera(const View& view, float pitch, int width, int height)
     const float depth = 0.5f * (x1 - x0) / c.tanX;
     // eye = middle - forward * depth + up * v, with the front's foot at -1 of the picture's height
     const Vec3 df { 0, front.y - middle.y, front.z - middle.z };
-    const float frontDepth = depth + dot(df, c.forward), v = dot(df, c.up) + frontDepth * c.tanY;
+    const float frontDepth = depth + dot(df, c.forward), v = dot(df, c.up) - std::max(0.0f, below) + frontDepth * c.tanY;
     c.eye = middle + c.forward * -depth + c.up * v;
     const Vec3 topRay = c.forward + c.up * c.tanY;
     c.top = topRay.z < -0.02f ? c.eye.y + topRay.y * (kNotePlane - c.eye.z) / topRay.z : 60.0f;
@@ -258,6 +258,7 @@ Camera leaning(const Camera& c)
 
 void Frame::clear()
 {
+    hands = {};
     boxes.clear();
     notes.clear();
     lights.clear();

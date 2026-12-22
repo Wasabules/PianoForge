@@ -64,14 +64,14 @@ private:
     void scene(const Frame& frame, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly);
 
     int w = 0, h = 0;
-    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pDrawnPanel = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0;
-    GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0;
+    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pDrawnPanel = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0, pHand = 0, pHandShade = 0;
+    GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0, handBlock = 0;
     int meshCount = 0;
     GLuint msFbo = 0, msColour = 0, msDepth = 0, mirrorDepth = 0;
     Target flat, mirrorKeys, opaque, picture, sum, output, before, turned;
-    GLuint keyLightFbo = 0, keyLight[2] {}, cloud = 0;
+    GLuint keyLightFbo = 0, keyLight[2] {}, handShadeFbo = 0, handShade[2] {}, cloud = 0;
     std::vector<Target> bloom;
-    static constexpr int kSamples = 4, kLightWidth = 768, kLightDepth = 48;
+    static constexpr int kSamples = 4, kLightWidth = 768, kLightDepth = 48, kShadeWidth = 1536, kShadeDepth = 192;
     std::vector<Pending> pending; // a ring of three
     std::size_t asked = 0, had = 0;
     GLuint queries[4] {};

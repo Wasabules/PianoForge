@@ -5,7 +5,7 @@
 #
 # The scene (what is where at an instant, from the notes alone) is a library apart from the drawing: tested without a
 # graphics card.
-add_library(pianoforge_scene STATIC src/scene.cpp src/moods.cpp src/moods_drawn.cpp src/session.cpp)
+add_library(pianoforge_scene STATIC src/scene.cpp src/hands.cpp src/moods.cpp src/moods_drawn.cpp src/session.cpp)
 target_include_directories(pianoforge_scene PUBLIC src PRIVATE ${PROJECT_SOURCE_DIR}/obs/src) # overlay.hpp
 target_include_directories(pianoforge_scene INTERFACE ${PROJECT_SOURCE_DIR}/obs/src)
 target_link_libraries(pianoforge_scene PUBLIC pianoforge::engine)
@@ -43,6 +43,10 @@ if(BUILD_TESTING)
     add_executable(stage_scene_test tests/scene_test.cpp)
     target_link_libraries(stage_scene_test PRIVATE pianoforge_scene)
     add_test(NAME stage_scene COMMAND stage_scene_test)
+    add_executable(stage_hands_test tests/hands_test.cpp)
+    target_link_libraries(stage_hands_test PRIVATE pianoforge_scene)
+    set(pieces ${PROJECT_SOURCE_DIR}/media/midi/piano-midi.de)
+    add_test(NAME stage_hands COMMAND stage_hands_test ${pieces}/deb_clai.mid ${pieces}/chpn_op66.mid)
     # The program itself, through its channel, on whatever draws OpenGL here (skipped where nothing does).
     add_executable(stage_program_test tests/program_test.cpp)
     target_link_libraries(stage_program_test PRIVATE pianoforge_scene)

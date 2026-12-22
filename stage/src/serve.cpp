@@ -155,11 +155,17 @@ int serve(const std::string& card)
         if (drawn.placed)
             drawn.transparent = true;
         else // (corners that make no keyboard: the 3D one, which shows something is to be set)
-            camera = makeCamera(view, look.pitch, renderer.width(), renderer.height());
+            camera = makeCamera(view, look.pitch, renderer.width(), renderer.height(), look.hands > 0.0f ? kBelowForHands : 0.0f);
+        HandPlan::Aim left, right;
+        if (look.hands > 0.0f && !drawn.placed)
+            session.handsAt(request.feedFrame, std::min(since, 0.25), left, right);
         const double clock = (double) (request.ns % 3'600'000'000'000ull) * 1e-9;
         mood.follow(look, look.moodLoud >= -0.5f ? driveOf(layers) : 0.0f, clock);
         drawn.mood = (float) (int) mood.mood();
-        renderer.draw([&](Frame& f, double, const Look& l) { buildFrame(f, layers, clock, l, camera); }, clock, drawn, camera, {}, mood.from(), mood.progress());
+        renderer.draw([&](Frame& f, double, const Look& l) {
+            buildFrame(f, layers, clock, l, camera);
+            placeHands(f, left, right, l, clock);
+        }, clock, drawn, camera, {}, mood.from(), mood.progress());
         renderer.request();
         if (std::uint8_t* pixels = channel.begin(request.width, request.height); pixels != nullptr && renderer.fetch(pixels, true))
             channel.publish(request.feedFrame);

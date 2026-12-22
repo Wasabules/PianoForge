@@ -188,6 +188,41 @@ int main(int argc, char** argv)
         const std::string what = std::string("the mood \"") + pf::stage::kMoodNames[m] + "\", whole (" + std::to_string(lit) + " of 48 parts lit)";
         check(picture.height == tall && lit == 48, what.c_str());
     }
+    // The hands: asked for, they are there over the keys, each in its colour, in glass as in a drawn mood; over a real
+    // piano, never.
+    const auto handsSeen = [&](float mood, float hands, bool placed) {
+        pf::StageLook look;
+        look.pitch = 42;
+        look.mood = mood;
+        look.hands = hands;
+        channel.setLook(look);
+        ask.placed = placed ? 1 : 0;
+        const std::uint32_t tall = 420 + (std::uint32_t) mood * 2 + (hands > 0 ? 40 : 0) + (placed ? 80 : 0);
+        demand(640, tall, 1.3 * 48000, placed);
+        while (picture.height != tall && take(2.0)) {}
+        for (int i = 1; i <= 40; ++i) { // (they come within a moment)
+            demand(640, tall, (1.3 + i * 0.016) * 48000, placed);
+            take(1.0);
+            std::this_thread::sleep_for(14ms);
+        }
+        Colours c; // how much of the keys and below is plainly blue, plainly orange, in hundredths
+        for (std::size_t i = (std::size_t) (tall * 3 / 4) * 640 * 4; i < pixels.size(); i += 4) {
+            c.blue += pixels[i] - pixels[i + 2] > 60 ? 1 : 0;
+            c.orange += pixels[i + 2] - pixels[i] > 60 ? 1 : 0;
+        }
+        const double n = (double) (tall - tall * 3 / 4) * 640 / 100;
+        return Colours { c.blue / n, c.orange / n, 0 };
+    };
+    for (float mood : { 0.0f, 16.0f }) {
+        const Colours none = handsSeen(mood, 0, false), both = handsSeen(mood, 60, false);
+        std::printf("       with hands: blue %.2f %%, orange %.2f %%; without: %.2f, %.2f\n", both.blue, both.orange, none.blue, none.orange);
+        check(both.blue > none.blue + 2.0 && both.orange > none.orange + 2.0, ("the hands, blue and orange, in the mood \"" + std::string(pf::stage::kMoodNames[(int) mood]) + "\"").c_str());
+    }
+    {
+        const Colours none = handsSeen(0, 0, true), asked = handsSeen(0, 60, true);
+        check(std::abs(asked.blue - none.blue) < 0.3 && std::abs(asked.orange - none.orange) < 0.3, "and none over a real piano, where the player's are");
+        ask.placed = 0;
+    }
     channel.setLook({});
 
     // OBS's pace: a demand each 60th of a second, each answered before the next.

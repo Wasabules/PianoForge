@@ -36,14 +36,16 @@ Renderer::~Renderer()
     if (pKeys == 0)
         return;
     dropSized();
-    for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal })
+    for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pDrawn, pDrawnPanel, pTurn, pHand, pHandShade })
         glDeleteProgram(p);
-    const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock };
-    glDeleteBuffers(6, buffers);
+    const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock, handBlock };
+    glDeleteBuffers(7, buffers);
     const GLuint arrays[] = { meshVao, spriteVao, emptyVao };
     glDeleteVertexArrays(3, arrays);
     glDeleteFramebuffers(1, &keyLightFbo);
     glDeleteTextures(2, keyLight);
+    glDeleteFramebuffers(1, &handShadeFbo);
+    glDeleteTextures(2, handShade);
     glDeleteTextures(1, &cloud);
     glDeleteQueries(4, queries);
 }
@@ -80,13 +82,15 @@ GLuint Renderer::program(const char* vertex, const char* fragment, bool, std::st
         glUniformBlockBinding(p, b, 0);
     if (const GLuint b = glGetUniformBlockIndex(p, "LightBlock"); b != ~0u)
         glUniformBlockBinding(p, b, 1);
+    if (const GLuint b = glGetUniformBlockIndex(p, "HandBlock"); b != ~0u)
+        glUniformBlockBinding(p, b, 2);
     return p;
 }
 
 bool Renderer::start(std::string& error)
 {
     using namespace shaders;
-    pKeys = program(box_vert, keys_frag, true, error);
+    pKeys = program(box_vert, (std::string(hands_common) + keys_frag).c_str(), true, error);
     pPanel = program(panel_vert, panel_frag, true, error);
     pNote = program(box_vert, note_frag, true, error);
     pLiving = program(box_vert, living_frag, true, error);
@@ -100,6 +104,8 @@ bool Renderer::start(std::string& error)
     pUp = program(screen_vert, up_frag, false, error);
     pFinal = program(screen_vert, final_frag, true, error);
     pTurn = program(screen_vert, turn_frag, true, error);
+    pHandShade = program(screen_vert, (std::string(hands_common) + handshade_frag).c_str(), true, error);
+    pHand = program(hand_vert, (std::string(hands_common) + hand_frag).c_str(), true, error);
     if (!error.empty())
         return false;
 
@@ -139,7 +145,7 @@ bool Renderer::start(std::string& error)
     glGenVertexArrays(1, &meshVao);
     glGenVertexArrays(1, &spriteVao);
     glGenVertexArrays(1, &emptyVao);
-    for (GLuint* b : { &meshBuffer, &meshIndex, &instances, &spriteBuffer, &frameBlock, &lightBlock })
+    for (GLuint* b : { &meshBuffer, &meshIndex, &instances, &spriteBuffer, &frameBlock, &lightBlock, &handBlock })
         glGenBuffers(1, b);
     glBindVertexArray(meshVao);
     glBindBuffer(GL_ARRAY_BUFFER, meshBuffer);
@@ -166,6 +172,9 @@ bool Renderer::start(std::string& error)
     glBufferData(GL_UNIFORM_BUFFER, sizeof(FrameBlock), nullptr, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, lightBlock);
     glBufferData(GL_UNIFORM_BUFFER, 2 * kMaxLights * 16, nullptr, GL_DYNAMIC_DRAW);
+    static_assert(sizeof(HandShape) == 41 * 16);
+    glBindBuffer(GL_UNIFORM_BUFFER, handBlock);
+    glBufferData(GL_UNIFORM_BUFFER, 2 * sizeof(HandShape), nullptr, GL_DYNAMIC_DRAW);
 
     constexpr int kCloud = 64;
     const auto cube = noiseCube(kCloud);
@@ -177,19 +186,24 @@ bool Renderer::start(std::string& error)
     for (GLenum side_ : { GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R })
         glTexParameteri(GL_TEXTURE_3D, side_, (GLint) GL_REPEAT);
 
-    glGenFramebuffers(1, &keyLightFbo);
-    glGenTextures(2, keyLight);
-    glBindFramebuffer(GL_FRAMEBUFFER, keyLightFbo);
-    for (GLuint i = 0; i < 2; ++i) {
-        glBindTexture(GL_TEXTURE_2D, keyLight[i]);
-        glTexImage2D(GL_TEXTURE_2D, 0, (GLint) GL_RGBA16F, kLightWidth, kLightDepth, 0, GL_RGBA, GL_FLOAT, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint) GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint) GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint) GL_CLAMP_TO_EDGE);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i, GL_TEXTURE_2D, keyLight[i], 0);
-    }
-    const GLenum both[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1 };
-    glDrawBuffers(2, both);
+    const auto pair = [](GLuint& fbo, GLuint* textures, int wide, int deep) { // for the white keys and for the black ones
+        glGenFramebuffers(1, &fbo);
+        glGenTextures(2, textures);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        for (GLuint i = 0; i < 2; ++i) {
+            glBindTexture(GL_TEXTURE_2D, textures[i]);
+            glTexImage2D(GL_TEXTURE_2D, 0, (GLint) GL_RGBA16F, wide, deep, 0, GL_RGBA, GL_FLOAT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint) GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint) GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint) GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint) GL_CLAMP_TO_EDGE);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i, GL_TEXTURE_2D, textures[i], 0);
+        }
+        const GLenum both[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT0 + 1 };
+        glDrawBuffers(2, both);
+    };
+    pair(keyLightFbo, keyLight, kLightWidth, kLightDepth);
+    pair(handShadeFbo, handShade, kShadeWidth, kShadeDepth);
     glGenQueries(4, queries);
     return true;
 }
@@ -370,6 +384,9 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     if (!f.lights.empty())
         glBufferSubData(GL_UNIFORM_BUFFER, 0, (GLsizeiptr) (f.lights.size() * sizeof(Light)), f.lights.data());
     glBindBufferBase(GL_UNIFORM_BUFFER, 1, lightBlock);
+    glBindBuffer(GL_UNIFORM_BUFFER, handBlock);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof f.hands, f.hands.data());
+    glBindBufferBase(GL_UNIFORM_BUFFER, 2, handBlock);
 
     // The notes in their plane.
     glDisable(GL_DEPTH_TEST);
@@ -393,12 +410,24 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     glBindVertexArray(emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
+    // And the hands' shade there.
+    const bool handsThere = f.hands[0].colour[3] > 0.0f || f.hands[1].colour[3] > 0.0f;
+    glBindFramebuffer(GL_FRAMEBUFFER, handShadeFbo);
+    glViewport(0, 0, kShadeWidth, kShadeDepth);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (handsThere) {
+        use(pHandShade);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
     const auto keyboard = [&](int mirror) {
         use(pKeys);
         image(pKeys, "notesPicture", 0, flat.tex);
         image(pKeys, "lightWhite", 1, keyLight[0]);
         image(pKeys, "lightBlack", 2, keyLight[1]);
         image(pKeys, "cloud", 3, cloud, GL_TEXTURE_3D);
+        image(pKeys, "handsWhite", 4, handShade[0]);
+        image(pKeys, "handsBlack", 5, handShade[1]);
         glUniform1i(glGetUniformLocation(pKeys, "mirror"), mirror);
         glUniform1i(glGetUniformLocation(pKeys, "keys"), 1);
         boxes(f.boxes, false);
@@ -488,6 +517,45 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr) (f.sprites.size() * sizeof(Sprite)), f.sprites.data(), GL_STREAM_DRAW);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei) f.sprites.size());
         glDepthMask(1);
+    }
+    if (handsThere) { // over all of it, which they bend: the farther one first
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, opaque.fbo);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, msFbo);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_DEPTH_TEST);
+        glEnable(GL_CULL_FACE);
+        use(pHand);
+        image(pHand, "behind", 0, opaque.tex);
+        image(pHand, "notesPicture", 1, flat.tex);
+        image(pHand, "cloud", 2, cloud, GL_TEXTURE_3D);
+        glUniform1f(glGetUniformLocation(pHand, "solid"), std::clamp(look.hands / 100.0f, 0.0f, 1.0f));
+        glBindVertexArray(meshVao);
+        for (int i = 0; i < 2; ++i) { // (crossed, the right one is above)
+            const HandShape& s = f.hands[(std::size_t) i];
+            if (s.colour[3] <= 0.0f)
+                continue;
+            float low[3] { 1e9f, 1e9f, 1e9f }, high[3] { -1e9f, -1e9f, -1e9f };
+            const auto take = [&](const HandShape::Point& p) {
+                for (std::size_t c = 0; c < 3; ++c) {
+                    low[c] = std::min(low[c], p[c] - p[3] - 0.5f);
+                    high[c] = std::max(high[c], p[c] + p[3] + 0.5f);
+                }
+            };
+            for (const auto& finger : s.fingers)
+                for (const auto& p : finger)
+                    take(p);
+            for (const auto& p : s.palm)
+                take(p);
+            for (const auto& p : s.arm)
+                take(p);
+            glUniform4f(glGetUniformLocation(pHand, "low"), low[0], low[1], low[2], 0);
+            glUniform4f(glGetUniformLocation(pHand, "high"), high[0], high[1], high[2], 0);
+            glUniform1i(glGetUniformLocation(pHand, "which"), i);
+            glDrawElementsInstanced(GL_TRIANGLES, meshCount, GL_UNSIGNED_SHORT, nullptr, 1);
+        }
     }
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);

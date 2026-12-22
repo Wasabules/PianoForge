@@ -3,6 +3,7 @@
 #pragma once
 
 #include "overlay.hpp" // the OBS keyboard's logic: which hand plays, the view that follows the playing
+#include "hands.hpp"
 #include "scene.hpp"
 
 #include <pianoforge/audio_feed.hpp>
@@ -32,6 +33,8 @@ public:
 
     /// What to draw at a frame of the feed, `dt` seconds after the last time: the layers, and the keys to show.
     void at(double feedFrame, double dt, std::vector<Layer>& layers, View& view);
+    /// The virtual hands at that same frame (asked after at()): the music's while its notes fall, else the player's.
+    void handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan::Aim& right);
 
 private:
     struct Played {
@@ -48,6 +51,11 @@ private:
     bool changed = true, wasFalling = false;
     pfobs::HandEstimator hands;
     pfobs::ViewFollower follower;
+    HandPlan plans[2] { HandPlan(Hand::left), HandPlan(Hand::right) };
+    bool planned = false; // the plans are this score's
+    LiveHand players[2] { LiveHand(Hand::left), LiveHand(Hand::right) };
+    bool ofTheMusic[2] {};
+    double fresh[2] {}; // seconds since a hand went from the music's notes to the player's, or back
 };
 
 /// The music's notes for the stage, the hands not known estimated.

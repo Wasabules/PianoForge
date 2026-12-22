@@ -83,7 +83,11 @@ void Session::setLook(const pf::StageLook& l)
     hands.setFixed(l.handAdaptive < 0.5f, (int) std::lround(l.handSplit));
 }
 
-void Session::setScore(const std::vector<pf::StageNote>& notes) { score.set(withHands(notes, look)); }
+void Session::setScore(const std::vector<pf::StageNote>& notes)
+{
+    score.set(withHands(notes, look));
+    planned = false;
+}
 
 void Session::reset()
 {
@@ -91,6 +95,8 @@ void Session::reset()
     changed = true;
     hands.reset();
     follower.reset(rangeOf(look));
+    for (LiveHand& p : players)
+        p.reset();
 }
 
 double Session::songAt(double feedFrame) const noexcept
@@ -185,6 +191,28 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
         follower.reset(keys);
     }
     view = { keys.first, keys.count };
+}
+
+void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan::Aim& right)
+{
+    if (!planned) { // (only once hands are wanted)
+        for (HandPlan& p : plans)
+            p.set(score.notes());
+        planned = true;
+    }
+    const bool falls = falling();
+    for (std::size_t h = 0; h < 2; ++h) {
+        players[h].follow(live.notes());
+        const HandPlan::Aim own = players[h].at(feedFrame / rate, dt);
+        HandPlan::Aim aim = falls ? plans[h].at(songAt(feedFrame), transport.speed) : own;
+        const bool music = falls && aim.presence > 0.0f;
+        if (!music)
+            aim = own;
+        fresh[h] = music == ofTheMusic[h] ? fresh[h] + dt : 0.0;
+        ofTheMusic[h] = music;
+        aim.presence = std::min(aim.presence, (float) std::min(1.0, fresh[h] / 0.4));
+        (h == 0 ? left : right) = aim;
+    }
 }
 
 } // namespace pf::stage

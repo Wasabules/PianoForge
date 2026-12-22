@@ -6,6 +6,8 @@ flat in vec4 boxCentre, boxHalf, boxColour, boxExtra;
 uniform sampler2D notesPicture;  // the notes' plane
 uniform sampler2D lightWhite;    // the notes' light on the white keys (x along, y from the back to the front), shadows in
 uniform sampler2D lightBlack;    // the same at the height of the black ones
+uniform sampler2D handsWhite;    // the hands over them (handshade.frag.glsl)
+uniform sampler2D handsBlack;
 uniform int mirror;
 uniform sampler3D cloud;
 out vec4 colour;
@@ -105,6 +107,16 @@ float beside(vec3 p)
 	return shade;
 }
 
+// The hands over it (handshade.frag.glsl): how much of the lamp they let through, in the colour of their glass, and the
+// light of their bones on what they touch.
+vec3 underHands(vec3 p, out vec3 glow)
+{
+	vec2 at = vec2((p.x - area.x) / (area.y - area.x), p.z / 8.0);
+	vec4 u = mix(texture(handsWhite, at), texture(handsBlack, at), clamp(p.y / 0.5, 0.0, 1.0));
+	glow = (hands[0].tint.rgb * u.z + hands[1].tint.rgb * u.w) * 0.16;
+	return mix(vec3(1.0), 0.30 + 0.30 * hands[0].tint.rgb, u.x) * mix(vec3(1.0), 0.30 + 0.30 * hands[1].tint.rgb, u.y);
+}
+
 void main()
 {
 	vec3 v = normalize(world - eye.xyz);
@@ -148,19 +160,21 @@ void main()
 	float varnish = 1.0;
 	vec3 shine = kind < 2 && mood.x > 0.5 ? dress(kind, albedo, m, varnish, top) : vec3(0.0);
 	vec3 light = vec3(0.020, 0.024, 0.034) * (0.4 + 0.6 * top) + vec3(0.95, 1.0, 1.15) * 0.20 * mix(0.62, 1.15, clamp(world.z / kKeyLength, 0.0, 1.0)) * max(dot(m, normalize(vec3(0.0, 1.0, 0.35))), 0.0);
-	vec3 c = albedo * (light * sky + notes * 1.7) + shine;
+	vec3 glow, under = kind < 3 && mirror == 0 ? underHands(world, glow) : vec3(1.0);
+	if (mirror == 1 || kind == 3) glow = vec3(0.0);
+	vec3 c = albedo * (light * sky * under + notes * 1.7 * (0.5 + 0.5 * under) + glow * look.w) + shine;
 	if (kind < 2 && boxColour.w > 0.0) { // a key that plays: tinted, and lit from its back
 		float back = 1.0 - clamp(world.z / kKeyLength, 0.0, 1.0);
-		float glow = boxColour.w * look.w;
-		vec3 tinted = mix(c, dot(c, vec3(0.3, 0.6, 0.1)) * (boxColour.rgb * 1.7 + 0.03), 0.94 * min(glow * 1.5, 1.0));
-		c = tinted + boxColour.rgb * glow * (kind == 0 ? 0.15 + 0.85 * back * back : 0.05 + 0.30 * back * back);
+		float lit = boxColour.w * look.w;
+		vec3 tinted = mix(c, dot(c, vec3(0.3, 0.6, 0.1)) * (boxColour.rgb * 1.7 + 0.03), 0.94 * min(lit * 1.5, 1.0));
+		c = tinted + boxColour.rgb * lit * (kind == 0 ? 0.15 + 0.85 * back * back : 0.05 + 0.30 * back * back);
 	}
 	if (kind != 3) {
 		float f = fresnel(-dot(v, m), 0.04);
 		vec3 r = reflect(v, m);
 		vec3 seen = mirrored(notesPicture, world, r, rough);
 		if (kind == 0) seen *= mix(1.0, sky, 0.7);
-		c += seen * f * varnish * (mirror == 1 ? 0.5 : 1.0) * (kind == 2 ? 1.6 : 1.0);
+		c += seen * f * varnish * (0.35 + 0.65 * under) * (mirror == 1 ? 0.5 : 1.0) * (kind == 2 ? 1.6 : 1.0);
 	}
 	colour = vec4(c, 1.0);
 }
