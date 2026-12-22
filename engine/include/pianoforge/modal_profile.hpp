@@ -180,4 +180,10 @@ std::shared_ptr<const ModalProfile> parseModalProfile(std::vector<char> bytes, c
 /// audio thread, nor for loading.
 void measureLayers(ModalProfile& profile, double attackSeconds = 0.06, double sustainFrom = 0.3, double sustainTo = 2.0);
 
+/// How loud a piano plays, dB: the attack's level (attackEnergy) at velocities 50, 64 and 80, interpolated between the
+/// layers, the median over C3 to C6, averaged. To level two profiles heard one after the other, since banks are
+/// recorded at very different levels: Salamander is 8.8 dB over Noire by this measure, 8.6 dB (LUFS) over a minute of
+/// playing. 0 when the profile has no such measure.
+double playingLevelDb(const ModalProfile& profile);
+
 } // namespace pf

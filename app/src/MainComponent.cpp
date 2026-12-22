@@ -26,7 +26,7 @@ enum MenuId {
     // Player
     kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kSpeed = 100,
     // Engine
-    kEngineReference = 20, kEngineModal, kEngineModalB, kChooseProfileB, kEngineOption = 30, kEngineSettings = 50, kRoomToggle, kRoomSettings, kHeadphones, kToneSettings,
+    kEngineReference = 20, kEngineModal, kEngineModalB, kChooseProfileB, kMatchLevels, kEngineOption = 30, kEngineSettings = 50, kRoomToggle, kRoomSettings, kHeadphones, kToneSettings,
     // Audio
     kAudioSettings = 60, kPerformance, kResetDropouts, kStreamLook,
     // Keyboard
@@ -323,7 +323,7 @@ MainComponent::MainComponent()
     volume.setDoubleClickReturnValue(true, 6.0);
     volume.setTooltip("Volume (a double click: +6 dB)");
     // After the room, in the host: the OBS plugin's feed takes the sound before it (the stream keeps its level).
-    volume.onValueChange = [this] { host.volume = juce::Decibels::decibelsToGain((float) volume.getValue()); };
+    volume.onValueChange = [this] { applyVolume(); };
     volume.onDragEnd = [this] { saveSettings(); };
     volume.setValue(settings->getDoubleValue("volume", 6.0));
     velocityLabel.setText("Velocity", juce::dontSendNotification);
@@ -365,8 +365,12 @@ MainComponent::MainComponent()
     addChildComponent(progressBar);
 
     corpusFolder = findCorpus(settings->getValue("corpus"));
-    if (const juce::File b(settings->getValue("profileB")); b.existsAsFile())
-        loadProfileB(b, false); // ready for Ctrl+3; the engine starts on profile A
+    if (const juce::File b(settings->getValue("profileB")); b.existsAsFile()) {
+        profileBFile = b; // known before it is loaded: settings saved meanwhile keep it
+        profileBActive = settings->getBoolValue("profileBActive", false); // the last one played comes back
+        loadProfileB(b, false);
+    }
+    matchLevels = settings->getBoolValue("matchProfileLevels", true);
     if (corpusFolder.isDirectory())
         loadCorpus(corpusFolder);
     else
@@ -512,6 +516,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
         menu.addItem(item(kEngineModalB, "Modal, profile B: " + profileBSummary, "Ctrl+3", modalSelected() && profileBActive,
                           profileB != nullptr));
         menu.addItem(item(kChooseProfileB, "Profile B...", {}));
+        menu.addItem(item(kMatchLevels, "Same level for both profiles (the louder one lowered)", {}, matchLevels, profileB != nullptr));
         menu.addSeparator();
         for (int o = 0; o < (int) EnginePanel::Option::count; ++o) {
             if (o == (int) EnginePanel::Option::wholeTake)
@@ -675,6 +680,12 @@ void MainComponent::menuItemSelected(int id, int)
     case kEngineModal: selectModalProfile(false); break;
     case kEngineModalB: selectModalProfile(true); break;
     case kChooseProfileB: chooseProfileB(); break;
+    case kMatchLevels:
+        matchLevels = !matchLevels;
+        properties.getUserSettings()->setValue("matchProfileLevels", matchLevels);
+        applyVolume();
+        saveSettings();
+        break;
     case kEngineSettings: showSettings(SettingsPanel::Section::engine); break;
     case kToneSettings: showSettings(SettingsPanel::Section::tone); break;
     case kRoomToggle: roomPanel->setOn(!roomPanel->isOn()); break;
@@ -962,6 +973,7 @@ void MainComponent::selectEngine(bool useModal)
     engines.selected = useModal ? 1 : 0;
     referenceButton.setToggleState(!useModal, juce::dontSendNotification);
     modalButton.setToggleState(useModal, juce::dontSendNotification);
+    applyVolume();
     saveSettings();
 }
 
@@ -1899,6 +1911,7 @@ void MainComponent::loadModalProfile()
                 return;
             }
             self->profileASummary = describeProfile(*profile, path);
+            self->profileALevel = pf::playingLevelDb(*profile);
             self->profileA = std::move(profile);
             self->installActiveProfile();
         });
@@ -1924,6 +1937,30 @@ juce::String MainComponent::bankName() const
     return state.isNotEmpty() ? state : juce::String("the bank's");
 }
 
+juce::String MainComponent::profileName(const juce::String& summary)
+{
+    return summary.upToFirstOccurrenceOf(" (", false, false);
+}
+
+double MainComponent::levelTrimDb() const
+{
+    // The lab's volume, and the louder of the two pianos brought down to the other: a comparison goes to the louder
+    // one otherwise. Down only, so that a change of piano is never a jump up in the ears. The reference player's
+    // takes are profile A's bank.
+    if (matchLevels && profileA != nullptr && profileB != nullptr) {
+        const double a = profileALevel, b = profileBLevel;
+        const bool playsB = modal.sharedProfile() == profileB && modalSelected();
+        if (a != 0.0 && b != 0.0)
+            return juce::jlimit(-24.0, 0.0, std::min(a, b) - (playsB ? b : a));
+    }
+    return 0.0;
+}
+
+void MainComponent::applyVolume()
+{
+    host.volume = muted ? 0.0f : juce::Decibels::decibelsToGain((float) (volume.getValue() + levelTrimDb()));
+}
+
 void MainComponent::installActiveProfile()
 {
     const auto chosen = profileBActive && profileB != nullptr ? profileB : profileA;
@@ -1932,6 +1969,7 @@ void MainComponent::installActiveProfile()
     if (chosen != modal.sharedProfile())
         modal.install(chosen);
     profileSummary = chosen == profileB ? "Modal profile B: " + profileBSummary : "Modal profile A: " + profileASummary;
+    applyVolume();
 }
 
 void MainComponent::selectModalProfile(bool useB)
@@ -1982,10 +2020,12 @@ void MainComponent::loadProfileB(const juce::File& file, bool activate)
                 return;
             if (profile == nullptr) {
                 self->profileBSummary = "none";
+                self->profileBActive = false;
                 self->showMessage("Profile B did not load: " + juce::String(error), theme::bad);
                 return;
             }
             self->profileBSummary = describeProfile(*profile, file);
+            self->profileBLevel = pf::playingLevelDb(*profile);
             self->profileB = std::move(profile);
             self->profileBFile = file;
             self->saveSettings();
@@ -1993,6 +2033,8 @@ void MainComponent::loadProfileB(const juce::File& file, bool activate)
                 self->selectModalProfile(true);
             else if (self->profileBActive)
                 self->installActiveProfile();
+            else
+                self->applyVolume(); // the two levels are known now
         });
     });
 }
@@ -2222,6 +2264,7 @@ void MainComponent::saveSettings()
     }
     s->setValue("corpus", corpusFolder.getFullPathName());
     s->setValue("profileB", profileBFile.getFullPathName());
+    s->setValue("profileBActive", profileBActive);
     s->setValue("volume", volume.getValue());
     s->setValue("velocity", (int) velocity.getValue());
     s->setValue("keyLayout", keyLayout);
@@ -2415,7 +2458,8 @@ void MainComponent::handleArguments(const juce::StringArray& arguments, bool fro
 
 void MainComponent::playForSnapshot()
 {
-    host.volume = 0.0f; // nothing heard: the picture only
+    muted = true; // nothing heard: the picture only
+    applyVolume();
     performancePanel.onReset(); // the dropouts of the start (the profile decoded meanwhile) are not the picture's
     if (host.filePlayer.sequence() != nullptr && !host.filePlayer.wantsToPlay())
         playerBar->togglePlay();
@@ -2498,7 +2542,7 @@ void MainComponent::refreshDashboard()
 {
     // Engine.
     auto engineInfo = engineLines();
-    engineCard.setLines({ modalSelected() ? (profileBActive && profileB != nullptr ? "Modal: profile B" : "Modal: profile A")
+    engineCard.setLines({ modalSelected() ? "Modal: " + (profileBActive && profileB != nullptr ? profileName(profileBSummary) + " (B)" : profileName(profileASummary) + " (A)")
                                           : "Reference: " + bankName() + " samples", engineInfo[0], engineInfo[1],
                           modalSelected() ? profileSummary : corpusSummary },
                         theme::accent);

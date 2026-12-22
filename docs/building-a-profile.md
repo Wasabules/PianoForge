@@ -92,7 +92,9 @@ resumes it). Closing the monitor does not stop a build.
 **Playing the profile:**
 
 - in PianoForge, *Engine > Profile B...*, pick the `modal-profile.bin`, then Ctrl+3 plays it (Ctrl+2 the profile
-  of the corpus, Ctrl+1 the bank's samples through the reference player: an A/B against the source);
+  of the corpus, Ctrl+1 the bank's samples through the reference player: an A/B against the source). The louder of
+  the two profiles is lowered to the other's level, since a comparison goes to the louder one otherwise (*Engine >
+  Same level for both profiles* turns it off), and the profile last played comes back at the next start;
 - or *File > Change corpus...*, pick `corpus/reference/<state>/single-notes`: the profile becomes the main one, and
   the reference player plays that bank's renders;
 - in the VST3 plugin, *Choose profile...*.

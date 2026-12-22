@@ -623,4 +623,38 @@ void measureLayers(ModalProfile& profile, double attackSeconds, double sustainFr
     measureSeparateLevels(profile);
 }
 
+double playingLevelDb(const ModalProfile& profile)
+{
+    double sum = 0.0;
+    constexpr int kVelocities[] = { 50, 64, 80 };
+    for (const int velocity : kVelocities) {
+        std::vector<double> levels;
+        for (const auto& note : profile.notes) {
+            if (note.midi < 48 || note.midi > 84 || note.layers.empty())
+                continue;
+            const auto* below = &note.layers.front();
+            const auto* above = below;
+            for (const auto& layer : note.layers) {
+                if (layer.velocity <= velocity)
+                    below = &layer;
+                above = &layer;
+                if (layer.velocity >= velocity)
+                    break;
+            }
+            if (below->attackEnergy <= 0.0f || above->attackEnergy <= 0.0f)
+                continue;
+            const double a = 10.0 * std::log10((double) below->attackEnergy), b = 10.0 * std::log10((double) above->attackEnergy);
+            const int span = above->velocity - below->velocity;
+            const double t = span > 0 ? std::clamp((double) (velocity - below->velocity) / span, 0.0, 1.0) : 0.0;
+            levels.push_back(a + (b - a) * t);
+        }
+        if (levels.empty())
+            return 0.0;
+        const auto middle = levels.begin() + (std::ptrdiff_t) (levels.size() / 2);
+        std::nth_element(levels.begin(), middle, levels.end());
+        sum += *middle;
+    }
+    return sum / (double) std::size(kVelocities);
+}
+
 } // namespace pf

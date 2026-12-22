@@ -99,6 +99,9 @@ private:
     void chooseProfileB();
     void loadProfileB(const juce::File& file, bool activate);
     void installActiveProfile();
+    double levelTrimDb() const; // what the levelling takes off the piano heard
+    void applyVolume(); // the lab's volume and the profiles' levelling, to the host
+    static juce::String profileName(const juce::String& summary);
     static juce::String describeProfile(const pf::ModalProfile& profile, const juce::File& file);
     juce::String bankName() const;
     void toggleRecording(std::int64_t notesFrom = -1);
@@ -181,6 +184,9 @@ private:
     bool profileBActive = false;        // the modal engine plays profile B
     std::thread profileBLoader;
     juce::String profileASummary = "not loaded", profileBSummary = "none";
+    double profileALevel = 0.0, profileBLevel = 0.0; // pf::playingLevelDb
+    bool matchLevels = true;            // the louder profile lowered to the other
+    bool muted = false;                 // --window-snapshot: nothing heard
     juce::MidiDeviceListConnection midiDevicesConnection;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File corpusFolder;

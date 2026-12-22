@@ -1057,6 +1057,25 @@ int main()
               "harder hammers: the partials above the corner raised");
         const double atHalf = db(half, 3520.0) - 20.0 * std::log10(amplitude(play(0.0f, 1.0f, 64), 3520.0) / amplitude(plain, 3520.0));
         check(atHalf < -5.0 && atHalf > -7.0, "following the velocity: half the voicing at velocity 64");
+        // The playing level (two profiles levelled in the application): the attack's, interpolated between the layers.
+        {
+            pf::ModalProfile two;
+            pf::ModalProfile::Note note;
+            note.midi = 60;
+            for (const auto& [velocity, energy] : { std::pair { 40, 1e-5f }, std::pair { 90, 1e-3f } }) {
+                pf::ModalProfile::Layer l;
+                l.velocity = velocity;
+                l.attackEnergy = energy;
+                note.layers.push_back(std::move(l));
+            }
+            two.notes.push_back(note);
+            const double level = pf::playingLevelDb(two); // -46, -40.4 and -34 dB
+            for (auto& l : two.notes[0].layers)
+                l.attackEnergy *= 4.0f;
+            check(std::abs(level + 40.133) < 0.01 && std::abs(pf::playingLevelDb(two) - level - 6.0206) < 0.001
+                      && pf::playingLevelDb(pf::ModalProfile {}) == 0.0,
+                  "a profile's playing level: between the layers, 6 dB up for twice the amplitude, 0 when not measured");
+        }
         // The treble: the corner comes down with the note, so that the voicing reaches the partials it still has.
         {
             auto high = std::make_shared<pf::ModalProfile>(*p);
