@@ -29,6 +29,10 @@ its length.
   </tr>
 </table>
 
+**The 3D piano** (Ctrl+B): the notes to come fall as lit glass on a lacquered keyboard, here and in OBS, wide or upright.
+
+![The 3D piano](docs/images/stage.jpg)
+
 **The plugin** (VST3; AU on macOS, LV2 on Linux): the same engine, room and settings in a host.
 
 ![The plugin's editor](docs/images/plugin.png)
@@ -45,7 +49,7 @@ of the application; the autopilot stays the application's.
 ![The web page's settings: the hammers and the touch](docs/images/web-sound.png)
 
 The pictures come from the programs themselves: `PianoForge <piece.mid> --window-snapshot <file.png> [seconds]`
-(the window, the piece playing silently), `PianoForge --ui-snapshots <folder>` (the panels), the web page driven in
+(the window, the piece playing silently; `--stage`: the 3D piano's), `PianoForge --ui-snapshots <folder>` (the panels), the web page driven in
 a headless browser.
 
 ## Layout
@@ -60,7 +64,8 @@ a headless browser.
 | `docs/` | Building a profile from a sample bank: the tool, the method, the checks. |
 | `studies/` | Standalone computations and spikes behind design decisions (resonator precision, CPU budget, resynthesis). |
 | `plugin/` | The VST3 instrument (JUCE): the same engine, room, headphones, output tone and limiter in a host. |
-| `obs/` | OBS Studio plugin: the PianoForge sound (on speakers, as heard or dry, its own level), keyboard (lit keys and pedals, rounded notes, lights and sparkles, with the sound) and text sources, and chapter markers in OBS's recordings; fed by the application through shared memory. |
+| `stage/` | The 3D piano (`pianoforge-stage`, C++ and OpenGL 4.1, no framework): glass notes falling to a lacquered keyboard, their light and reflections; a program of its own on the strongest graphics card, whose pictures go to the application's window and to OBS. |
+| `obs/` | OBS Studio plugin: the PianoForge sound (on speakers, as heard or dry, its own level), keyboard (lit keys and pedals, rounded notes, lights and sparkles, with the sound), 3D piano and text sources, and chapter markers in OBS's recordings; fed by the application through shared memory. |
 | `improvisers/` | The autopilot's engines (Player > Autopilot): their adapters, their installer and the protocol, for adding others. |
 | `media/midi/` | The MIDI library: 22 piano pieces by Bernd Krueger (piano-midi.de, CC BY-SA 3.0 DE), from Bach to Debussy, in Player > Library and on the web page. |
 | `web/` | The modal engine and its whole sound chain in WebAssembly, played from a browser page: <https://wasabules.github.io/PianoForge/> (it asks for a modal profile, kept in the browser). |
@@ -167,6 +172,7 @@ not run it yet.
 | Installer | Inno Setup | `cmake --install` (menu entry, icons); .deb and .rpm by `cpack` | none yet (nor signing) |
 | VST3 plugin | ~/AppData/Local/Programs/Common/VST3 | ~/.vst3 | ~/Library/Audio/Plug-Ins/VST3, and an Audio Unit |
 | OBS plugin | built against the installed OBS, tested in libobs | a Flatpak OBS: built in its SDK, tested in its libobs (OpenGL); a system OBS: against libobs | a .plugin bundle (untried) |
+| 3D piano | WGL, tried by the CI's build only | EGL on the graphics card itself, no display needed | CGL, tried by the CI's build only |
 | OBS feed, stream look channel | shared memory (Local\\) | POSIX shared memory (a Flatpak OBS: `--device=shm`, see `obs/README.md`) | POSIX shared memory |
 
 The timing checks of the tests (the room, the upsampler) are informative where `PIANOFORGE_NO_TIMING` is set (a
@@ -243,6 +249,29 @@ Audio > Stream look (OBS keyboard): the look of the OBS plugin's keyboard, set h
 and its preview as OBS renders it (while OBS runs with the plugin). Each side follows the other: an edit here reaches
 every keyboard synchronised in OBS, one there comes here, the newest wins; a look set while OBS is closed reaches it
 when it starts.
+
+Audio > 3D piano (Ctrl+B): the piano as the tutorial videos show it. The notes of the MIDI file open in the player, or
+of the autopilot, fall as bars of glass with a light in them, to the keys they play, over a keyboard of ivory and
+black lacquer that takes their light and mirrors them; what you play live rises from the keys, since nobody knows it
+in advance. The window has the keys shown (all of them, fewer, or following the music), the picture's shape (wide or
+upright), how long ahead the notes are seen, the camera's angle, and the mood; the colours, lights, bloom, reflections
+and sparkles are the stream look's. A double click (or F11) fills the screen. In OBS, the source "PianoForge 3D piano" shows
+the same at the canvas's size, wide or upright, over a camera if its background is transparent, in step with the sound.
+It is drawn by a program of its own, `pianoforge-stage`, on the strongest graphics card (on a laptop with two, whichever
+OBS runs on), only while someone watches: about 3 ms a picture in 1080p on a GeForce GTX 1660 Ti Max-Q, the copy back
+included, about 24 ms on an Intel UHD 630. It draws a file by itself too, to raw pictures for ffmpeg:
+`pianoforge-stage --midi piece.mid --size 1080x1920 --samples 16 --raw - | ffmpeg -f rawvideo -pix_fmt bgra -s 1080x1920
+-r 60 -i - piece.mp4` (16 pictures averaged into each: motion blur, a lens's depth of field; `--mood fire` and so on).
+
+The mood changes what the notes are made of, what a strike throws up, the place behind the keyboard and how the keys are
+dressed: glass (the plain one), water, fire, nature (vines that flower as they play), cosmos, storm (lightning down to
+the keys), ice and snow, liquid gold, liquid neon, cherry blossom. A chord strikes harder than its notes one by one. The
+two hands keep their own colours in all of them, and a picture stays under 5 ms on the same GeForce.
+
+**On your own piano.** In OBS, with a camera that films the keys, the notes can fall on the real keyboard, and the light
+on the real keys: in the "PianoForge 3D piano" source, tick *On my own piano*, choose the camera, then *Place the corners
+with the mouse* and drag the four marks to the corners of the keys. The camera can be anywhere the keys are seen, from the
+side, from above, in a mirrored picture; the instrument must send its MIDI to PianoForge. Details in `obs/README.md`.
 
 File > Gallery (Ctrl+T) holds the recordings (Ctrl+R) and the takes (Ctrl+S). Each is one item, whatever its
 formats (WAV, FLAC, MP3, Opus, MIDI). The window has:
