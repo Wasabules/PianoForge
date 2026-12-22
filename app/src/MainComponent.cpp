@@ -24,7 +24,7 @@ enum MenuId {
     // File
     kRecord = 1, kRecordMidi, kSaveTake, kTakes, kOpenRecordings, kOpenTakes, kChangeCorpus, kQuit, kOpenMidi, kRecordAtFirstNote,
     // Player
-    kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kExportMidi, kSpeed = 100,
+    kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kExportMidi, kAutopilot, kSpeed = 100,
     // Engine
     kEngineReference = 20, kEngineModal, kEngineModalB, kChooseProfileB, kMatchLevels, kEngineOption = 30, kEngineSettings = 50, kRoomToggle, kRoomSettings, kHeadphones, kToneSettings,
     // Audio
@@ -208,7 +208,7 @@ MainComponent::MainComponent()
         DesktopIntegration::Hooks h;
         h.sounding = [this] {
             const int voices = modalSelected() ? modal.activeVoices.load() : player.activeVoices.load();
-            return voices > 0 || host.filePlayer.isPlaying() || host.live.recording();
+            return voices > 0 || host.filePlayer.isPlaying() || host.improviser.isPlaying() || host.live.recording();
         };
         h.player = [this] { return playerState(); };
         h.commands.play = [this] { if (playerBar != nullptr && !host.filePlayer.isPlaying()) playerBar->togglePlay(); };
@@ -283,6 +283,9 @@ MainComponent::MainComponent()
     playerBar->onLoadFile = [this](const juce::File& f) { return loadMidi(f); };
     playerBar->onClicked = [this] { keyboard.grabKeyboardFocus(); };
     addAndMakeVisible(*playerBar);
+    improviserPanel = std::make_unique<ImproviserPanel>(improviser, *settings);
+    improviserPanel->onPrompt = [this](ImproviserPanel::From from, juce::String& error) { return improviserPrompt(from, error); };
+    improviserPanel->onStarted = [this] { host.filePlayer.pause(); };
 
     // Toolbar: engine (switchable while playing, for A/B listening), recording, volume, velocity, pedal, load, level.
     referenceButton.setTooltip("The reference: the bank's recordings, played back (Ctrl+1)");
@@ -413,6 +416,9 @@ MainComponent::~MainComponent()
         modalLoader.join();
     if (profileBLoader.joinable())
         profileBLoader.join();
+    improviserWindow.reset();
+    improviserPanel.reset();
+    improviser.shutdown();
     takesWindow.reset();
     galleryPanel.reset();
     host.playback.release();
@@ -510,6 +516,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
                                 juce::roundToInt(host.filePlayer.getSpeed() * 100.0) == kSpeedPresets[i]));
         menu.addSubMenu("Speed", speeds);
         menu.addSeparator();
+        menu.addItem(item(kAutopilot, "Autopilot (an engine improvises)...", "Ctrl+I", host.improviser.isPlaying()));
         menu.addItem(item(kExportMidi, exporting ? "Stop the export" : "Export as sound (WAV, FLAC, MP3...)", {}, false, fileLoaded || exporting));
         menu.addItem(item(kCloseMidi, "Close the MIDI file", {}, false, fileLoaded));
         break;
@@ -681,6 +688,7 @@ void MainComponent::menuItemSelected(int id, int)
     case kChangeCorpus: chooseCorpus(); break;
     case kQuit: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
     case kExportMidi: showExportMenu(); break;
+    case kAutopilot: showWindow(improviserWindow, "Autopilot", *improviserPanel); break;
     case kEngineReference: selectEngine(false); break;
     case kEngineModal: selectModalProfile(false); break;
     case kEngineModalB: selectModalProfile(true); break;
@@ -736,7 +744,7 @@ void MainComponent::showShortcuts()
               "MIDI file player\n  Ctrl+O: open a MIDI file (or drop it on the window)\n  Ctrl+Space: play / pause\n"
               "  Ctrl+Home: stop, back to the start\n  Ctrl+Left / Ctrl+Right: 5 s back / forward\n  Ctrl+L: loop\n\n"
               "Application\n  Ctrl+R: record / stop\n  Ctrl+S: save the last take\n  Ctrl+1 / Ctrl+2: reference / modal engine\n"
-              "  Ctrl+T: the gallery (recordings and takes)\n  Ctrl+E: engine settings\n  Ctrl+D: tone and dynamics\n  Ctrl+M: room settings\n  Ctrl+H: heard on headphones / speakers\n  Ctrl+,: settings and presets (the last section shown)\n  Ctrl+P: performance\n  F1: this list\n  Ctrl+Q: quit\n\n"
+              "  Ctrl+T: the gallery (recordings and takes)\n  Ctrl+I: the autopilot\n  Ctrl+E: engine settings\n  Ctrl+D: tone and dynamics\n  Ctrl+M: room settings\n  Ctrl+H: heard on headphones / speakers\n  Ctrl+,: settings and presets (the last section shown)\n  Ctrl+P: performance\n  F1: this list\n  Ctrl+Q: quit\n\n"
               "Piano gestures, on the MIDI keyboard (Keyboard > Piano gestures)\n" + gesturesHelp()
             + "\nThe mouse plays too: lower on a key is louder.");
 }
@@ -1043,6 +1051,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
         case 'D': showSettings(SettingsPanel::Section::tone); return true;
         case 'M': showSettings(SettingsPanel::Section::room); return true;
         case 'T': openTakes(); return true;
+        case 'I': showWindow(improviserWindow, "Autopilot", *improviserPanel); return true;
         case 'H': toggleHeadphones(); return true;
         case 'P': showWindow(performanceWindow, "Performance", performancePanel); return true;
         case ',': showSettings(settingsPanel->section()); return true;
@@ -1792,6 +1801,32 @@ void MainComponent::saveLastTake(std::int64_t before)
     renderInBackground(TakeRecorder::toSequence(*take), take->sampleRate, wavFile, summary);
 }
 
+Improviser::Prompt MainComponent::improviserPrompt(ImproviserPanel::From from, juce::String& error)
+{
+    constexpr double kTheme = 30.0, kGap = 0.15; // a file not begun: so much of it is played first; a breath after a take
+    Improviser::Prompt prompt;
+    if (from == ImproviserPanel::From::midiFile) {
+        const double rate = host.currentRate() > 0.0 ? host.currentRate() : 48000.0;
+        prompt.sequence = host.filePlayer.asPlayed(rate);
+        if (prompt.sequence.getNumEvents() == 0) {
+            error = "No MIDI file is open in the player (Player > Open MIDI file, or Library)";
+            return prompt;
+        }
+        const double at = host.filePlayer.position() / std::max(0.01, host.filePlayer.getSpeed());
+        prompt.heard = at < 2.0;
+        prompt.length = std::min(prompt.heard ? kTheme : at, prompt.sequence.getEndTime());
+        return prompt;
+    }
+    const auto take = takes.lastTake();
+    if (!take.has_value() || take->notes == 0) {
+        error = "Nothing played yet: play a few bars first";
+        return prompt;
+    }
+    prompt.sequence = TakeRecorder::toSequence(*take);
+    prompt.length = prompt.sequence.getEndTime() + kGap;
+    return prompt;
+}
+
 SoundRender MainComponent::renderAsHeard(juce::MidiMessageSequence sequence, double rate)
 {
     // Every setting of the engine heard (tuning, sympathetic resonance, pedal catch, release noise...), the room, the
@@ -2381,7 +2416,7 @@ bool MainComponent::silentForRetry() const
 {
     // Nothing sounding, played or recorded: a moment without the stand-in device goes unheard.
     const int voices = modalSelected() ? modal.activeVoices.load() : player.activeVoices.load();
-    return voices == 0 && !host.filePlayer.isPlaying() && !host.live.recording() && !host.playback.isPlaying();
+    return voices == 0 && !host.filePlayer.isPlaying() && !host.improviser.isPlaying() && !host.live.recording() && !host.playback.isPlaying();
 }
 
 void MainComponent::retryWantedAudio()

@@ -4,6 +4,7 @@
 
 #include "LinuxAudio.h"
 #include "LiveRecorder.h"
+#include "ImproviserPlayer.h"
 #include "MidiFilePlayer.h"
 #include "MirrorOutput.h"
 #include "TakePlayback.h"
@@ -72,6 +73,7 @@ public:
     LiveRecorder live;                     // records what the device plays (start / stop from the interface)
     MirrorOutput mirror;                   // a copy for streaming software, on another device
     MidiFilePlayer filePlayer;             // a MIDI file, played to the sample with what the keyboards play
+    ImproviserPlayer improviser;           // the autopilot's music, as it is written (Improviser.h)
     pf::Room room;                         // the room around the piano, at the output (off until the interface sets it)
     pf::Limiter limiter;                   // after it: nothing over -1 dBFS reaches the device, a recording or a stream
     /// The lab's volume (linear), after the room (what is heard and recorded; the feed comes before it).
@@ -257,6 +259,7 @@ public:
         collector.removeNextBlockOfMessages(midi, n);
         // Before the keyboard (it shows the notes); at the device's positions of the engine's frames.
         filePlayer.render(midi, frames, recordingRate.load(std::memory_order_relaxed), k, k == 1 ? 0 : carry);
+        improviser.render(midi, frames, recordingRate.load(std::memory_order_relaxed), k, k == 1 ? 0 : carry);
         keyboardState.processNextMidiBuffer(midi, 0, n, true);
         int count = 0;
         for (const auto meta : midi) {

@@ -113,6 +113,8 @@ jobs:
         run: |
           python -m unittest discover -s tools/profile/tests
           pianoforge-profile doctor || true
+      - name: Test the autopilot's engines (their descriptions, their installer, the protocol; no model downloaded)
+        run: python -m unittest discover -s improvisers/tests
 
   web:
     name: Web (WebAssembly)

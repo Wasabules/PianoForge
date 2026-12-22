@@ -27,6 +27,11 @@ target_sources(PianoForgeApp PRIVATE
     src/Mp3Encoder.cpp
     src/MirrorOutput.cpp
     src/MidiFilePlayer.cpp
+    src/PipedProcess.cpp
+    src/Improvisers.cpp
+    src/ImproviserPlayer.cpp
+    src/Improviser.cpp
+    src/ui/ImproviserPanel.cpp
     src/ui/Meters.cpp
     src/ui/EnginePanel.cpp
     src/ui/TonePanel.cpp
@@ -67,7 +72,9 @@ target_compile_options(PianoForgeApp PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 if(APPLE)
     add_custom_command(TARGET PianoForgeApp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/media/midi"
-                "$<TARGET_BUNDLE_CONTENT_DIR:PianoForgeApp>/Resources/midi")
+                "$<TARGET_BUNDLE_CONTENT_DIR:PianoForgeApp>/Resources/midi"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/improvisers"
+                "$<TARGET_BUNDLE_CONTENT_DIR:PianoForgeApp>/Resources/improvisers")
 endif()
 
 # ASIO (Windows): Steinberg's SDK is fetched at configure time and checked against its hash. Since October
@@ -184,6 +191,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES "${PROJECT_SOURCE_DIR}/NOTICE.md" DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/pianoforge" COMPONENT pianoforge)
     # The MIDI library (Player > Library, MidiLibrary.cpp finds it in <prefix>/share/pianoforge/midi).
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/media/midi/" DESTINATION "${CMAKE_INSTALL_DATADIR}/pianoforge/midi" COMPONENT pianoforge)
+    # The autopilot's engines (Improvisers.cpp finds them in <prefix>/share/pianoforge/improvisers): their adapters and
+    # their installer only, the models are downloaded by who wants them.
+    install(DIRECTORY "${PROJECT_SOURCE_DIR}/improvisers" DESTINATION "${CMAKE_INSTALL_DATADIR}/pianoforge" COMPONENT pianoforge
+            PATTERN "__pycache__" EXCLUDE PATTERN "tests" EXCLUDE)
     # The menus' MIME cache ("Open with PianoForge" on MIDI files), where the tool is; a desktop also notices later.
     # Not into a staging folder (DESTDIR: a package being made), whose system's own triggers make the cache.
     install(CODE "

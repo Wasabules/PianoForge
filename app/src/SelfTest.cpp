@@ -9,6 +9,7 @@
 #include <memory>
 #include "KeyboardInput.h"
 #include "MidiFilePlayer.h"
+#include "Improviser.h"
 #include "MidiLibrary.h"
 #include "OfflineRender.h"
 #include "ui/EnginePanel.h"
@@ -1551,6 +1552,143 @@ int runSelfTest(const juce::StringArray& arguments)
                     + "; wrong SHA-256 " + (refusedSum ? "refused" : "ACCEPTED") + ", wrong size " + (refusedSize ? "refused" : "ACCEPTED")
                     + "; GitHub release " + (githubOk ? "read" : github.error) + "; plain http " + (httpRefused ? "refused" : "ACCEPTED"));
         dir.deleteRecursively();
+    }
+
+    // The autopilot's player: notes written ahead come out to the sample, in order; an engine that falls behind makes it
+    // wait, without a note lost or early; stopped, everything is released.
+    {
+        constexpr double kRate = 48000.0;
+        constexpr int kBlock = 256;
+        ImproviserPlayer p;
+        juce::MidiBuffer midi;
+        std::vector<std::pair<std::int64_t, juce::MidiMessage>> out;
+        std::int64_t at = 0;
+        const auto run = [&](double seconds) {
+            for (const auto end = at + (std::int64_t) (seconds * kRate); at < end; at += kBlock) {
+                midi.clear();
+                p.render(midi, kBlock, kRate);
+                for (const auto m : midi)
+                    out.emplace_back(at + m.samplePosition, m.getMessage());
+            }
+        };
+        const int first = p.begin();
+        for (int i = 0; i < 12; ++i) // every quarter of a second, given out of order, up to 3 s
+            p.note(first, 0.25 * (i ^ 1), 0.4, 60 + (i ^ 1), 80);
+        p.pedal(first, 0.0, 100);
+        p.written(first, 1.5);
+        run(1.0);
+        const bool held = out.empty() && p.isWaiting(); // 1.5 s are not enough to start
+        p.written(first, 3.0);
+        const auto began = at;
+        run(5.0);
+        int right = 0, ons = 0, offs = 0;
+        for (const auto& [t, m] : out) {
+            offs += m.isNoteOff() ? 1 : 0;
+            if (m.isNoteOn())
+                right += std::abs((double) (t - began) - 0.25 * (m.getNoteNumber() - 60) * kRate) <= 1.0 && m.getNoteNumber() == 60 + ons++ ? 1 : 0;
+        }
+        const bool waited = p.isPlaying() && p.isWaiting() && p.waits() == 1 && std::abs(p.position() - 3.0) < 1e-6;
+        p.note(first, 3.0, 5.0, 90, 80);
+        p.written(first, 8.0);
+        const auto resumed = at;
+        run(1.0);
+        const bool on = std::any_of(out.begin(), out.end(), [&](const auto& e) {
+            return e.second.isNoteOn() && e.second.getNoteNumber() == 90 && e.first == resumed;
+        });
+        p.stop();
+        p.note(first, 4.0, 1.0, 91, 80); // of a piece dropped: nothing
+        run(1.0);
+        int sounding = 0;
+        bool pedal = false, late = false;
+        for (const auto& [t, m] : out) {
+            sounding += m.isNoteOn() ? 1 : m.isNoteOff() ? -1 : 0;
+            pedal = m.isControllerOfType(64) ? m.getControllerValue() > 0 : pedal;
+            late = late || (m.isNoteOn() && m.getNoteNumber() == 91);
+        }
+        const int second = p.begin(); // the next piece starts from 0, and ends by itself
+        p.note(second, 0.5, 0.25, 40, 80);
+        p.end(second);
+        run(1.0);
+        r.check(held && right == 12 && ons == 12 && offs >= 11 && waited && on && sounding == 0 && !pedal && !late && !p.isPlaying()
+                    && out.back().second.isNoteOff() && out.back().second.getNoteNumber() == 40,
+                "autopilot's player: " + juce::String(right) + " of 12 notes to the sample; " + (held ? "starts once enough is written" : "STARTS TOO SOON")
+                    + ", " + (waited && on ? "waits for a slow engine and goes on" : "DOES NOT WAIT FOR A SLOW ENGINE") + "; stopped, "
+                    + (sounding == 0 && !pedal && !late ? "all released" : "NOTES LEFT"));
+    }
+
+    // The autopilot whole: PianoForge's engines found, their descriptions read; one run as in the window, from a start
+    // (PIANOFORGE_TEST_ENGINE: which; by default the one with nothing to install). Skipped without Python.
+    {
+        juce::StringArray problems, names;
+        const auto engines = Improvisers::scan(&problems);
+        const auto wanted = juce::SystemStats::getEnvironmentVariable("PIANOFORGE_TEST_ENGINE", "broken-chords");
+        const ImproviserInfo* engine = nullptr;
+        for (const auto& e : engines) {
+            names.add(e.id);
+            if (e.id == wanted)
+                engine = &e;
+        }
+        const bool all = names.contains("broken-chords") && names.contains("aria") && names.contains("rwkv7-piano") && names.contains("musicar-piano");
+        r.check(all && problems.isEmpty() && engine != nullptr,
+                "autopilot's engines: " + names.joinIntoString(", ") + " in " + Improvisers::ownFolder().getFullPathName()
+                    + (problems.isEmpty() ? juce::String() : "; " + problems.joinIntoString("; ")));
+        if (engine != nullptr && engine->ready) {
+            constexpr double kRate = 48000.0;
+            constexpr int kBlock = 480;
+            ImproviserPlayer p;
+            Improviser improviser(p);
+            Improviser::Prompt prompt;
+            for (int i = 0; i < 24; ++i) { // a G major scale, up and down, over 6 s
+                constexpr int kScale[] = { 55, 57, 59, 60, 62, 64, 66, 67, 66, 64, 62, 60 };
+                prompt.sequence.addEvent(juce::MidiMessage::noteOn(1, kScale[i % 12], (juce::uint8) 70), 0.25 * i);
+                prompt.sequence.addEvent(juce::MidiMessage::noteOff(1, kScale[i % 12]), 0.25 * i + 0.24);
+            }
+            prompt.length = 6.0;
+            prompt.heard = true;
+            auto error = improviser.start(*engine, prompt, {}, 1);
+            juce::MidiBuffer midi;
+            int lead = 0, made = 0, inKey = 0, sounding = 0;
+            double heard = 0.0;
+            const double deadline = juce::Time::getMillisecondCounterHiRes() + (wanted == "broken-chords" ? 15000.0 : 90000.0);
+            bool finishing = false;
+            while (error.isEmpty() && p.isPlaying() && juce::Time::getMillisecondCounterHiRes() < deadline) {
+                midi.clear();
+                p.render(midi, kBlock, kRate);
+                for (const auto m : midi) {
+                    const auto message = m.getMessage();
+                    sounding += message.isNoteOn() ? 1 : message.isNoteOff() ? -1 : 0;
+                    if (!message.isNoteOn())
+                        continue;
+                    if (heard < 5.99) {
+                        ++lead;
+                    } else {
+                        ++made;
+                        inKey += ((0xAB5 >> ((message.getNoteNumber() + 12 - 7) % 12)) & 1) != 0 ? 1 : 0; // major scale from G
+                    }
+                }
+                heard = p.position();
+                if (heard > 20.0 && !finishing) {
+                    finishing = true;
+                    improviser.finish();
+                }
+                improviser.refresh(); // no message loop here: what its timer does
+                if (p.isWaiting())
+                    juce::Thread::sleep(5);
+            }
+            midi.clear(); // an engine without an ending is stopped at once: the next block releases what sounds
+            p.render(midi, kBlock, kRate);
+            for (const auto m : midi)
+                sounding -= m.getMessage().isNoteOff() ? 1 : 0;
+            const auto said = improviser.status();
+            const bool ended = !p.isPlaying();
+            improviser.shutdown();
+            r.check(error.isEmpty() && lead == 24 && made > 10 && ended && sounding == 0 && (wanted != "broken-chords" || inKey == made),
+                    "autopilot, " + engine->name + ": the start's " + juce::String(lead) + " notes, then " + juce::String(made) + " of its own ("
+                        + juce::String(inKey) + " in the start's key), " + juce::String(heard, 1) + " s, waited " + juce::String(p.waits()) + " times, "
+                        + (ended ? "ended when asked" : "NOT ENDED") + ", " + juce::String(sounding) + " notes left down; " + said + error);
+        } else {
+            r.line("[SKIP]  autopilot, " + wanted + ": not ready here (Python 3.11 or its installation missing), not run");
+        }
     }
 
     // The MIDI library (Player > Library): found, and each piece read by the player, with its notes, its sustain pedal

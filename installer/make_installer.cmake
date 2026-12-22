@@ -27,6 +27,9 @@ file(COPY_FILE "${SOURCE}/NOTICE.md" "${STAGE}/NOTICE.md")
 # The MIDI library (Player > Library), beside the application: its index, the files, their credits.
 file(COPY "${SOURCE}/media/midi/" DESTINATION "${STAGE}/midi")
 
+# The autopilot's engines: their adapters and their installer (the models are downloaded by who wants them).
+file(COPY "${SOURCE}/improvisers/" DESTINATION "${STAGE}/improvisers" PATTERN "__pycache__" EXCLUDE PATTERN "tests" EXCLUDE)
+
 # The OBS plugin, when it is built.
 set(with_obs 0)
 if(OBS_DLL AND EXISTS "${OBS_DLL}")

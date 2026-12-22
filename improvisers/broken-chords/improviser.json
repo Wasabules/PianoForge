@@ -1,0 +1,11 @@
+{
+  "protocol": 1,
+  "id": "broken-chords",
+  "name": "Broken chords",
+  "description": "A few rules, no model: broken chords and a slow melody in the key of what was played. Nothing to download; the example to start from when writing an engine.",
+  "license": { "name": "AGPL-3.0-or-later" },
+  "run": ["{python}", "{here}/engine.py"],
+  "start": "optional",
+  "controls": ["density", "loudness", "variety"],
+  "ending": true
+}

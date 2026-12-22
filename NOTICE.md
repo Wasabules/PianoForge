@@ -59,6 +59,16 @@ adaptation of that bank and follows the bank's licence, not this one. The reposi
   code and the documents describe what was measured on it, they are not material from it. Any profile PianoForge
   publishes is measured from a free bank (the Salamander Grand Piano).
 
+## The autopilot's engines
+
+`improvisers/` holds PianoForge's own adapters (AGPL-3.0-or-later). The models they run are neither in this repository
+nor in PianoForge's packages: who installs one downloads it from its authors, under its licence.
+
+- **Aria** by EleutherAI (Louis Bradshaw and others): model and code under Apache-2.0.
+- **RWKV-7 piano** by Hermes Reisner: model under CC BY-NC-SA 4.0 (not for commercial use), code under MIT.
+- **musicar-S piano** by Dmytro Hilei: model under CC BY-NC-SA 4.0 (not for commercial use); its code is published
+  without a licence, so none of it may be copied here.
+
 ## The MIDI library
 
 `media/midi/piano-midi.de/`: 22 piano pieces by Bernd Krueger (Name: Bernd Krueger, Source: http://www.piano-midi.de),

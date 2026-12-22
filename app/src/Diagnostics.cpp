@@ -9,6 +9,7 @@
 #include "DesktopIntegration.h"
 #include "ui/AudioPanel.h"
 #include "ui/DesktopPanel.h"
+#include "ui/ImproviserPanel.h"
 #include "ui/StreamLookPanel.h"
 #include "StreamLook.h"
 #include "ui/GalleryPanel.h"
@@ -578,6 +579,9 @@ int runUiSnapshots(const juce::StringArray& arguments)
         DesktopIntegration integration(settings, {});
         DesktopPanel desktopSettings(settings, integration);
         save(desktopSettings, "desktop-settings");
+        Improviser improviser(host.improviser);
+        ImproviserPanel autopilot(improviser, settings);
+        save(autopilot, "autopilot");
         StreamLook look(settings);
         StreamLookPanel lookPanel(look);
         save(lookPanel, "stream-look");

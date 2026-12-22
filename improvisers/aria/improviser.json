@@ -1,0 +1,26 @@
+{
+  "protocol": 1,
+  "id": "aria",
+  "name": "Aria",
+  "description": "The largest of the three (659 M parameters), trained on 60 000 h of piano: the most at ease with a well-played start, which it needs. Wants an NVIDIA graphics card with 3 GB free.",
+  "author": "EleutherAI (Louis Bradshaw and others)",
+  "homepage": "https://github.com/EleutherAI/aria",
+  "license": { "name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0", "commercial": true },
+  "run": ["{python}", "{here}/engine.py", "{files}"],
+  "start": "required",
+  "controls": ["variety"],
+  "ending": true,
+  "needs": "cuda",
+  "install": {
+    "environment": "torch",
+    "packages": ["{torch}", "numpy", "safetensors", "mido", "jsonlines", "tqdm"],
+    "packages_alone": ["https://github.com/EleutherAI/aria-utils/archive/7c815755c6889a784b6a1b3343e9e8daa3e7d128.zip",
+                       "https://github.com/EleutherAI/aria/archive/c2f67bc90b49335543c0249fe00fb84a9337faf8.zip"],
+    "files": [
+      { "path": "model.safetensors", "size": 2634170640, "sha256": "5e6b07ee2680f0044deea30da613d89b12e3e30d012d1812b388d6b8d8306c90",
+        "url": "https://huggingface.co/loubb/aria-medium-base/resolve/5a1ef36c5007ee10fbe57d61d96725a7244bd2b2/model-gen.safetensors" },
+      { "path": "medium.json", "sha256": "d8cdaf5d88188b095c1605ef0ba67db6603d8a6bf1c5eaf98e9085fbe809bd36",
+        "url": "https://raw.githubusercontent.com/EleutherAI/aria/c2f67bc90b49335543c0249fe00fb84a9337faf8/config/models/medium.json" }
+    ]
+  }
+}

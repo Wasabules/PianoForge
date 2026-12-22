@@ -59,6 +59,7 @@ python -m venv .venv
 .venv/bin/python -m pytest -q tools/forge/tests/test_modes.py -k name  # one test
 .venv/bin/python -m unittest discover -s tools/bench/tests
 .venv/bin/python -m unittest discover -s tools/profile/tests
+python3 -m unittest discover -s improvisers/tests                     # the autopilot's engines (standard library only)
 ```
 
 The forge's native kernels must be built for the native-vs-Python tests to run (otherwise they skip):
@@ -148,6 +149,13 @@ the app finds it beside its executable, in `<prefix>/share/pianoforge/midi` or i
 **`studies/`** are standalone scripts behind design decisions (precision, CPU budget, fits), not part of any
 package. The design rationale lives in the French documents at the root; `Pré-analyse - Concept, forme et choix
 techniques.md` is the "analysis document" that code comments refer to.
+
+**`improvisers/`** holds the autopilot's engines (Player > Autopilot), each a folder with an `improviser.json` and a
+program that PianoForge runs beside itself. The protocol (JSON lines) and the manifest are in `improvisers/README.md`;
+`lib/pianoforge_improviser.py` is the engines' side, `app/src/Improviser.cpp` (session), `Improvisers.cpp` (the list),
+`ImproviserPlayer.cpp` (audio thread) and `PipedProcess.cpp` the application's: change both sides together. Nothing in
+the application may name an engine. The models are never in the repository or the packages (two are non-commercial):
+`manage.py` downloads them to the user's data folder. The self-test plays one whole (`PIANOFORGE_TEST_ENGINE=<id>`).
 
 ## Conventions
 

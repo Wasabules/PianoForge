@@ -1,0 +1,24 @@
+{
+  "protocol": 1,
+  "id": "musicar-piano",
+  "name": "musicar-S piano",
+  "description": "A 107 M parameter model, by far the fastest on a graphics card. It writes no pedal: a simple one is added. It does not end its pieces by itself.",
+  "author": "Dmytro Hilei",
+  "homepage": "https://github.com/DmytroHilei/Music_generative_model",
+  "license": { "name": "CC BY-NC-SA 4.0 (the model); its code is published without a licence", "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/", "commercial": false },
+  "run": ["{python}", "{here}/engine.py", "{files}"],
+  "start": "optional",
+  "controls": ["density", "loudness", "variety"],
+  "ending": false,
+  "install": {
+    "environment": "torch",
+    "packages": ["{torch}", "numpy", "safetensors", "mido", "pretty_midi", "tqdm", "huggingface_hub"],
+    "packages_alone": ["https://github.com/DmytroHilei/Music_generative_model/archive/6b95825e4050607a60a9808f54db1f428266d40f.zip"],
+    "files": [
+      { "path": "model/model.safetensors", "size": 213697320, "sha256": "8cfb138f7a0a3bc365f0599c2ebf449696dcd78695a6a06a76575ab9243e4cc4",
+        "url": "https://huggingface.co/Dimitri-206265/musicar-S-piano/resolve/67c374c56182ffb1fc923cde09e03ea869866a5e/model.safetensors" },
+      { "path": "model/config.json", "sha256": "3cee84c8c467d3b213333ca3a2856fbbbbc805196ef05e2265cb9a8a2860dd22",
+        "url": "https://huggingface.co/Dimitri-206265/musicar-S-piano/resolve/67c374c56182ffb1fc923cde09e03ea869866a5e/config.json" }
+    ]
+  }
+}

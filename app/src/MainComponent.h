@@ -24,6 +24,7 @@
 #include "ui/SettingsPanel.h"
 #include "ui/Meters.h"
 #include "ui/PerformancePanel.h"
+#include "ui/ImproviserPanel.h"
 #include "ui/PlayerBar.h"
 #include "ui/RoomPanel.h"
 #include "ui/GalleryPanel.h"
@@ -246,6 +247,11 @@ private:
     void renderInBackground(juce::MidiMessageSequence sequence, double rate, juce::File wavFile, juce::String summary,
                             std::function<void(bool)> done = {});
     std::unique_ptr<PlayerBar> playerBar;
+    // Player > Autopilot: an improvising engine goes on from what was played (Improviser.h).
+    Improviser improviser { host.improviser };
+    std::unique_ptr<ImproviserPanel> improviserPanel;
+    std::unique_ptr<ToolWindow> improviserWindow;
+    Improviser::Prompt improviserPrompt(ImproviserPanel::From from, juce::String& error);
     std::unique_ptr<VelocityCurveWindow> curveWindow, pedalWindow;
 
     // Toolbar. The pedal button fills with the pedal's travel, as the engine receives it (a half pedal shows).

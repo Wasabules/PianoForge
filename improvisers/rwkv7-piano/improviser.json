@@ -1,0 +1,28 @@
+{
+  "protocol": 1,
+  "id": "rwkv7-piano",
+  "name": "RWKV-7 piano",
+  "description": "A 93 M parameter model that follows the density and loudness asked for while it plays. Runs on the processor; past some 8 notes per second it may have to pause.",
+  "author": "Hermes Reisner",
+  "homepage": "https://github.com/HerRei/gpt2-piano-mps-12k",
+  "license": { "name": "CC BY-NC-SA 4.0 (the model), MIT (its code)", "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/", "commercial": false },
+  "run": ["{python}", "{here}/engine.py", "{files}"],
+  "start": "optional",
+  "controls": ["density", "loudness", "variety"],
+  "ending": true,
+  "install": {
+    "environment": "torch",
+    "packages": ["{torch}", "numpy", "safetensors", "mido"],
+    "packages_alone": ["https://github.com/EleutherAI/aria-utils/archive/7c815755c6889a784b6a1b3343e9e8daa3e7d128.zip"],
+    "files": [
+      { "path": "model.safetensors", "size": 373814600, "sha256": "387b1dda840c11f399ce982b0f19fa5697809dec224a0023260ae7c3c40548e2",
+        "url": "https://github.com/HerRei/gpt2-piano-mps-12k/releases/download/weights-2026-11/v2-rwkv7-piano.safetensors" },
+      { "path": "code/rwkv7_step.py", "sha256": "314e065bf0093720a4402e66e612584e32603938ff0d5d95a7a9bd15818d2cf5",
+        "url": "https://raw.githubusercontent.com/HerRei/gpt2-piano-mps-12k/77206eae94de6c43dd438b225845c52da807744c/v2/rwkv7_step.py" },
+      { "path": "code/vocab.py", "sha256": "db21a5c31ba2f567fcba7ee2960d0c6c53904cff438ef63ad84e90ed66ce3cf1",
+        "url": "https://raw.githubusercontent.com/HerRei/gpt2-piano-mps-12k/77206eae94de6c43dd438b225845c52da807744c/v2/vocab.py" },
+      { "path": "code/vocab_map.npy", "sha256": "e878e02550c29ae86c7c3e2d587c5639b0bc8f36cf685ca81e0ed2c7469cd528",
+        "url": "https://raw.githubusercontent.com/HerRei/gpt2-piano-mps-12k/77206eae94de6c43dd438b225845c52da807744c/v2/vocab_map.npy" }
+    ]
+  }
+}
