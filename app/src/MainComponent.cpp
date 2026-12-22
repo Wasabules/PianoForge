@@ -28,7 +28,7 @@ enum MenuId {
     // Engine
     kEngineReference = 20, kEngineModal, kEngineModalB, kChooseProfileB, kMatchLevels, kEngineOption = 30, kEngineSettings = 50, kRoomToggle, kRoomSettings, kHeadphones, kToneSettings,
     // Audio
-    kAudioSettings = 60, kPerformance, kResetDropouts, kStreamLook,
+    kAudioSettings = 60, kPerformance, kResetDropouts, kStreamLook, kStage,
     // Keyboard
     kVelocityCurve = 70, kAzerty, kQwerty, kOctaveDown, kOctaveUp, kVelocityDown, kVelocityUp, kPedalCurve, kGestures,
     // Help
@@ -232,6 +232,10 @@ MainComponent::MainComponent()
     streamLook = std::make_unique<StreamLook>(*settings);
     streamLookPanel = std::make_unique<StreamLookPanel>(*streamLook);
     streamLook->onChanged = [this] { streamLookPanel->refresh(); };
+    stage = std::make_unique<Stage>(*settings, host, *streamLook);
+    stagePanel = std::make_unique<StagePanel>(*stage);
+    stagePanel->onColours = [this] { showSettings(SettingsPanel::Section::streamLook); };
+    stagePanel->addKeyListener(this); // the player's shortcuts there too
     gesturesPanel->onMessage = [this](const juce::String& text) { showMessage(text, theme::good); };
     gesturesPanel->onChanged = [this] { refreshGestureKeys(); };
     keyboardInput.onGesture = [safe = juce::Component::SafePointer<MainComponent>(this)](int action, double start) {
@@ -424,6 +428,8 @@ MainComponent::~MainComponent()
     host.playback.release();
     settingsWindow.reset(); // its content shows the panels: gone before them
     settingsPanel.reset();
+    stageWindow.reset();
+    stagePanel.reset();
     streamLookPanel.reset();
     performanceWindow.reset();
     curveWindow.reset(); // it refers to curveSettings and keyboardInput
@@ -583,6 +589,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
     case 4:
         menu.addItem(item(kAudioSettings, "Audio, MIDI and streaming..."));
         menu.addItem(item(kPerformance, "Performance...", "Ctrl+P"));
+        menu.addItem(item(kStage, "3D piano (falling notes, lights)...", "Ctrl+B"));
         menu.addItem(item(kStreamLook, "Stream look (OBS keyboard)..."));
         menu.addSeparator();
         menu.addItem(item(kResetDropouts, "Reset the dropout counters"));
@@ -710,6 +717,7 @@ void MainComponent::menuItemSelected(int id, int)
     case kVelocityCurve: openVelocityCurve(); break;
     case kPedalCurve: openPedalCurve(); break;
     case kGestures: showSettings(SettingsPanel::Section::gestures); break;
+    case kStage: showStage(); break;
     case kStreamLook: showSettings(SettingsPanel::Section::streamLook); break;
     case kAzerty: setKeyLayout(kLayoutAzerty); break;
     case kQwerty: setKeyLayout(kLayoutQwerty); break;
@@ -732,6 +740,12 @@ void MainComponent::showWindow(std::unique_ptr<ToolWindow>& window, const juce::
     window->show();
 }
 
+juce::Component& MainComponent::showStage()
+{
+    showWindow(stageWindow, "3D piano", *stagePanel);
+    return *stagePanel;
+}
+
 void MainComponent::showShortcuts()
 {
     const bool azerty = keyLayout == kLayoutAzerty;
@@ -744,7 +758,7 @@ void MainComponent::showShortcuts()
               "MIDI file player\n  Ctrl+O: open a MIDI file (or drop it on the window)\n  Ctrl+Space: play / pause\n"
               "  Ctrl+Home: stop, back to the start\n  Ctrl+Left / Ctrl+Right: 5 s back / forward\n  Ctrl+L: loop\n\n"
               "Application\n  Ctrl+R: record / stop\n  Ctrl+S: save the last take\n  Ctrl+1 / Ctrl+2: reference / modal engine\n"
-              "  Ctrl+T: the gallery (recordings and takes)\n  Ctrl+I: the autopilot\n  Ctrl+E: engine settings\n  Ctrl+D: tone and dynamics\n  Ctrl+M: room settings\n  Ctrl+H: heard on headphones / speakers\n  Ctrl+,: settings and presets (the last section shown)\n  Ctrl+P: performance\n  F1: this list\n  Ctrl+Q: quit\n\n"
+              "  Ctrl+T: the gallery (recordings and takes)\n  Ctrl+I: the autopilot\n  Ctrl+B: the 3D piano\n  Ctrl+E: engine settings\n  Ctrl+D: tone and dynamics\n  Ctrl+M: room settings\n  Ctrl+H: heard on headphones / speakers\n  Ctrl+,: settings and presets (the last section shown)\n  Ctrl+P: performance\n  F1: this list\n  Ctrl+Q: quit\n\n"
               "Piano gestures, on the MIDI keyboard (Keyboard > Piano gestures)\n" + gesturesHelp()
             + "\nThe mouse plays too: lower on a key is louder.");
 }
@@ -1052,6 +1066,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
         case 'M': showSettings(SettingsPanel::Section::room); return true;
         case 'T': openTakes(); return true;
         case 'I': showWindow(improviserWindow, "Autopilot", *improviserPanel); return true;
+        case 'B': showStage(); return true;
         case 'H': toggleHeadphones(); return true;
         case 'P': showWindow(performanceWindow, "Performance", performancePanel); return true;
         case ',': showSettings(settingsPanel->section()); return true;
@@ -2834,8 +2849,10 @@ void MainComponent::timerCallback()
     }
 #endif
 
-    if (streamLook != nullptr && ++streamLookTicks % 2 == 0) // the stream look, with OBS, ten times a second
+    if (streamLook != nullptr && ++streamLookTicks % 2 == 0) { // the stream look, with OBS, and the 3D piano, ten times a second
         streamLook->poll();
+        stage->poll();
+    }
     if (desktop != nullptr && ++desktopTicks % 10 == 0) { // the desktop, twice a second
         desktop->tick();
 #if JUCE_LINUX

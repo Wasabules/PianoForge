@@ -43,6 +43,8 @@ target_sources(PianoForgeApp PRIVATE
     src/ui/GesturesPanel.cpp
     src/ui/StreamLookPanel.cpp
     src/StreamLook.cpp
+    src/Stage.cpp
+    src/ui/StagePanel.cpp
     src/ui/GalleryPanel.cpp
     src/ui/LevelStrip.cpp
     src/ui/NamingDialog.cpp
@@ -70,6 +72,10 @@ target_compile_options(PianoForgeApp PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 # macOS: the MIDI library in the bundle (Contents/Resources/midi, where MidiLibrary.cpp looks), so that the .app carries
 # it wherever it is copied. (Windows: the installer puts it beside the executable; Linux: the install rules below.)
 if(APPLE)
+    # The 3D piano's program too, beside the executable (Stage.cpp starts it from there).
+    add_dependencies(PianoForgeApp pianoforge_stage)
+    add_custom_command(TARGET PianoForgeApp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:pianoforge_stage>" "$<TARGET_BUNDLE_CONTENT_DIR:PianoForgeApp>/MacOS/pianoforge-stage" VERBATIM)
     add_custom_command(TARGET PianoForgeApp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/media/midi"
                 "$<TARGET_BUNDLE_CONTENT_DIR:PianoForgeApp>/Resources/midi"
@@ -149,6 +155,7 @@ endif()
 target_link_libraries(PianoForgeApp
     PRIVATE
         pianoforge::engine
+        pianoforge_scene
         juce::juce_audio_utils
         juce::juce_audio_formats
         juce::juce_audio_devices

@@ -21,6 +21,7 @@
 #include "ui/StreamLookPanel.h"
 #include "ReferencePlayer.h"
 #include "SampleBank.h"
+#include "Stage.h"
 #include "StreamLook.h"
 #include "TakeRecorder.h"
 
@@ -778,6 +779,91 @@ int runSelfTest(const juce::StringArray& arguments)
             r.check(seek == "80 60 0, 80 64 0, b0 64 0, b0 64 127" && pause == "b0 64 0" && resume == "b0 64 127, b0 64 0",
                     "MIDI file seek and pause: seek [" + seek + "], pause [" + pause + "], resume [" + resume
                         + "] (expected [80 60 0, 80 64 0, b0 64 0, b0 64 127], [b0 64 0], [b0 64 127, b0 64 0])");
+        }
+
+        // The 3D piano: the notes to come and where the music is, as its program reads them. Each note of the file must
+        // be, by the transport, exactly where the audio thread has just played it (its frame in the feed), at any
+        // speed, after a seek; the position must hold still in a pause; the autopilot's notes must take the file's
+        // place while it plays, and give it back.
+        {
+            auto hostOwner = std::make_unique<AudioHost>(player); // on the heap: hosts are large
+            AudioHost& host = *hostOwner;
+            host.start(fs, 512);
+            const auto scratch = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-selftest-stage.settings");
+            juce::PropertiesFile::Options options;
+            options.millisecondsBeforeSaving = -1; // never written
+            juce::PropertiesFile settings(scratch, options);
+            StreamLook look(settings);
+            Stage stage(settings, host, look);
+            pf::StageChannel there; // the program's side
+            pf::AudioFeedReader feed;
+            if (!host.feedOn() || !there.open() || !feed.open()) {
+                r.check(false, "3D piano: its channel and the feed open");
+            } else {
+                std::uint32_t serial = 0;
+                std::vector<pf::StageNote> score;
+                pf::StageTransport t;
+                auto run = [&](double seconds) {
+                    for (int k = 0; k < juce::roundToInt(seconds * fs / 512.0); ++k)
+                        host.audioDeviceIOCallbackWithContext(nullptr, 0, outputs, 2, 512, {});
+                    stage.poll();
+                    there.transport(t);
+                };
+                // How far (frames) a strike of `key` just heard is from the instant the transport gives it.
+                auto apart = [&](int key, double at, std::uint64_t from) {
+                    pf::FeedEvent got[32];
+                    const int n = feed.readEvents(from, got, 32);
+                    for (int i = 0; i < n; ++i)
+                        if ((got[i].status & 0xF0) == 0x90 && got[i].data1 == key && got[i].data2 > 0)
+                            return std::abs((at - t.song) / t.speed * fs - ((double) got[i].frame - t.feedFrame));
+                    return 1e9;
+                };
+                host.filePlayer.load(sequence);
+                run(0.05);
+                const bool known = there.score(serial, score) && score.size() == 2 && score[0].key == 60 && score[1].key == 64
+                                   && std::abs(score[0].start - 0.6) < 1e-6 && std::abs(score[0].end - 1.5) < 1e-6 && t.playing == 0;
+                auto events = feed.eventsWritten();
+                host.filePlayer.play();
+                run(0.8);
+                const double plain = apart(60, 0.6, events);
+                events = feed.eventsWritten();
+                host.filePlayer.setSpeed(1.5);
+                run(0.5);
+                const double fast = apart(64, 1.2, events);
+                host.filePlayer.pause();
+                run(0.05);
+                const double held = t.song;
+                run(0.2);
+                const bool still = t.playing == 0 && t.song == held;
+                host.filePlayer.seek(0.5);
+                events = feed.eventsWritten();
+                host.filePlayer.play();
+                run(0.2);
+                const double sought = apart(60, 0.6, events);
+                r.check(known && plain <= 1.0 && fast <= 1.0 && sought <= 1.0 && still,
+                        "3D piano: the file's " + juce::String((int) score.size()) + " notes (expected 2, the drums left out), a strike "
+                            + juce::String(plain, 2) + " frames from its falling note, " + juce::String(fast, 2) + " at 150 %, "
+                            + juce::String(sought, 2) + " after a seek (expected <= 1), " + (still ? "still in a pause" : "MOVING IN A PAUSE"));
+
+                host.filePlayer.pause();
+                const int piece = host.improviser.begin();
+                host.improviser.note(piece, 0.5, 0.4, 72, 80);
+                host.improviser.written(piece, 6.0);
+                events = feed.eventsWritten();
+                run(0.7);
+                const bool first = there.score(serial, score) && score.size() == 1 && score[0].key == 72;
+                const double own = apart(72, 0.5, events);
+                host.improviser.note(piece, 3.0, 0.4, 74, 80); // written further while it plays
+                host.improviser.written(piece, 9.0);
+                run(0.05);
+                const bool more = there.score(serial, score) && score.size() == 2 && score[1].key == 74;
+                host.improviser.stop();
+                run(0.1);
+                const bool back = there.score(serial, score) && score.size() == 2 && score[0].key == 60;
+                r.check(first && own <= 1.0 && more && back,
+                        "3D piano, the autopilot: its notes " + juce::String(first && more ? "as they are written" : "MISSING") + ", a strike "
+                            + juce::String(own, 2) + " frames from its falling note (expected <= 1), the file's " + (back ? "back after it" : "NOT BACK"));
+            }
         }
     }
 

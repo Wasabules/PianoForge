@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <pianoforge/stage_channel.hpp>
+
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <array>
@@ -35,6 +37,9 @@ public:
     double position() const noexcept { return heard.load(); }
     double writtenTo() const noexcept { return complete.load(); }
     int waits() const noexcept { return waitCount.load(); } // how many times the engine fell behind, this piece
+    /// For a display: the notes given of the piece playing (those over for a while left out), ascending, when they
+    /// changed since `serial` (then updated).
+    bool notes(int& serial, std::vector<pf::StageNote>& out);
     static constexpr double kMostAhead = 8.0;               // seconds written ahead that are always enough to go on
 
     // --- Audio thread -------------------------------------------------------------------------------------------------
@@ -55,6 +60,8 @@ private:
     std::vector<Event> pending;  // a heap, the earliest first
     int writing = 0;             // the piece being written (0: none)
     double lastEvent = 0.0;
+    std::vector<pf::StageNote> given; // the piece's notes, for the display
+    int givenSerial = 1;
 
     static constexpr int kQueue = 16384;
     juce::AbstractFifo fifo { kQueue };

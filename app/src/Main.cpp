@@ -117,7 +117,8 @@ public:
 
         // --window-snapshot <file.png> [seconds] [--window-size WxH]: the window as it is after `seconds` (8 by default:
         // the profile loaded), a MIDI file given playing silently from the third second (its keys lit), saved as a PNG,
-        // then quit. The README's screenshots (docs/images); with HOME pointed at a scratch folder.
+        // then quit. The README's screenshots (docs/images); with HOME pointed at a scratch folder. With --stage, the 3D
+        // piano's window opens as the piece starts, and is the one saved.
         if (const int at = arguments.indexOf("--window-snapshot"); at >= 0) {
             const juce::File file = juce::File::getCurrentWorkingDirectory().getChildFile(arguments[at + 1]);
             const double seconds = arguments[at + 2].getDoubleValue() > 0.0 ? arguments[at + 2].getDoubleValue() : 8.0;
@@ -127,6 +128,8 @@ public:
             juce::Timer::callAfterDelay(3000, [this] {
                 if (window != nullptr)
                     window->content().playForSnapshot();
+                if (window != nullptr && getCommandLineParameterArray().contains("--stage"))
+                    window->content().showStage();
             });
             juce::Timer::callAfterDelay((int) (1000.0 * seconds) - 1000, [this] { // the counters again, just before
                 if (window != nullptr)
@@ -134,7 +137,10 @@ public:
             });
             juce::Timer::callAfterDelay((int) (1000.0 * seconds), [this, file] {
                 if (window != nullptr) {
-                    const auto image = window->createComponentSnapshot(window->getLocalBounds(), true, 1.0f);
+                    juce::Component* shown = window.get();
+                    if (getCommandLineParameterArray().contains("--stage"))
+                        shown = &window->content().showStage();
+                    const auto image = shown->createComponentSnapshot(shown->getLocalBounds(), true, 1.0f);
                     file.deleteFile();
                     juce::FileOutputStream out(file);
                     juce::PNGImageFormat().writeImageToStream(image, out);

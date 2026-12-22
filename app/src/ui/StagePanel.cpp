@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+#include "StagePanel.h"
+
+#include "Theme.h"
+
+#include <pianoforge/audio_feed.hpp>
+
+#include <cmath>
+#include <cstring>
+
+namespace pf::app {
+
+/// The picture. The feed's clock is read here as any reader of it would: the picture asked for shows the instant of the
+/// sound at the display's next refresh.
+class StagePanel::View final : public juce::Component {
+public:
+    explicit View(StagePanel& p) : panel(p)
+    {
+        setOpaque(true);
+        setWantsKeyboardFocus(true);
+    }
+
+    int shape = 0; // 0 the window's, 1 16:9, 2 9:16
+
+    void paint(juce::Graphics& g) override
+    {
+        g.fillAll(juce::Colours::black);
+        if (!image.isValid())
+            return;
+        // One pixel of the picture on one of the screen when the picture was made for this view, else fitted.
+        const float scale = displayScale();
+        const auto area = placed();
+        const float s = std::min((float) area.getWidth() / (float) image.getWidth(), (float) area.getHeight() / (float) image.getHeight());
+        const bool same = std::abs(s * scale - 1.0f) < 0.004f;
+        const float used = same ? 1.0f / scale : s;
+        const float w = (float) image.getWidth() * used, h = (float) image.getHeight() * used;
+        g.setImageResamplingQuality(same ? juce::Graphics::lowResamplingQuality : juce::Graphics::mediumResamplingQuality);
+        g.drawImageTransformed(image, juce::AffineTransform::scale(used).translated(std::round(((float) getWidth() - w) * 0.5f * scale) / scale,
+                                                                                    std::round(((float) getHeight() - h) * 0.5f * scale) / scale));
+    }
+
+    void mouseDoubleClick(const juce::MouseEvent&) override { panel.toggleFullScreen(); }
+
+private:
+    float displayScale() const
+    {
+        const auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getScreenBounds());
+        return d != nullptr ? (float) d->scale : 1.0f;
+    }
+
+    juce::Rectangle<int> placed() const
+    {
+        const auto b = getLocalBounds();
+        if (shape == 0)
+            return b;
+        const double r = shape == 1 ? 16.0 / 9.0 : 9.0 / 16.0;
+        const int w = std::min(b.getWidth(), (int) (b.getHeight() * r)), h = std::min(b.getHeight(), (int) (b.getWidth() / r));
+        return b.withSizeKeepingCentre(w, h);
+    }
+
+    void refresh()
+    {
+        if (!isShowing())
+            return;
+        auto& channel = panel.stage.channel();
+        pf::StageChannel::Picture p;
+        if (channel.newest(serial, p)) {
+            if (image.getWidth() != (int) p.width || image.getHeight() != (int) p.height)
+                image = juce::Image(juce::Image::RGB, (int) p.width, (int) p.height, false, juce::SoftwareImageType());
+            juce::Image::BitmapData data(image, juce::Image::BitmapData::writeOnly);
+            const auto* from = p.pixels;
+            for (int y = 0; y < data.height; ++y) {
+                auto* to = data.getLinePointer(y);
+                for (int x = 0; x < data.width; ++x, from += 4, to += data.pixelStride)
+                    std::memcpy(to, from, 3); // blue, green, red: JUCE's order on every desktop system but the Mac's
+#if JUCE_MAC
+                to = data.getLinePointer(y);
+                for (int x = 0; x < data.width; ++x, to += data.pixelStride)
+                    std::swap(to[0], to[2]);
+#endif
+            }
+            repaint();
+        }
+
+        // The feed's clock, smoothed: the audio device gives its blocks by bursts.
+        const double now = juce::Time::getMillisecondCounterHiRes() * 0.001, dt = juce::jlimit(0.0, 0.1, now - last);
+        last = now;
+        if (!feed.isOpen())
+            feed.open();
+        pf::AudioFeedReader::Format format;
+        std::uint64_t frames = 0, ns = 0;
+        if (feed.isOpen() && feed.format(format) && feed.clock(frames, ns)) {
+            const double rate = format.sampleRate, there = (double) frames + (double) (pf::feedClockNs() - ns) * 1e-9 * rate;
+            clock += dt * rate;
+            clock += (std::abs(there - clock) > 0.05 * rate ? 1.0 : 0.05) * (there - clock);
+        }
+        const float scale = displayScale();
+        const auto area = placed();
+        // (Past the channel's most pixels, a smaller picture of the same shape.)
+        const double wide = area.getWidth() * scale, tall = area.getHeight() * scale;
+        const double fit = std::min(1.0, std::sqrt((double) pf::StageChannel::kMaxPixels / std::max(1.0, wide * tall)));
+        pf::StageChannel::Request ask;
+        ask.width = (std::uint32_t) (wide * fit);
+        ask.height = (std::uint32_t) (tall * fit);
+        ask.feedFrame = clock;
+        channel.ask(pf::StageChannel::window, ask);
+    }
+
+    StagePanel& panel;
+    juce::Image image;
+    std::uint64_t serial = 0;
+    pf::AudioFeedReader feed;
+    double clock = 0.0, last = 0.0;
+    juce::VBlankAttachment vblank { this, [this] { refresh(); } };
+};
+
+StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
+{
+    addAndMakeVisible(*view);
+    // (In the order of the stage's own list: stage/src/scene.hpp, Mood.)
+    mood.addItemList({ "Glass", "Water", "Fire", "Nature", "Cosmos", "Storm", "Ice and snow", "Liquid gold", "Liquid neon", "Cherry blossom" }, 1);
+    mood.setSelectedId((int) stage.get(Stage::Setting::mood) + 1, juce::dontSendNotification);
+    mood.setTooltip("What the notes are made of, what a strike throws up, and the place behind the keyboard. The colours of the two hands stay "
+                    "the stream look's. In OBS too");
+    mood.onChange = [this] { stage.set(Stage::Setting::mood, mood.getSelectedId() - 1.0); };
+    range.addItem("88 keys", 89);
+    range.addItem("76 keys", 77);
+    range.addItem("61 keys", 62);
+    range.addItem("49 keys", 50);
+    range.addItem("37 keys", 38);
+    range.addItem("Following the music", 1000);
+    const int r = (int) stage.get(Stage::Setting::range);
+    range.setSelectedId(r < 0 ? 1000 : r + 1, juce::dontSendNotification);
+    range.setTooltip("The keys across the picture. Following the music, the view glides to the keys to come, or to those played lately: "
+                     "the one for an upright picture");
+    range.onChange = [this] { stage.set(Stage::Setting::range, range.getSelectedId() == 1000 ? -1.0 : range.getSelectedId() - 1.0); };
+    shape.addItemList({ "The window's shape", "Wide (16:9)", "Upright (9:16)" }, 1);
+    shape.setSelectedId(1, juce::dontSendNotification);
+    shape.setTooltip("The picture's shape here. In OBS, the source has its own");
+    shape.onChange = [this] { view->shape = shape.getSelectedId() - 1; view->repaint(); };
+    addDial(ahead, aheadLabel, "Seen ahead", Stage::Setting::secondsAhead, 1.0, 8.0, 0.1, " s",
+            "How long a note takes from the top of the picture to its key: less, the notes fall faster and stand further apart");
+    addDial(pitch, pitchLabel, "Camera", Stage::Setting::pitch, 12.0, 50.0, 1.0, juce::String::fromUTF8("\xC2\xB0"), "How far the camera looks down on the keys");
+    rise.setTooltip("Off: the notes of a file or of the autopilot fall to their keys, those played live rise from them. On: they always rise, as in "
+                    "the keyboard of the OBS plugin");
+    rise.setToggleState(stage.get(Stage::Setting::alwaysRise) > 0.5, juce::dontSendNotification);
+    rise.onClick = [this] { stage.set(Stage::Setting::alwaysRise, rise.getToggleState() ? 1.0 : 0.0); };
+    colours.setTooltip("The colours, lights, bloom, reflections and sparkles are the stream look's, shared with the OBS keyboard");
+    colours.onClick = [this] { if (onColours) onColours(); };
+    full.setTooltip("The picture alone over the whole screen (F11, or a double click on it); Escape to come back");
+    full.onClick = [this] { toggleFullScreen(); };
+    status.setColour(juce::Label::textColourId, theme::dim);
+    status.setFont(theme::font(12.0f));
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &rangeLabel, &range, &shape, &rise, &colours, &full, &status })
+        addAndMakeVisible(c);
+    setSize(1100, 700);
+    startTimerHz(3);
+}
+
+StagePanel::~StagePanel() = default;
+
+void StagePanel::addDial(juce::Slider& s, juce::Label& l, const juce::String& name, Stage::Setting setting, double low, double high, double step,
+                         const juce::String& suffix, const juce::String& help)
+{
+    l.setText(name, juce::dontSendNotification);
+    s.setSliderStyle(juce::Slider::LinearHorizontal);
+    s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 48, 20);
+    s.setRange(low, high, step);
+    s.setTextValueSuffix(suffix);
+    s.setValue(stage.get(setting), juce::dontSendNotification);
+    s.setTooltip(help);
+    s.onValueChange = [this, &s, setting] { stage.set(setting, s.getValue()); };
+    addAndMakeVisible(l);
+    addAndMakeVisible(s);
+}
+
+void StagePanel::toggleFullScreen()
+{
+    auto& desktop = juce::Desktop::getInstance();
+    auto* window = getTopLevelComponent();
+    bare = desktop.getKioskModeComponent() == nullptr;
+    desktop.setKioskModeComponent(bare ? window : nullptr, false);
+    resized();
+    view->grabKeyboardFocus();
+}
+
+bool StagePanel::keyPressed(const juce::KeyPress& key)
+{
+    if (key == juce::KeyPress::F11Key || (bare && key == juce::KeyPress::escapeKey)) {
+        toggleFullScreen();
+        return true;
+    }
+    return false;
+}
+
+void StagePanel::timerCallback()
+{
+    if (isShowing())
+        status.setText(stage.status(), juce::dontSendNotification);
+}
+
+void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
+
+void StagePanel::resized()
+{
+    auto b = getLocalBounds();
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &rangeLabel, &range, &shape, &rise, &colours, &full, &status, &ahead, &aheadLabel,
+                                                                        &pitch, &pitchLabel })
+        c->setVisible(!bare);
+    if (!bare) {
+        auto bar = b.removeFromBottom(68).reduced(8, 4);
+        auto first = bar.removeFromTop(28), second = bar.removeFromBottom(26);
+        moodLabel.setBounds(first.removeFromLeft(46));
+        mood.setBounds(first.removeFromLeft(140).reduced(0, 2));
+        first.removeFromLeft(8);
+        rangeLabel.setBounds(first.removeFromLeft(42));
+        range.setBounds(first.removeFromLeft(160).reduced(0, 2));
+        first.removeFromLeft(8);
+        shape.setBounds(first.removeFromLeft(150).reduced(0, 2));
+        first.removeFromLeft(12);
+        full.setBounds(first.removeFromRight(90).reduced(0, 2));
+        first.removeFromRight(6);
+        colours.setBounds(first.removeFromRight(150).reduced(0, 2));
+        rise.setBounds(first.removeFromLeft(130));
+        aheadLabel.setBounds(second.removeFromLeft(82));
+        ahead.setBounds(second.removeFromLeft(190));
+        second.removeFromLeft(12);
+        pitchLabel.setBounds(second.removeFromLeft(62));
+        pitch.setBounds(second.removeFromLeft(190));
+        second.removeFromLeft(12);
+        status.setBounds(second);
+    }
+    view->setBounds(b);
+}
+
+} // namespace pf::app
