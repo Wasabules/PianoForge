@@ -3,6 +3,7 @@
 #include "session.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 namespace pf::stage {
@@ -54,8 +55,13 @@ std::vector<Note> withHands(const std::vector<pf::StageNote>& from, const pf::St
         notes.push_back({ n.start, n.end, n.key, n.velocity, n.hand == 1 ? Hand::left : Hand::right });
         unknown = unknown || n.hand == 0;
     }
-    if (!unknown)
+    if (!unknown || look.handAdaptive >= 0.5f) { // the piece is known whole: what comes counts as much as what was
+        std::vector<bool> given;
+        for (const auto& n : from)
+            given.push_back(n.hand != 0);
+        shareOut(notes, given);
         return notes;
+    }
     pfobs::HandEstimator hands;
     hands.reset();
     hands.setFixed(look.handAdaptive < 0.5f, (int) std::lround(look.handSplit));
@@ -97,6 +103,8 @@ void Session::reset()
     follower.reset(rangeOf(look));
     for (LiveHand& p : players)
         p.reset();
+    for (Turned& t : turned)
+        t = {};
 }
 
 double Session::songAt(double feedFrame) const noexcept
@@ -104,12 +112,14 @@ double Session::songAt(double feedFrame) const noexcept
     return transport.playing != 0 ? std::max(0.0, transport.song + (feedFrame - transport.feedFrame) / rate * transport.speed) : transport.song;
 }
 
-bool Session::falling() const noexcept
+bool Session::underWay() const noexcept
 {
-    if (look.motion > 0.5f || score.notes().empty())
+    if (score.notes().empty())
         return false;
     return transport.playing != 0 || (transport.song > 0.0 && transport.song < score.notes().back().end);
 }
+
+bool Session::falling() const noexcept { return look.motion <= 0.5f && underWay(); }
 
 bool Session::inTheMusic(int key, double feedFrame) const noexcept
 {
@@ -158,11 +168,16 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
         changed = true;
     }
     const bool falls = falling();
-    if (changed || falls != wasFalling) {
+    if (changed || falls != wasFalling || underWay() != wasUnderWay) {
+        wasUnderWay = underWay();
         std::vector<Note> list;
-        for (const auto& p : played)
+        own.clear();
+        for (const auto& p : played) {
             if (!falls || !p.ofTheMusic)
                 list.push_back(p.note);
+            if (!wasUnderWay || !p.ofTheMusic)
+                own.push_back(p.note);
+        }
         live.set(std::move(list));
         changed = false;
         wasFalling = falls;
@@ -195,24 +210,65 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
 
 void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan::Aim& right)
 {
-    if (!planned) { // (only once hands are wanted)
-        for (HandPlan& p : plans)
-            p.set(score.notes());
+    if (!planned && !planning.valid()) { // (only once hands are wanted)
+        const auto& notes = score.notes();
+        const auto same = [](const Note& a, const Note& b) { return a.start == b.start && a.key == b.key; };
+        if (notes.empty() || !same(notes.front(), first)) // another piece: nothing of the last one's is shown meanwhile
+            for (HandPlan& p : plans)
+                p.clear();
+        first = notes.empty() ? Note {} : notes.front();
         planned = true;
+        planning = std::async(std::launch::async, [notes] {
+            std::array<HandPlan, 2> made { HandPlan(Hand::left), HandPlan(Hand::right) };
+            for (HandPlan& p : made)
+                p.set(notes);
+            return made;
+        });
     }
-    const bool falls = falling();
+    if (planning.valid() && planning.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        auto made = planning.get();
+        for (std::size_t h = 0; h < 2; ++h)
+            plans[h] = std::move(made[h]);
+        fresh = true;
+    }
+    // The music's hands know what comes, whether its notes are seen falling or rising.
+    const bool music = underWay();
+    const double song = songAt(feedFrame);
     for (std::size_t h = 0; h < 2; ++h) {
-        players[h].follow(live.notes());
-        const HandPlan::Aim own = players[h].at(feedFrame / rate, dt);
-        HandPlan::Aim aim = falls ? plans[h].at(songAt(feedFrame), transport.speed) : own;
-        const bool music = falls && aim.presence > 0.0f;
-        if (!music)
-            aim = own;
-        fresh[h] = music == ofTheMusic[h] ? fresh[h] + dt : 0.0;
-        ofTheMusic[h] = music;
-        aim.presence = std::min(aim.presence, (float) std::min(1.0, fresh[h] / 0.4));
+        players[h].follow(own);
+        const HandPlan::Aim live = players[h].at(feedFrame / rate, dt);
+        HandPlan::Aim aim = music ? plans[h].at(song, transport.speed) : live;
+        const bool its = music && aim.presence > 0.0f;
+        if (!its)
+            aim = live;
+        // Sent elsewhere at once (another passage, the player's notes after the music's, new music): what separates it
+        // from there is given back in a moment, the way it moves kept.
+        Turned& t = turned[h];
+        const auto each = [](HandPlan::Aim& to, const HandPlan::Aim& a, const HandPlan::Aim& b, float kb) {
+            to.x = a.x + kb * b.x;
+            to.y = a.y + kb * b.y;
+            to.z = a.z + kb * b.z;
+            to.open = a.open + kb * b.open;
+            for (std::size_t f = 0; f < 5; ++f)
+                to.tips[f] = { a.tips[f].x + kb * b.tips[f].x, a.tips[f].y + kb * b.tips[f].y, a.tips[f].z + kb * b.tips[f].z };
+        };
+        const bool elsewhere = its != t.ofTheMusic || (its && (fresh || std::fabs(song - t.song - dt * transport.speed) > 0.25));
+        if (elsewhere && t.begun && t.shown.presence > 0.0f && aim.presence > 0.0f) {
+            each(t.off, t.shown, aim, -1.0f);
+            t.since = 0.0;
+        } else
+            t.since += dt;
+        const float k = 1.0f - std::min(1.0f, (float) (t.since / 0.40));
+        if (k > 0.0f)
+            each(aim, aim, t.off, k * k * k * (k * (6.0f * k - 15.0f) + 10.0f));
+        aim.presence = t.begun ? t.shown.presence + std::clamp(aim.presence - t.shown.presence, -(float) dt / 0.4f, (float) dt / 0.3f) : aim.presence;
+        t.ofTheMusic = its;
+        t.song = song;
+        t.begun = true;
+        t.shown = aim;
         (h == 0 ? left : right) = aim;
     }
+    fresh = false;
 }
 
 } // namespace pf::stage

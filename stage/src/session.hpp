@@ -8,7 +8,9 @@
 
 #include <pianoforge/audio_feed.hpp>
 
+#include <array>
 #include <deque>
+#include <future>
 
 namespace pf::stage {
 
@@ -30,6 +32,8 @@ public:
     double songAt(double feedFrame) const noexcept;
     /// The notes fall: there is music to come and it was started (paused, it hangs where it is).
     bool falling() const noexcept;
+    /// There is music to come and it was started, whether its notes fall or rise.
+    bool underWay() const noexcept;
 
     /// What to draw at a frame of the feed, `dt` seconds after the last time: the layers, and the keys to show.
     void at(double feedFrame, double dt, std::vector<Layer>& layers, View& view);
@@ -52,10 +56,17 @@ private:
     pfobs::HandEstimator hands;
     pfobs::ViewFollower follower;
     HandPlan plans[2] { HandPlan(Hand::left), HandPlan(Hand::right) };
-    bool planned = false; // the plans are this score's
+    bool planned = false;                  // the plans are this score's, or will be:
+    std::future<std::array<HandPlan, 2>> planning; // a whole piece takes a tenth of a second or more, elsewhere than here
+    Note first;                            // the piece the plans are of, by its first note
     LiveHand players[2] { LiveHand(Hand::left), LiveHand(Hand::right) };
-    bool ofTheMusic[2] {};
-    double fresh[2] {}; // seconds since a hand went from the music's notes to the player's, or back
+    std::vector<Note> own;                 // what the player adds to the music, or plays alone
+    bool wasUnderWay = false, fresh = true; // fresh: the plans were made anew
+    struct Turned {                        // a hand sent elsewhere at once goes there in a moment
+        HandPlan::Aim shown, off;
+        double since = 1e9, song = 0;
+        bool ofTheMusic = false, begun = false;
+    } turned[2];
 };
 
 /// The music's notes for the stage, the hands not known estimated.

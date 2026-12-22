@@ -41,8 +41,8 @@ vec2 handAt(int h, vec3 p, int parts)
 	for (int f = 0; f < 5; f++) {
 		if ((parts & (1 << f)) == 0) continue;
 		int i = 4 * f;
-		vec2 d = both(bone(p, hands[h].fingers[i + 1], hands[h].fingers[i + 2], 0.045), bone(p, hands[h].fingers[i + 2], hands[h].fingers[i + 3], 0.0), 0.22);
-		if (f > 0) d = both(d, bone(p, hands[h].fingers[i], hands[h].fingers[i + 1], 0.05), 0.24);
+		vec2 d = both(bone(p, hands[h].fingers[i + 1], hands[h].fingers[i + 2], 0.02), bone(p, hands[h].fingers[i + 2], hands[h].fingers[i + 3], 0.0), 0.10);
+		if (f > 0) d = both(d, bone(p, hands[h].fingers[i], hands[h].fingers[i + 1], 0.03), 0.12);
 		all = vec2(min(all.x, melt(body.x, d.x, 0.34)), min(all.y, d.y)); // (melted with the palm, not with its neighbours)
 	}
 	return all;
