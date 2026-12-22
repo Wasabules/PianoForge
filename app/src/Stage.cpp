@@ -12,7 +12,7 @@ struct Known {
     const char* key;
     double fallback;
 };
-constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 } };
+constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 }, { "stageHands", 0 }, { "stageHandsBody", 40 } };
 
 } // namespace
 
@@ -76,6 +76,7 @@ pf::StageLook Stage::lookNow() const
     l.mood = (float) get(Setting::mood);
     l.moodLoud = (float) get(Setting::moodLoud);
     l.moodForce = (float) get(Setting::moodForce);
+    l.hands = get(Setting::hands) > 0.5 ? (float) std::clamp(get(Setting::handsBody), 1.0, 100.0) : 0.0f;
     return l;
 }
 

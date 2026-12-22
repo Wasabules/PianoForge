@@ -27,7 +27,7 @@ public:
     void poll();
 
     /// The settings of its own (beside the stream look's colours and lights), kept in the application's.
-    enum class Setting { range, secondsAhead, pitch, alwaysRise, mood, moodLoud, moodForce, moodTour };
+    enum class Setting { range, secondsAhead, pitch, alwaysRise, mood, moodLoud, moodForce, moodTour, hands, handsBody };
     double get(Setting s) const;
     void set(Setting s, double value);
 

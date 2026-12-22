@@ -38,8 +38,8 @@ private:
     std::unique_ptr<View> view;
     juce::ComboBox mood, loud, range, shape;
     juce::Label moodLabel { {}, "Mood" }, loudLabel { {}, "When loud" }, rangeLabel { {}, "Keys" }, aheadLabel, pitchLabel, status;
-    juce::Slider ahead, pitch, force;
-    juce::ToggleButton rise { "Always rising" };
+    juce::Slider ahead, pitch, force, handsBody;
+    juce::ToggleButton rise { "Always rising" }, hands { "Hands" };
     juce::TextButton colours { "Colours and lights..." }, tour { "Tour..." }, full { "Full screen" };
     bool bare = false; // full screen: the picture alone
 };

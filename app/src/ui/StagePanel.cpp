@@ -169,13 +169,30 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
                     "the keyboard of the OBS plugin");
     rise.setToggleState(stage.get(Stage::Setting::alwaysRise) > 0.5, juce::dontSendNotification);
     rise.onClick = [this] { stage.set(Stage::Setting::alwaysRise, rise.getToggleState() ? 1.0 : 0.0); };
+    hands.setTooltip("Two hands of glass that play what is heard: a file or the autopilot, whose notes are known, with the fingers a pianist would take; "
+                     "played live, they follow your keys as they go down. Seen best with the camera higher: it is raised when they are asked for. "
+                     "In OBS too, but not on your own filmed piano, where yours are");
+    hands.setToggleState(stage.get(Stage::Setting::hands) > 0.5, juce::dontSendNotification);
+    hands.onClick = [this] {
+        stage.set(Stage::Setting::hands, hands.getToggleState() ? 1.0 : 0.0);
+        handsBody.setEnabled(hands.getToggleState());
+        if (hands.getToggleState() && pitch.getValue() < 38.0) // looked at from the front, the fingers are behind the knuckles
+            pitch.setValue(42.0, juce::sendNotificationSync);
+    };
+    handsBody.setSliderStyle(juce::Slider::LinearHorizontal);
+    handsBody.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+    handsBody.setRange(1.0, 100.0, 1.0);
+    handsBody.setValue(stage.get(Stage::Setting::handsBody), juce::dontSendNotification);
+    handsBody.setTooltip("How much of a body the hands have: to the left, clear glass through which the keys are seen; to the right, full hands");
+    handsBody.onValueChange = [this] { stage.set(Stage::Setting::handsBody, handsBody.getValue()); };
+    handsBody.setEnabled(hands.getToggleState());
     colours.setTooltip("The colours, lights, bloom, reflections and sparkles are the stream look's, shared with the OBS keyboard");
     colours.onClick = [this] { if (onColours) onColours(); };
     full.setTooltip("The picture alone over the whole screen (F11, or a double click on it); Escape to come back");
     full.onClick = [this] { toggleFullScreen(); };
     status.setColour(juce::Label::textColourId, theme::dim);
     status.setFont(theme::font(12.0f));
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &colours, &full, &status })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsBody, &colours, &full, &status })
         addAndMakeVisible(c);
     setSize(1100, 700);
     startTimerHz(3);
@@ -256,7 +273,7 @@ void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
 void StagePanel::resized()
 {
     auto b = getLocalBounds();
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &colours, &full, &status, &ahead, &aheadLabel,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsBody, &colours, &full, &status, &ahead, &aheadLabel,
                                                                         &pitch, &pitchLabel })
         c->setVisible(!bare);
     if (!bare) {
@@ -274,7 +291,9 @@ void StagePanel::resized()
         full.setBounds(first.removeFromRight(90).reduced(0, 2));
         first.removeFromRight(6);
         colours.setBounds(first.removeFromRight(150).reduced(0, 2));
-        rise.setBounds(first.removeFromLeft(130));
+        rise.setBounds(first.removeFromLeft(124));
+        hands.setBounds(first.removeFromLeft(72));
+        handsBody.setBounds(first.removeFromLeft(70));
         rangeLabel.setBounds(second.removeFromLeft(42));
         range.setBounds(second.removeFromLeft(150).reduced(0, 1));
         second.removeFromLeft(8);
