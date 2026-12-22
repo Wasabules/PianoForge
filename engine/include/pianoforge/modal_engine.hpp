@@ -56,8 +56,9 @@ namespace pf {
 ///   and the sustain pedal do. Dampers raised later are not caught.
 /// - Sympathetic resonance: every string whose damper is up (sustain pedal, sostenuto, or its key held when
 ///   heldKeysResonate) is a bank of resonators, its measured modes, driven by the voices of the other notes
-///   (forge sympathetic), each voice with the drive shape (rise, decay) of its note's register. A damper landing
-///   on a string adds the note's damping to its resonators.
+///   (forge sympathetic), each voice with the drive shape (rise, decay) of its note's register. A note struck again
+///   goes on driving them with what it was playing, and the new strike's drive rises from there, as a first one's
+///   does from nothing. A damper landing on a string adds the note's damping to its resonators.
 /// - Tuning: the profile plays as recorded at referenceA4 = 440 Hz; another reference and a temperament (cents
 ///   against equal temperament per pitch class) scale every frequency of a note at its note-on (modes, residual),
 ///   and retune the free strings.

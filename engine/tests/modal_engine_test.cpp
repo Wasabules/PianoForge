@@ -766,6 +766,33 @@ int main()
         std::printf("      drive decaying in 0.25 s: the free string %.1f dB under the steady drive, 1 to 2 s after the note\n",
                     20.0 * std::log10(ringFaded / ring));
         check(ringFaded < 0.5 * ring && ringFaded > 0.0, "a decaying drive: the free string rings, weaker late");
+
+        // A note struck again: its drive rises anew with each strike. A short note (some 40 dB down at the next strike)
+        // sets the free string ringing as much the second time as the first; struck again softly while it still rings, it
+        // goes on driving it.
+        auto rising = std::make_shared<pf::ModalProfile>(*withString);
+        rising->stringOnsetSeconds = 0.3f;
+        rising->strings[0].resonators[0].decay = 8.0;
+        const auto longNote = rising;
+        auto brief = std::make_shared<pf::ModalProfile>(*rising);
+        for (auto& note : brief->notes)
+            for (auto& layer : note.layers)
+                for (auto& mode : layer.modes)
+                    mode.decay = 5.0;
+        withString = brief;
+        const std::vector<pf::Event> twice { { 0, 0xB0, 64, 127 }, { 0, 0x90, 69, 100 }, { 48000, 0x90, 69, 100 } };
+        const auto twiceOn = run(true, true, twice), twiceOff = run(false, true, twice);
+        const double first = difference(twiceOn, twiceOff, 0, 24000), second = difference(twiceOn, twiceOff, 48000, 72000);
+        withString = longNote;
+        const std::vector<pf::Event> once { { 0, 0xB0, 64, 127 }, { 0, 0x90, 69, 100 } };
+        const std::vector<pf::Event> softly { { 0, 0xB0, 64, 127 }, { 0, 0x90, 69, 100 }, { 48000, 0x90, 69, 1 } };
+        const double alone = difference(run(true, true, once), run(false, true, once), 52800, 62400);
+        const double again = difference(run(true, true, softly), run(false, true, softly), 52800, 62400);
+        withString = plain;
+        std::printf("      struck again, almost gone: the free string %+.2f dB against the first strike; softly, still ringing: %+.2f dB"
+                    " against the note left alone\n", 20.0 * std::log10(second / first), 20.0 * std::log10(again / alone));
+        check(std::abs(20.0 * std::log10(second / first)) < 1.0, "a note struck again drives the free strings as its first strike did");
+        check(std::abs(20.0 * std::log10(again / alone)) < 4.0, "struck again softly, a ringing note goes on driving the free strings");
     }
 
     // 10. Damper groups: the high partials die faster than the overall curve says.

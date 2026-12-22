@@ -750,7 +750,7 @@ void ModalEngine::noteOn(const ModalProfile& p, int note, int velocity) noexcept
     auto& v = voices[(std::size_t) std::clamp(note, 0, kMaxVoices - 1)];
     carriedModes.clear();
     const bool carry = v.active;
-    float carriedOnset = 0.0f;
+    float carriedDrive = 0.0f; // a re-strike: what the string drove the free strings with until then
     if (carry) {
         if (v.mergeAt >= 0)
             mergeEarlier(v); // struck again within the last contact: that one is over
@@ -774,7 +774,8 @@ void ModalEngine::noteOn(const ModalProfile& p, int note, int velocity) noexcept
                     slot = &t;
             *slot = { v.layer, v.residualPos, v.residualStep, v.residualGain * held };
         }
-        carriedOnset = v.driveOnset; // the string's drive of the free strings has built up already
+        // What the string's vibration drives the free strings with, at this instant.
+        carriedDrive = v.driveGain * v.driveOnset * v.driveFade * held * std::sqrt(v.bank.energy());
     } else {
         for (auto& t : v.tails)
             t.gain = 0.0f;
@@ -1073,7 +1074,13 @@ void ModalEngine::noteOn(const ModalProfile& p, int note, int velocity) noexcept
     v.damperSpeed = 0.0f;
     v.driveGain = driveGain[(std::size_t) note]
                 * (float) std::pow((double) velocity / (double) p.stringReferenceVelocity, (double) driveExponent[(std::size_t) note]);
-    v.driveOnset = carriedOnset;
+    // The rise is each strike's own. A string struck again still drives the free strings with what it was playing, and
+    // the new strike joins in from nothing, as a first one does: the envelope starts where the drive stays at the
+    // level it had, in proportion to what was ringing. Kept as it was, built up, it let the whole attack through, and
+    // the free strings came out 8 to 20 dB louder from the second strike of a note on, over the note itself in the
+    // treble.
+    const float driven = v.driveGain * std::sqrt(v.bank.energy());
+    v.driveOnset = carriedDrive > 0.0f && driven > 0.0f ? std::min(1.0f, carriedDrive / driven) : 0.0f;
     v.driveFade = 1.0f;
     v.sinceOn = 0;
     v.age = ++ageCounter;
