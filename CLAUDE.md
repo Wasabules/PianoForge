@@ -21,7 +21,7 @@ cmake --build --preset linux-release --target modal_engine_test   # one target
 ctest --preset linux-release                               # all C++ tests
 ctest --preset linux-release -R modal_engine               # one test (names: velocity_curve, mode_bank, modal_engine,
                                                            # room, sequence, upsampler, limiter, tone, piano_gestures,
-                                                           # audio_feed, stream_look, plugin_host, plugin_host_lv2, stage_scene, stage_program,
+                                                           # audio_feed, stream_look, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_program,
                                                            # obs_overlay, obs_eye, obs_plugin)
 xvfb-run -a ctest --preset linux-release                   # headless Linux: plugin_host needs a display
 build/linux-gcc/app/PianoForgeApp_artefacts/Release/PianoForge
@@ -130,7 +130,10 @@ setting usually has to be mirrored in several places:
   (`moods.cpp`, `living.frag.glsl` the notes, `panel.frag.glsl` the places, `keys.frag.glsl` the keys) are numbered
   by `Mood` in `scene.hpp`, whose order the application's list (`Stage::moodNames`) and the settings follow; from `summer`
   on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`, `drawn_panel.frag.glsl`). `mood_turn.hpp`: the change from
-  one to another, and the mood that comes when it is played hard. On a real
+  one to another, and the mood that comes when it is played hard. The virtual hands (`--hands 40`): `hands.cpp` chooses the fingers (Parncutt's spans, a beam search; one step at a time for
+  a player) and puts the bones in place, a function of the instant for known music, followed by `LiveHand` for a player;
+  `hands_common.glsl` is their solid (its `Hand` is `HandShape`, field for field), `hand.frag.glsl` their glass and what each
+  mood makes of it, `handshade.frag.glsl` their shadow on the keys. On a real
   piano (`--piano x,y,...`, `Request.placed`), `placedCamera` makes the camera from the keyboard's four corners in
   the picture (`piano_placement.hpp`, shared with the OBS plugin). `app/src/Stage.cpp` feeds it and starts the
   program when someone asks; it ends by itself. Try it without the application: `pianoforge-stage --midi piece.mid

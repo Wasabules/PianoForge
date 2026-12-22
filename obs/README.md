@@ -97,6 +97,8 @@ The texts are in English and French (`data/locale`).
    camera or a lamp was moved), *Take the piano without hands* and move away from the keys; left alone, it learns the
    change by itself in half a minute or so. Hands that rest on the keys as long without moving end up learnt too.
 
+The virtual hands (*Hands*, in PianoForge's 3D piano window) are drawn in the 3D piano, never here, where yours are seen.
+
 The camera must not move. All this was tried on drawn keyboards, on photographs and in OBS's own library, not yet with a
 real camera over a real player.
 

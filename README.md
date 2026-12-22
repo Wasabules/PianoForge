@@ -280,6 +280,15 @@ says how hard.
 
 ![Six of the drawn moods](docs/images/stage-moods.jpg)
 
+*Hands* adds two hands of glass that play what is heard, light running up their bones at each strike; each mood makes them
+of something else. The notes of a file or of the autopilot are known in advance: each gets the finger a pianist would take
+(the thumb passes under in a scale), and the hand is on its way before the note. Played live, nobody knows your next note nor
+your fingers: the hands follow your keys as they go down, sometimes with another finger than yours. The slider beside it goes
+from clear glass to full hands. The camera is raised when they are asked for: from the front, the knuckles hide the fingers.
+They cost 1.5 to 4 ms more a picture on the same GeForce. (`--hands 40` for a file drawn by itself.)
+
+![The hands, in glass](docs/images/stage-hands.jpg)
+
 **On your own piano.** In OBS, with a camera that films the keys, the notes can fall on the real keyboard, and the light
 on the real keys, behind your hands: in the "PianoForge 3D piano" source, tick *On my own piano*, choose the camera, then
 *Find the keyboard in the picture* (or drag four marks to the corners of the keys with the mouse). *Measure the camera's
