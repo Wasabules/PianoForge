@@ -122,7 +122,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 
     # PipeWire's own device type (src/PipeWireAudio.cpp). libpipewire is loaded at run time, so only its headers are
     # needed: the system's (libpipewire-0.3-dev), or else PipeWire 1.0.5's (Ubuntu 24.04's: nothing newer is used),
-    # fetched and checked against their hash, with the version header PipeWire's own build would write.
+    # fetched by their commit, with the version header PipeWire's own build would write. (Not the archive of that
+    # version: its site serves it compressed now one way, now another, and its hash changes with it.)
     option(PIANOFORGE_PIPEWIRE "PipeWire's own device type (libpipewire loaded at run time)" ON)
     if(PIANOFORGE_PIPEWIRE)
         find_package(PkgConfig QUIET)
@@ -133,9 +134,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             set(pipewire_includes ${PIANOFORGE_LIBPIPEWIRE_INCLUDE_DIRS})
         else()
             FetchContent_Declare(pipewire_headers
-                URL      https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.0.5/pipewire-1.0.5.tar.gz
-                URL_HASH SHA256=345609eb6f8f9b7135e43db3af3b67f2bfa93a422feaf8c6792aceb306ccff40
-                DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+                GIT_REPOSITORY https://gitlab.freedesktop.org/pipewire/pipewire.git
+                GIT_TAG        a2287be601710eea0d073261223ec34b92384c8a # 1.0.5
+                GIT_SHALLOW    TRUE
+                GIT_PROGRESS   FALSE
                 SOURCE_SUBDIR do-not-build) # the headers only
             FetchContent_MakeAvailable(pipewire_headers)
             set(PIPEWIRE_VERSION_MAJOR 1)
