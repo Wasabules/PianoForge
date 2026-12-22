@@ -975,6 +975,18 @@ void MainComponent::refreshRoomButton()
 
 void MainComponent::selectEngine(bool useModal)
 {
+    referencePending = false;
+    if (!useModal && !bankInstalled) {
+        loadBank();
+        if (constructed && modalSelected() && modal.sharedProfile() != nullptr && loader.isLoading()) {
+            // The modal engine goes on playing until the samples are there: a wait, not a silence.
+            referencePending = true;
+            referenceButton.setToggleState(false, juce::dontSendNotification);
+            showMessage("Loading the samples of " + bankName() + ": the modal engine plays until they are ready...", theme::busy);
+            return;
+        }
+    }
+    bankIdleSince = juce::Time::getMillisecondCounterHiRes();
     engines.selected = useModal ? 1 : 0;
     referenceButton.setToggleState(!useModal, juce::dontSendNotification);
     modalButton.setToggleState(useModal, juce::dontSendNotification);
@@ -1429,6 +1441,12 @@ void MainComponent::updateRenderedLayers()
         for (const auto& s : b->samples)
             if (std::find(layers.begin(), layers.end(), s.velocity) == layers.end())
                 layers.push_back(s.velocity);
+    if (player.bank() == nullptr) // no samples loaded: the modal profile's layers, measured from the same takes
+        if (const auto profile = modal.sharedProfile())
+            for (const auto& n : profile->notes)
+                for (const auto& l : n.layers)
+                    if (std::find(layers.begin(), layers.end(), l.velocity) == layers.end())
+                        layers.push_back(l.velocity);
     curveWindow->panel().setRenderedLayers(std::move(layers));
 }
 
@@ -1997,11 +2015,34 @@ void MainComponent::chooseCorpus()
 void MainComponent::loadCorpus(const juce::File& folder)
 {
     corpusFolder = folder;
-    bankInstalled = false;
-    loader.load(folder);
+    const bool hasProfile = corpusFolder.getParentDirectory().getChildFile("modal-profile.bin").existsAsFile();
+    dropBank(); // the former corpus's
+    loadModalProfile();
+    if (!modalSelected() || !hasProfile)
+        loadBank();
+}
+
+void MainComponent::loadBank()
+{
+    // The bank's takes, decoded, are gigabytes (Salamander: 6.2) that only the reference player plays: they are read
+    // when it is asked for, and given back once it has not been heard for a while (kBankIdleMs).
+    if (bankInstalled || loader.isLoading() || !corpusFolder.isDirectory())
+        return;
+    loader.load(corpusFolder);
     progressBar.setVisible(true);
     resized();
-    loadModalProfile();
+}
+
+void MainComponent::dropBank()
+{
+    loader.cancel();
+    player.installBank(nullptr);
+    bankInstalled = false;
+    referencePending = false;
+    progressBar.setVisible(false);
+    resized();
+    corpusSummary = "Bank: " + bankName() + " (its samples are loaded when Reference is chosen)";
+    updateRenderedLayers();
 }
 
 void MainComponent::loadModalProfile()
@@ -2025,6 +2066,7 @@ void MainComponent::loadModalProfile()
             if (profile == nullptr) {
                 self->profileSummary = "Modal profile: " + juce::String(error);
                 self->showMessage("The modal profile did not load: " + juce::String(error), theme::bad);
+                self->loadBank(); // the reference player, then
                 return;
             }
             self->profileASummary = describeProfile(*profile, path);
@@ -2087,6 +2129,7 @@ void MainComponent::installActiveProfile()
         modal.install(chosen);
     profileSummary = chosen == profileB ? "Modal profile B: " + profileBSummary : "Modal profile A: " + profileASummary;
     applyVolume();
+    updateRenderedLayers();
 }
 
 void MainComponent::selectModalProfile(bool useB)
@@ -2351,13 +2394,30 @@ void MainComponent::retryWantedAudio()
     // Eight tries two seconds apart; then one every half a minute, and only in silence (each try stops the stand-in
     // a moment: it would be heard, recorded and streamed).
     nextAudioRetry = juce::Time::getMillisecondCounterHiRes() + (audioRetries < kQuickAudioRetries ? 2000.0 : 30000.0);
+    // First, without touching what plays: is it there? A try stops the stand-in and opens it again, several dropouts
+    // each time, for nothing as long as the device is unplugged.
+    const auto wantedName = wantedAudio->getStringAttribute("audioOutputDeviceName");
+    juce::String error;
+    bool listed = wantedName.isEmpty();
+    for (auto* t : deviceManager.getAvailableDeviceTypes())
+        if (!listed && t->getTypeName() == wantedAudio->getStringAttribute("deviceType")) {
+            t->scanForDevices();
+            listed = t->getDeviceNames(false).contains(wantedName);
+        }
+    if (!listed) {
+        if (audioRetries == kQuickAudioRetries)
+            showMessage("Audio: " + wantedName + " is not connected; playing on " + fallbackName
+                            + " meanwhile. It is taken back when it returns; or choose another output in Audio.",
+                        theme::busy);
+        return;
+    }
     juce::XmlElement standIn("DEVICESETUP");
     const auto setup = deviceManager.getAudioDeviceSetup();
     standIn.setAttribute("deviceType", deviceManager.getCurrentAudioDeviceType());
     standIn.setAttribute("audioOutputDeviceName", setup.outputDeviceName);
     standIn.setAttribute("audioDeviceRate", setup.sampleRate);
     standIn.setAttribute("audioDeviceBufferSize", setup.bufferSize);
-    const auto error = deviceManager.initialise(0, 2, wantedAudio.get(), false, {}, &preferredAudio);
+    error = deviceManager.initialise(0, 2, wantedAudio.get(), false, {}, &preferredAudio);
     if (error.isEmpty() && opensWanted())
         return; // the change message ends the fallback
     deviceManager.initialise(0, 2, &standIn, true, {}, &preferredAudio);
@@ -2787,7 +2847,12 @@ void MainComponent::timerCallback()
     if (loader.isLoading()) {
         loadProgress = loader.progress();
         corpusSummary = "Corpus: loading " + juce::String(juce::roundToInt(loadProgress * 100.0)) + " %";
-    } else if (!bankInstalled) {
+    } else if (bankInstalled) {
+        // The modal engine heard for a while: the samples' memory given back (a render may still hold them).
+        if (modalSelected() && juce::Time::getMillisecondCounterHiRes() - bankIdleSince > kBankIdleMs
+            && modal.sharedProfile() != nullptr)
+            dropBank();
+    } else {
         if (auto bank = loader.takeResult()) {
             // Run the device at the corpus rate when it can: no resampling at all, hence no interpolation loss.
             const double corpusRate = bank->sampleRate;
@@ -2804,6 +2869,16 @@ void MainComponent::timerCallback()
             progressBar.setVisible(false);
             resized();
             corpusSummary = "Corpus: " + loader.status();
+            bankIdleSince = juce::Time::getMillisecondCounterHiRes();
+            if (referencePending) {
+                selectEngine(false);
+                showMessage("Reference player: the samples of " + bankName() + " are loaded", theme::good);
+            }
+        } else if (progressBar.isVisible()) { // it ended without a bank: said, and nothing waits for it any more
+            progressBar.setVisible(false);
+            resized();
+            corpusSummary = "Corpus: " + loader.status();
+            referencePending = false;
         }
     }
 

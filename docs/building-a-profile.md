@@ -96,7 +96,8 @@ resumes it). Closing the monitor does not stop a build.
   the two profiles is lowered to the other's level, since a comparison goes to the louder one otherwise (*Engine >
   Same level for both profiles* turns it off), and the profile last played comes back at the next start;
 - or *File > Change corpus...*, pick `corpus/reference/<state>/single-notes`: the profile becomes the main one, and
-  the reference player plays that bank's renders;
+  the reference player plays that bank's renders (gigabytes once decoded: they are loaded when Reference is chosen, the
+  modal engine playing meanwhile, and given back after two minutes without it);
 - in the VST3 plugin, *Choose profile...*.
 
 ## The chain

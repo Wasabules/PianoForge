@@ -55,6 +55,8 @@ public:
     ~BankLoader() override;
 
     void load(const juce::File& folder, Filter filter = {});
+    /// Message thread: stops a load under way and forgets its result.
+    void cancel();
     bool isLoading() const noexcept { return isThreadRunning(); }
     float progress() const noexcept;
     std::unique_ptr<SampleBank> takeResult();

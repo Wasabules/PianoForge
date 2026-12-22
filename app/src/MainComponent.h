@@ -93,6 +93,8 @@ private:
 
     // Actions.
     void selectEngine(bool modal);
+    void loadBank(); // the corpus's samples, in the background, for the reference player
+    void dropBank(); // and their memory given back
     bool modalSelected() const { return engines.selected.load() == 1; }
     // Two modal profiles to compare on the same engine and settings: A, the corpus's (modal-profile.bin next to its
     // passes), and B, any profile file (another bank's, a former version). Ctrl+2 / Ctrl+3.
@@ -326,6 +328,9 @@ private:
     double messageUntil = 0.0;
     int octave = 4;             // scientific octave of the first computer-keyboard note (C4 = middle C)
     bool spaceDown = false, pedalFromSpace = false, sostenutoKeyDown = false, softKeyDown = false, focusGiven = false, bankInstalled = false;
+    bool referencePending = false;      // the reference player asked for: it takes over once its samples are loaded
+    double bankIdleSince = 0.0;         // when the modal engine was last chosen (ms)
+    static constexpr double kBankIdleMs = 120000.0;
     bool constructed = false;   // no saving while the settings are being read back
     // The audio device asked for (the saved one, or the last one chosen) and, when it could not be opened at start
     // (a driver still held by a closing application, another program using it), the one used meanwhile: the

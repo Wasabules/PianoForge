@@ -6,6 +6,12 @@
 #include <cmath>
 #include <thread>
 
+#if JUCE_LINUX
+ #include <sys/resource.h>
+ #include <sys/syscall.h>
+ #include <unistd.h>
+#endif
+
 namespace pf::app {
 
 int SampleBank::pick(int note, int velocity) const noexcept
@@ -109,6 +115,13 @@ void BankLoader::load(const juce::File& newFolder, Filter newFilter)
     startThread();
 }
 
+void BankLoader::cancel()
+{
+    stopThread(10000);
+    const juce::ScopedLock sl(lock);
+    result.reset();
+}
+
 float BankLoader::progress() const noexcept
 {
     const int t = total.load();
@@ -162,6 +175,9 @@ void BankLoader::run()
     std::vector<std::thread> threads;
     for (unsigned t = 0; t < numThreads; ++t)
         threads.emplace_back([&] {
+#if JUCE_LINUX // behind what plays meanwhile (this thread only: on Linux, a niceness is a thread's)
+            setpriority(PRIO_PROCESS, (id_t) syscall(SYS_gettid), 10);
+#endif
             juce::AudioFormatManager formats;
             formats.registerBasicFormats();
             for (size_t i; (i = next++) < entries.size();) {

@@ -90,8 +90,9 @@ private:
     bool damperRaised(const Voice& v) const noexcept { return v.keyDown || sustain || sostenutoHeld[(size_t) v.note]; }
 
     std::atomic<const SampleBank*> publishedBank { nullptr };
-    std::atomic<const SampleBank*> bankSeenByAudio { nullptr };
-    std::atomic<bool> audioRunning { false };
+    std::atomic<bool> rendering { false };       // a block is being rendered, from the bank published when it began
+    std::atomic<std::uint32_t> bankSerial { 0 }; // one more at each installBank()
+    std::uint32_t currentSerial = 0;             // audio thread only
     const SampleBank* currentBank = nullptr; // audio thread only
     std::shared_ptr<const SampleBank> owned; // message thread only
 };

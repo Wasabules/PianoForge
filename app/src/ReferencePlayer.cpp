@@ -26,26 +26,22 @@ void ReferencePlayer::prepare(double newSampleRate, int newMaxBlockSize)
         v.active = false;
     sustain = sostenuto = false;
     sostenutoHeld.fill(false);
-    audioRunning = true;
 }
 
 void ReferencePlayer::release() noexcept
 {
-    audioRunning = false;
 }
 
 void ReferencePlayer::installBank(std::shared_ptr<const SampleBank> newBank)
 {
-    publishedBank.store(nullptr, std::memory_order_release);
-    if (owned != nullptr) {
-        // The audio thread sees the null pointer on its next block, stops its voices and says so.
-        const auto deadline = juce::Time::getMillisecondCounter() + 1000;
-        while (audioRunning.load() && bankSeenByAudio.load(std::memory_order_acquire) != nullptr
-               && juce::Time::getMillisecondCounter() < deadline)
-            juce::Thread::sleep(2);
-    }
+    // Published as null first: a block that starts from here on does not touch the old bank, and one already under way
+    // is waited for. Nothing to wait for when the player is not the engine heard (its process() is not called then).
+    publishedBank.store(nullptr);
+    while (rendering.load())
+        juce::Thread::sleep(1);
     owned = std::move(newBank);
-    publishedBank.store(owned.get(), std::memory_order_release);
+    bankSerial.fetch_add(1); // the voices of the old bank stop, even if the new one is at the same address
+    publishedBank.store(owned.get());
 }
 
 void ReferencePlayer::allSoundOff() noexcept
@@ -66,12 +62,17 @@ void ReferencePlayer::process(float* const* outputs, int numChannels, int n,
         if (outputs[c] != nullptr)
             juce::FloatVectorOperations::clear(outputs[c], n);
 
-    const auto* b = publishedBank.load(std::memory_order_acquire);
-    if (b != currentBank) {
+    struct Rendering { // seen by installBank(): the bank is in use until the end of the block
+        std::atomic<bool>& flag;
+        explicit Rendering(std::atomic<bool>& f) noexcept : flag(f) { flag.store(true); }
+        ~Rendering() { flag.store(false); }
+    } const inUse(rendering);
+    const auto* b = publishedBank.load();
+    if (const auto serial = bankSerial.load(); b != currentBank || serial != currentSerial) {
         for (auto& v : voices)
             v.active = false;
         currentBank = b;
-        bankSeenByAudio.store(b, std::memory_order_release);
+        currentSerial = serial;
     }
     if (b == nullptr || maxBlockSize == 0) {
         activeVoices.store(0, std::memory_order_relaxed);
