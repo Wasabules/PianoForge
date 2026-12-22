@@ -9,8 +9,11 @@
 // a picture made for it: none repeated, none skipped, in step with the sound.
 //
 // Over a real piano ("On my own piano"): the source holds the camera that films it, draws its picture, darkened a
-// little, and over it the notes and their lights alone, as if they fell on the real keys. Where those are is told by
-// the four corners of the keyboard, dragged with the mouse on the camera's picture (OBS's Interact window).
+// little, and over it the notes and their lights alone, as if they fell on the real keys, behind the hands. Where those
+// keys are is told by the four corners of the keyboard, found in the picture (piano_eye.hpp) or dragged with the mouse on
+// it (OBS's Interact window). How late the camera is on the sound is measured by playing: the notes and the sound then
+// wait for it.
+#include "camera_work.hpp"
 #include "common.hpp"
 #include "overlay.hpp"
 
@@ -21,8 +24,10 @@
 
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 
 namespace pfobs {
 
@@ -30,6 +35,7 @@ namespace {
 
 constexpr double kFallbackLatency = 0.02;           // without an audio source: this far behind the application's newest frame
 constexpr std::uint64_t kMarksStay = 5'000'000'000ull; // the marks of the corners, after the last touch
+constexpr std::uint64_t kMeasure = 45'000'000'000ull;  // the camera's lateness: played for so long at most
 constexpr std::uint64_t kGone = 1'000'000'000ull;   // no picture for so long: nothing is drawn
 
 struct StageSource {
@@ -48,6 +54,11 @@ struct StageSource {
     float heldX = 0, heldY = 0; // where the mouse was, 0 to 1
     obs_source_t* camera = nullptr; // held, and active as long as this source is
     std::uint64_t cameraTry = 0;
+    double hands = 0.85;            // how much of the light the hands stop
+    double room = 1.0;              // how much of the mood's air fills the picture
+    enum class Wish { none, find, measure } wish = Wish::none; // asked by a button
+    std::uint64_t referenceAt = 0;  // the piano without hands: taken then (0: no)
+    std::string status;             // what the last button found
     // The graphics thread's own.
     pf::StageChannel channel;
     pf::AudioFeedReader feed;
@@ -55,6 +66,23 @@ struct StageSource {
     gs_texture_t* texture = nullptr;
     std::uint32_t textureWidth = 0, textureHeight = 0;
     bool seeThrough = false; // the picture shown was asked for transparent
+    CameraWork work;
+    std::uint64_t workedAt = 0;
+    // The keyboard looked for, on a thread of its own.
+    struct Search {
+        Grey picture;
+        pf::PianoPlacement piano;
+        float like = 0.0f;
+        std::atomic<bool> done { false };
+    };
+    std::unique_ptr<Search> search;
+    std::thread searcher;
+    bool searching = false;
+    // The camera's lateness being measured.
+    bool measuring = false;
+    std::uint64_t measureFrom = 0, eventsRead = 0, lastNs = 0;
+    LagMeter meter;
+    Grey last, latest;
 };
 
 std::uint64_t lastAsk = 0; // among all these sources (the graphics thread): one asks at each frame, the others show the same
@@ -165,6 +193,7 @@ void tick(void* data, float)
         transparent = s->transparent || s->mine;
         ask.placed = s->mine ? 1 : 0;
         ask.piano = s->piano;
+        ask.room = (float) s->room;
         offset = s->offsetMs * 1e-3;
     }
     if (s->channel.newest(s->serial, picture)) {
@@ -196,6 +225,141 @@ void tick(void* data, float)
     if (heardAt(s, obs_get_video_frame_time() + interval, ask.feedFrame) && s->feed.format(format))
         ask.feedFrame -= offset * format.sampleRate;
     s->channel.ask(pf::StageChannel::obs, ask);
+}
+
+/// What a button found, said under the buttons.
+void say(StageSource* s, const std::string& what)
+{
+    {
+        const std::lock_guard<std::mutex> guard(s->lock);
+        s->status = what;
+    }
+    obs_source_update_properties(s->source);
+}
+
+std::string filled(const char* key, int number)
+{
+    std::string t = text(key);
+    if (const auto at = t.find("{n}"); at != std::string::npos)
+        t.replace(at, 3, std::to_string(number));
+    return t;
+}
+
+void keepCorners(StageSource* s, const pf::PianoPlacement& piano);
+
+/// The two things the camera's pictures are read back for: the keyboard looked for, and the camera's lateness.
+void study(StageSource* s, std::uint64_t shown)
+{
+    StageSource::Wish wish;
+    pf::PianoPlacement piano;
+    {
+        const std::lock_guard<std::mutex> guard(s->lock);
+        wish = s->wish;
+        s->wish = StageSource::Wish::none;
+        piano = s->piano;
+    }
+    if (wish == StageSource::Wish::find && s->search == nullptr)
+        s->searching = true;
+    if (wish == StageSource::Wish::measure) {
+        s->measuring = s->feed.isOpen();
+        s->measureFrom = shown;
+        s->eventsRead = s->feed.eventsWritten();
+        s->meter.reset();
+        s->last = {};
+        if (!s->measuring)
+            say(s, text("Stage.Mine.Measure.NoSound"));
+    }
+
+    std::uint64_t ns = 0;
+    if ((s->searching || s->measuring) && s->work.grey(s->latest, ns)) {
+        if (s->searching) {
+            s->searching = false;
+            s->search = std::make_unique<StageSource::Search>();
+            s->search->picture = s->latest;
+            s->search->piano = piano;
+            s->searcher = std::thread([one = s->search.get()] {
+                one->like = findPiano(one->picture, (int) one->piano.firstKey, (int) one->piano.lastKey, one->piano);
+                one->done.store(true, std::memory_order_release);
+            });
+        }
+        if (s->measuring) {
+            const auto motion = motionByKey(s->last, s->latest, piano);
+            // (A camera slower than OBS gives the same picture twice: nothing to learn from the second. The same for longer
+            // than any camera takes: nothing moved.)
+            if (s->last.width != s->latest.width)
+                std::swap(s->last, s->latest);
+            else if (*std::max_element(motion.begin(), motion.end()) > 1e-6f || ns - s->lastNs > 45'000'000ull) {
+                s->lastNs = ns;
+                s->meter.picture(((double) ns - (double) s->measureFrom) * 1e-9, motion);
+                std::swap(s->last, s->latest);
+            }
+        }
+    }
+    if (s->searching || s->measuring)
+        s->work.askGrey(shown);
+
+    if (s->search != nullptr && s->search->done.load(std::memory_order_acquire)) {
+        s->searcher.join();
+        const float like = s->search->like;
+        if (like >= kFound) {
+            keepCorners(s, s->search->piano);
+            say(s, filled("Stage.Mine.Find.Found", (int) std::lround(100.0f * like)));
+        } else
+            say(s, text("Stage.Mine.Find.None"));
+        s->search.reset();
+    }
+
+    if (!s->measuring)
+        return;
+    pf::FeedEvent events[256];
+    double heard = 0.0;
+    pf::AudioFeedReader::Format format;
+    if (heardAt(s, shown, heard) && s->feed.format(format)) {
+        const std::uint64_t written = s->feed.eventsWritten();
+        while (s->eventsRead < written) {
+            const int n = s->feed.readEvents(s->eventsRead, events, (int) std::min<std::uint64_t>(256, written - s->eventsRead));
+            if (n <= 0) {
+                s->eventsRead = written;
+                break;
+            }
+            for (int i = 0; i < n; ++i)
+                if ((events[i].status & 0xf0) == 0x90 && events[i].data2 > 0)
+                    s->meter.note(((double) shown - (double) s->measureFrom) * 1e-9 + ((double) events[i].frame - heard) / format.sampleRate, events[i].data1);
+            s->eventsRead += (std::uint64_t) n;
+        }
+    }
+    const std::uint64_t since = shown - s->measureFrom;
+    double late = 0.0, clear = 0.0;
+    const bool enough = s->meter.notes() >= 2 * LagMeter::kNotes && since > kMeasure / 4;
+    if (!enough && since < kMeasure)
+        return;
+    const bool answered = s->meter.answer(late, clear);
+    if (since < kMeasure && (!answered || clear < 3.0)) // not sure yet: a little longer
+        return;
+    s->measuring = false;
+    if (!answered || clear < 3.0) {
+        say(s, text(answered ? "Stage.Mine.Measure.Unclear" : "Stage.Mine.Measure.Few"));
+        return;
+    }
+    // The lights wait for the camera, and so does PianoForge's sound.
+    const int ms = std::clamp((int) std::lround(late * 1e3), 0, 800);
+    obs_data_t* settings = obs_source_get_settings(s->source);
+    obs_data_set_double(settings, "offset_ms", ms);
+    obs_data_release(settings);
+    {
+        const std::lock_guard<std::mutex> guard(s->lock);
+        s->offsetMs = ms;
+    }
+    std::int64_t offset = (std::int64_t) ms * 1'000'000;
+    obs_enum_sources(
+        [](void* ns_, obs_source_t* source) {
+            const char* id = obs_source_get_unversioned_id(source);
+            if (id != nullptr && std::string(id) == "pianoforge_audio")
+                obs_source_set_sync_offset(source, *static_cast<std::int64_t*>(ns_));
+            return true;
+        },
+        &offset);
+    say(s, filled("Stage.Mine.Measure.Done", ms));
 }
 
 /// A line from a place of the picture to another (0 to 1), as thick as asked, in the solid effect's pass.
@@ -263,7 +427,7 @@ void drawMarks(const pf::PianoPlacement& piano, int held, float w, float h)
         }
 }
 
-void drawPicture(StageSource* s, std::uint32_t w, std::uint32_t h);
+void drawPicture(StageSource* s, std::uint32_t w, std::uint32_t h, bool overCamera);
 
 void render(void* data, gs_effect_t*)
 {
@@ -273,6 +437,21 @@ void render(void* data, gs_effect_t*)
     obs_source_t* camera = cameraOf(s);
     const std::uint64_t now = os_gettime_ns();
     if (camera != nullptr) {
+        const std::uint64_t shown = obs_get_video_frame_time();
+        if (shown != s->workedAt) { // once a frame, however many show this source
+            s->workedAt = shown;
+            bool hands;
+            {
+                const std::lock_guard<std::mutex> guard(s->lock);
+                hands = s->hands > 0.0;
+                if (s->referenceAt != 0 && now >= s->referenceAt) {
+                    s->referenceAt = 0;
+                    s->work.takeReference();
+                }
+            }
+            s->work.look(camera, w, h, hands);
+            study(s, shown);
+        }
         obs_source_video_render(camera);
         obs_source_release(camera);
     }
@@ -303,7 +482,7 @@ void render(void* data, gs_effect_t*)
         gs_enable_framebuffer_srgb(linear);
     }
     if (s->texture != nullptr && now - s->shownNs <= kGone)
-        drawPicture(s, w, h);
+        drawPicture(s, w, h, camera != nullptr);
     if (marks) {
         gs_enable_framebuffer_srgb(false);
         gs_blend_state_push();
@@ -314,7 +493,7 @@ void render(void* data, gs_effect_t*)
     }
 }
 
-void drawPicture(StageSource* s, std::uint32_t w, std::uint32_t h)
+void drawPicture(StageSource* s, std::uint32_t w, std::uint32_t h, bool overCamera)
 {
     // An opaque picture goes through linear light as OBS's own sources do. One with holes was composed as the eye sees
     // it (its lights fade out in its own tones): it is laid over what is there in those tones.
@@ -322,6 +501,16 @@ void drawPicture(StageSource* s, std::uint32_t w, std::uint32_t h)
     gs_enable_framebuffer_srgb(linear);
     gs_blend_state_push();
     gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA); // premultiplied
+    double hands;
+    {
+        const std::lock_guard<std::mutex> guard(s->lock);
+        hands = s->hands;
+    }
+    if (overCamera && s->seeThrough && s->work.drawBehindHands(s->texture, w, h, (float) hands)) {
+        gs_blend_state_pop();
+        gs_enable_framebuffer_srgb(previous);
+        return;
+    }
     gs_effect_t* effect = obs_get_base_effect(OBS_EFFECT_DEFAULT);
     gs_eparam_t* image = gs_effect_get_param_by_name(effect, "image");
     if (linear)
@@ -351,6 +540,26 @@ uint32_t height(void* data)
 const char* name(void*) { return text("Stage.Name"); }
 
 constexpr const char* kCorners[8] = { "back_left_x", "back_left_y", "back_right_x", "back_right_y", "front_right_x", "front_right_y", "front_left_x", "front_left_y" };
+
+void writeCorners(StageSource* s, const pf::PianoPlacement& piano)
+{
+    obs_data_t* settings = obs_source_get_settings(s->source);
+    for (std::size_t i = 0; i < 8; ++i)
+        obs_data_set_double(settings, kCorners[i], 100.0 * (double) piano.corners[i]);
+    obs_data_release(settings);
+    obs_source_update_properties(s->source); // the sliders, if they are open
+}
+
+/// The corners found in the picture: used, shown, and kept in the settings.
+void keepCorners(StageSource* s, const pf::PianoPlacement& piano)
+{
+    {
+        const std::lock_guard<std::mutex> guard(s->lock);
+        s->piano.corners = piano.corners;
+        s->marksUntil = os_gettime_ns() + kMarksStay;
+    }
+    writeCorners(s, piano);
+}
 
 void enumActive(void* data, obs_source_enum_proc_t each, void* param)
 {
@@ -419,11 +628,7 @@ void mouseClick(void* data, const obs_mouse_event* event, int32_t button, bool u
         s->held = -1;
         piano = s->piano;
     }
-    obs_data_t* settings = obs_source_get_settings(s->source);
-    for (std::size_t i = 0; i < 8; ++i)
-        obs_data_set_double(settings, kCorners[i], 100.0 * (double) piano.corners[i]);
-    obs_data_release(settings);
-    obs_source_update_properties(s->source); // the sliders, if they are open
+    writeCorners(s, piano);
 }
 
 void update(void* data, obs_data_t* settings)
@@ -440,6 +645,8 @@ void update(void* data, obs_data_t* settings)
     s->mine = obs_data_get_bool(settings, "mine");
     s->cameraId = obs_data_get_string(settings, "camera");
     s->dim = std::clamp(obs_data_get_double(settings, "dim"), 0.0, 95.0) / 100.0;
+    s->hands = std::clamp(obs_data_get_double(settings, "hands"), 0.0, 100.0) / 100.0;
+    s->room = std::clamp(obs_data_get_double(settings, "room"), 0.0, 200.0) / 100.0;
     pf::PianoPlacement piano = s->piano;
     if (s->held < 0) // (not while the mouse holds one)
         for (std::size_t i = 0; i < 8; ++i)
@@ -476,7 +683,10 @@ void destroy(void* data)
         obs_source_remove_active_child(s->source, s->camera);
         obs_source_release(s->camera);
     }
+    if (s->searcher.joinable())
+        s->searcher.join();
     obs_enter_graphics();
+    s->work.destroy();
     gs_texture_destroy(s->texture);
     obs_leave_graphics();
     delete s;
@@ -487,6 +697,8 @@ void defaults(obs_data_t* settings)
     obs_data_set_default_string(settings, "size", "canvas");
     obs_data_set_default_double(settings, "offset_ms", 0.0);
     obs_data_set_default_double(settings, "dim", 35.0);
+    obs_data_set_default_double(settings, "hands", 85.0);
+    obs_data_set_default_double(settings, "room", 100.0);
     obs_data_set_default_string(settings, "real_keys", "21-108");
     const pf::PianoPlacement piano;
     for (std::size_t i = 0; i < 8; ++i)
@@ -504,6 +716,59 @@ bool place(obs_properties_t*, obs_property_t*, void* data)
     }
     obs_frontend_open_source_interaction(s->source);
     return false;
+}
+
+/// The buttons that need the camera: what they do begins at the source's next frame.
+bool wish(void* data, StageSource::Wish what, const char* meanwhile)
+{
+    auto* s = static_cast<StageSource*>(data);
+    if (s == nullptr)
+        return false;
+    obs_source_t* camera = cameraOf(s);
+    const bool can = camera != nullptr && obs_source_showing(s->source);
+    obs_source_release(camera);
+    const std::lock_guard<std::mutex> guard(s->lock);
+    s->status = text(can ? meanwhile : "Stage.Mine.NoCamera");
+    if (can)
+        s->wish = what;
+    return true;
+}
+
+/// The text under the buttons, changed in place (the window may be made again by what a button finds).
+void showStatus(obs_properties_t* props, StageSource* s)
+{
+    if (obs_property_t* p = obs_properties_get(props, "mine_status"); p != nullptr && s != nullptr) {
+        const std::lock_guard<std::mutex> guard(s->lock);
+        obs_property_set_description(p, s->status.empty() ? " " : s->status.c_str());
+    }
+}
+
+bool find(obs_properties_t* props, obs_property_t*, void* data)
+{
+    const bool changed = wish(data, StageSource::Wish::find, "Stage.Mine.Find.Now");
+    showStatus(props, static_cast<StageSource*>(data));
+    return changed;
+}
+
+bool measure(obs_properties_t* props, obs_property_t*, void* data)
+{
+    const bool changed = wish(data, StageSource::Wish::measure, "Stage.Mine.Measure.Now");
+    showStatus(props, static_cast<StageSource*>(data));
+    return changed;
+}
+
+bool reference(obs_properties_t* props, obs_property_t*, void* data)
+{
+    auto* s = static_cast<StageSource*>(data);
+    if (s == nullptr)
+        return false;
+    {
+        const std::lock_guard<std::mutex> guard(s->lock);
+        s->referenceAt = os_gettime_ns() + 3 * kGone;
+        s->status = text("Stage.Mine.Reference.Now");
+    }
+    showStatus(props, s);
+    return true;
 }
 
 bool listCamera(void* param, obs_source_t* source)
@@ -535,7 +800,15 @@ obs_properties_t* properties(void* data)
     obs_property_list_add_string(camera, text("Stage.Mine.Camera.None"), "");
     obs_enum_sources(listCamera, camera);
     obs_property_set_long_description(camera, text("Stage.Mine.Camera.Description"));
-    obs_properties_add_button2(mine, "place", text("Stage.Mine.Place"), place, data);
+    const auto button = [&](const char* key, const char* label, const char* help, obs_property_clicked_t clicked) {
+        obs_property_set_long_description(obs_properties_add_button2(mine, key, text(label), clicked, data), text(help));
+    };
+    button("find", "Stage.Mine.Find", "Stage.Mine.Find.Description", find);
+    button("place", "Stage.Mine.Place", "Stage.Mine.Place.Description", place);
+    button("measure", "Stage.Mine.Measure", "Stage.Mine.Measure.Description", measure);
+    button("reference", "Stage.Mine.Reference", "Stage.Mine.Reference.Description", reference);
+    obs_properties_add_text(mine, "mine_status", " ", OBS_TEXT_INFO);
+    showStatus(mine, static_cast<StageSource*>(data));
     obs_property_t* keys = obs_properties_add_list(mine, "real_keys", text("Stage.Mine.Keys"), OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
     for (const auto& [label, range] : { std::pair { "88 (A0 - C8)", "21-108" }, std::pair { "76 (E1 - G7)", "28-103" }, std::pair { "73 (E1 - E7)", "28-100" },
                                         std::pair { "61 (C2 - C7)", "36-96" }, std::pair { "49 (C2 - C6)", "36-84" }, std::pair { "37 (C3 - C6)", "48-84" } })
@@ -547,6 +820,8 @@ obs_properties_t* properties(void* data)
             obs_property_set_long_description(p, text(help));
     };
     slider("dim", "Stage.Mine.Dim", "Stage.Mine.Dim.Description", 0.0, 95.0, 1.0, " %");
+    slider("hands", "Stage.Mine.Hands", "Stage.Mine.Hands.Description", 0.0, 100.0, 1.0, " %");
+    slider("room", "Stage.Mine.Room", "Stage.Mine.Room.Description", 0.0, 200.0, 5.0, " %");
     slider("tilt", "Stage.Mine.Tilt", "Stage.Mine.Tilt.Description", -30.0, 90.0, 1.0, "\xC2\xB0");
     slider("fall_height", "Stage.Mine.Height", "Stage.Mine.Height.Description", 0.0, 60.0, 1.0, "");
     static constexpr const char* kLabels[8] = { "Stage.Mine.BackLeftX", "Stage.Mine.BackLeftY", "Stage.Mine.BackRightX", "Stage.Mine.BackRightY",

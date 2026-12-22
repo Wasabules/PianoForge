@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The hands before the light (obs/src/camera_work.cpp): what of the camera's picture is not the piano as it is without
+// anyone, found by comparing the two, so that the notes laid over the picture pass behind the hands.
+//
+// The comparison must not take for a hand what only changed its light: a shadow darkens and keeps its hue, the camera
+// changes its exposure as a whole (Gain measures it). A hand of any skin is lighter than a black key, has another hue than
+// a white one, or is darker than any shadow leaves it. The piano's picture is learnt all along where no hand is, and,
+// slowly, where something new no longer moves (a book put on the piano).
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d reference; // the piano alone; its alpha: what moved there lately
+uniform texture2d before;    // the camera's picture of the frame before
+uniform texture2d mask;
+uniform texture2d gain;
+uniform float2 texel;
+uniform float amount;        // Draw: how much of the light the hands stop; Learn: 1 to take the picture as it is
+
+sampler_state linearClamp {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertData {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+	VertData vert_out;
+	vert_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = v_in.uv;
+	return vert_out;
+}
+
+float lightness(float3 c)
+{
+	return dot(c, float3(0.30, 0.59, 0.11));
+}
+
+// The camera's exposure against the reference's, colour by colour, where the piano is seen.
+float4 PSGain(VertData v_in) : TARGET
+{
+	float3 now = float3(0.0001, 0.0001, 0.0001);
+	float3 then = float3(0.0001, 0.0001, 0.0001);
+	for (int i = 0; i < 24; i++) {
+		for (int j = 0; j < 14; j++) {
+			float2 at = float2((float(i) + 0.5) / 24.0, (float(j) + 0.5) / 14.0);
+			float3 c = image.SampleLevel(linearClamp, at, 0.0).rgb;
+			float3 r = reference.SampleLevel(linearClamp, at, 0.0).rgb;
+			float l = lightness(r);
+			float w = max(0.02, 1.0 - mask.SampleLevel(linearClamp, at, 0.0).r) * step(0.08, l) * step(l, 0.93) * step(lightness(c), 0.96);
+			now += c * w;
+			then += r * w;
+		}
+	}
+	return float4(clamp(now / then, 0.4, 2.5), 1.0);
+}
+
+float unlike(float3 c, float3 r)
+{
+	float lc = lightness(c);
+	float lr = lightness(r);
+	float lighter = smoothstep(0.07, 0.17, lc - lr);
+	float darker = smoothstep(0.52, 0.36, lc / (lr + 0.02)) * smoothstep(0.12, 0.28, lr);
+	float hue = smoothstep(0.045, 0.110, length(c / (lc + 0.05) - r / (lr + 0.05)) * smoothstep(0.03, 0.25, min(lc, lr)));
+	return max(max(lighter, darker), hue);
+}
+
+// Against the reference there and a point or two around: a key pressed, a camera that shakes, are no hands.
+float4 PSMask(VertData v_in) : TARGET
+{
+	float3 c = image.SampleLevel(linearClamp, v_in.uv, 0.0).rgb / gain.SampleLevel(linearClamp, float2(0.5, 0.5), 0.0).rgb;
+	float m = unlike(c, reference.SampleLevel(linearClamp, v_in.uv, 0.0).rgb);
+	m = min(m, unlike(c, reference.SampleLevel(linearClamp, v_in.uv + texel * float2(1.5, 0.5), 0.0).rgb));
+	m = min(m, unlike(c, reference.SampleLevel(linearClamp, v_in.uv + texel * float2(-1.5, -0.5), 0.0).rgb));
+	m = min(m, unlike(c, reference.SampleLevel(linearClamp, v_in.uv + texel * float2(-0.5, 1.5), 0.0).rgb));
+	m = min(m, unlike(c, reference.SampleLevel(linearClamp, v_in.uv + texel * float2(0.5, -1.5), 0.0).rgb));
+	return float4(m, m, m, 1.0);
+}
+
+float along(float2 uv)
+{
+	float m = image.SampleLevel(linearClamp, uv, 0.0).r * 0.20;
+	m += (image.SampleLevel(linearClamp, uv + texel * 1.5, 0.0).r + image.SampleLevel(linearClamp, uv - texel * 1.5, 0.0).r) * 0.18;
+	m += (image.SampleLevel(linearClamp, uv + texel * 3.5, 0.0).r + image.SampleLevel(linearClamp, uv - texel * 3.5, 0.0).r) * 0.13;
+	m += (image.SampleLevel(linearClamp, uv + texel * 5.5, 0.0).r + image.SampleLevel(linearClamp, uv - texel * 5.5, 0.0).r) * 0.09;
+	return m;
+}
+
+float4 PSSoften(VertData v_in) : TARGET
+{
+	float m = along(v_in.uv);
+	return float4(m, m, m, 1.0);
+}
+
+// Specks gone, holes filled, the edge soft.
+float4 PSSettle(VertData v_in) : TARGET
+{
+	float m = smoothstep(0.26, 0.52, along(v_in.uv));
+	return float4(m, m, m, 1.0);
+}
+
+float4 PSLearn(VertData v_in) : TARGET
+{
+	float3 c = image.SampleLevel(linearClamp, v_in.uv, 0.0).rgb;
+	if (amount > 0.5)
+		return float4(c, 0.0);
+	float4 r = reference.SampleLevel(linearClamp, v_in.uv, 0.0);
+	float m = mask.SampleLevel(linearClamp, v_in.uv, 0.0).r;
+	float moved = smoothstep(0.04, 0.09, length(c - before.SampleLevel(linearClamp, v_in.uv, 0.0).rgb));
+	float lately = max(r.a * 0.985, moved);
+	float3 level = c / gain.SampleLevel(linearClamp, float2(0.5, 0.5), 0.0).rgb;
+	float rate = m < 0.02 ? 0.02 : (lately < 0.15 ? 0.0015 : 0.0);
+	return float4(lerp(r.rgb, level, rate), lately);
+}
+
+// The notes and their lights, stopped by the hands but for a little: what they would throw on them.
+float4 PSDraw(VertData v_in) : TARGET
+{
+	return image.Sample(linearClamp, v_in.uv) * (1.0 - amount * mask.Sample(linearClamp, v_in.uv).r);
+}
+
+technique Gain
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSGain(v_in);
+	}
+}
+
+technique Mask
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSMask(v_in);
+	}
+}
+
+technique Soften
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSSoften(v_in);
+	}
+}
+
+technique Settle
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSSettle(v_in);
+	}
+}
+
+technique Learn
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSLearn(v_in);
+	}
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(v_in);
+		pixel_shader  = PSDraw(v_in);
+	}
+}

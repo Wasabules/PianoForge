@@ -53,6 +53,18 @@ The texts are in English and French (`data/locale`).
   asked for (`pianoforge/piano_placement.hpp`) and they are enough: what a lens does to the flat keyboard is a
   homography, and as a keyboard's real proportions are known (a white key is 23.5 by 150 mm), it gives the lens and the
   place of the camera too. So the notes stand behind the keys in the real perspective, whatever the seat.
+- **The keyboard found by itself** (`src/piano_eye.cpp`, no OBS in it): a line across black keys goes dark and light in
+  twos and threes as nothing else does. The lines of the picture that do so, at every height and by half degrees, name the
+  keys along them; then only what a camera can see of a real keyboard is tried about them (the lens, the turn, how far down
+  the keys the line runs), a drawn keyboard laid over the picture, and the best refined to a fraction of a pixel. On six
+  drawn views (from above, from the shoulder, low, mirrored, 61 keys, hands on the keys) the corners come within 4
+  thousandths of the picture's width; two photographs of real pianos are read right too. Two to three seconds, on a thread.
+- **The hands before the light** (`src/camera_work.cpp`, `data/pianoforge-hands.effect`), on the graphics card within the
+  frame, so that nothing lags: the camera's picture is compared with the piano's without anyone, learnt all along where no
+  hand is. A shadow (darker, the same hue) and the camera's exposure (measured over the picture) are not taken for a
+  hand. In the test, 1 to 2 % of the light stays on hands of three skins, and over 99 % of it where there is none.
+- **The camera's lateness**: the motion of each key in the picture against the notes, over some thirty of them. The delay
+  at which the keys struck are those that move is found within some 10 ms in the tests.
 - Each source says it reads the feed (a slot in it, every quarter of a second): PianoForge's Session card shows
   what OBS reads, and how late the sound is from the key to OBS.
 - **The stream look** goes through a shared memory of its own (`pianoforge/look_channel.hpp`, "PianoForgeFeedLook",
@@ -69,18 +81,24 @@ The texts are in English and French (`data/locale`).
 1. In the "PianoForge 3D piano" source's properties, tick *On my own piano, filmed by a camera* and choose the *Camera*. The
    source shows its picture: the camera need not be in the scene a second time. (With none, the notes are laid over
    whatever is under the source, which must then have the camera's exact frame.)
-2. *Place the corners with the mouse*: a window opens on the picture. Drag the four yellow marks to the corners of the keys:
+2. *Keys of the real piano*: 88, or fewer for a shorter keyboard. Then *Find the keyboard in the picture*, all the keys in
+   view and the hands away. The blue lines are the keys as the source understands them: they must lie along yours,
+   middle C on middle C.
+3. If they do not, *Place the corners with the mouse*: a window opens on the picture. Drag the four yellow marks to the corners of the keys:
    the back of the first and of the last key, where they go under the lid, and their front edge, at the top of the key.
-   The middle of the keyboard drags all four. The blue lines are the keys as the source understands them: when
-   they lie along yours, it is right. The sliders below give the last touch, and the marks go away by themselves.
-3. *Keys of the real piano*: 88, or fewer for a shorter keyboard. The blue lines must then match your keys, middle C on middle C.
-4. *Darken the camera*: the lights stand out in a dark room. *Lean of the fall*: a camera placed high sees upright notes
-   squeezed; leaning them away gives them their length back.
-5. The picture of a camera arrives late, the sound does not: delay the sound in OBS by as much (Advanced audio properties,
-   Sync offset), and set the source's *Offset* until a light comes on with its finger.
+   The middle of the keyboard drags all four. The sliders below give the last touch, and the marks go away by themselves.
+4. *Measure the camera's lateness*, then play separate notes here and there for some fifteen seconds. The picture of a camera
+   arrives late, the sound does not: the source's *Offset* and the Sync offset of the PianoForge audio source are set so
+   that both wait for it. (Another microphone in the scene needs the same Sync offset, by hand.)
+5. *Darken the camera*: the lights stand out in a dark room. *Lean of the fall*: a camera placed high sees upright notes
+   squeezed; leaning them away gives them their length back. *Snow, rain, petals in the room*: how much of what the
+   mood lets fall or fly fills the whole picture.
+6. *Hands in front of the light*: the light passes behind the hands. If the notes vanish where there is no hand (the
+   camera or a lamp was moved), *Take the piano without hands* and move away from the keys; left alone, it learns the
+   change by itself in half a minute or so. Hands that rest on the keys as long without moving end up learnt too.
 
-The camera must not move, and OBS cannot know what is in front of what: the light on a key is drawn over the hand
-that plays it.
+The camera must not move. All this was tried on drawn keyboards, on photographs and in OBS's own library, not yet with a
+real camera over a real player.
 
 ## Build and install
 

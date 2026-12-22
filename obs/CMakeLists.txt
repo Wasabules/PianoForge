@@ -33,6 +33,8 @@ add_library(pianoforge-obs MODULE
     src/audio_source.cpp
     src/keyboard_source.cpp
     src/stage_source.cpp
+    src/camera_work.cpp
+    src/piano_eye.cpp
     src/text_source.cpp
     src/chapters.cpp
     src/look_sync.cpp
@@ -53,6 +55,18 @@ if(BUILD_TESTING)
         target_compile_definitions(pianoforge-obs-overlay-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
     add_test(NAME obs_overlay COMMAND pianoforge-obs-overlay-test)
+
+    # What it understands of a camera's picture: the keyboard found, the camera's lateness.
+    find_package(Threads REQUIRED)
+    add_executable(pianoforge-obs-eye-test tests/eye_test.cpp src/piano_eye.cpp)
+    target_include_directories(pianoforge-obs-eye-test PRIVATE ${pianoforge_root}/engine/include)
+    target_compile_features(pianoforge-obs-eye-test PRIVATE cxx_std_20)
+    target_link_libraries(pianoforge-obs-eye-test PRIVATE Threads::Threads)
+    if(MSVC)
+        target_compile_options(pianoforge-obs-eye-test PRIVATE /utf-8 /W4)
+        target_compile_definitions(pianoforge-obs-eye-test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+    add_test(NAME obs_eye COMMAND pianoforge-obs-eye-test)
 endif()
 
 if(WIN32)
