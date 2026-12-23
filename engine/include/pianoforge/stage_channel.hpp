@@ -38,9 +38,10 @@ struct StageLook {
     float moodForce = 50;  // ...and how hard that is, 0 to 100
     float hands = 0;       // the virtual hands: 0 none, else how much there is of them, to 100 (a breath of glass, or a body)
     float flesh = 0;       // what they are made of: 0 glass, 1 flesh, skin and nails...
-    float skin = 25;       // ...of which colour: 0 the fairest to 100 the darkest
+    float skin = 25;       // ...of which colour: 0 the fairest to 100 the darkest (skin_tints.hpp)
     float smoothing = 3;   // the edges: 0 as they come, 1 and 2 their outlines (4 and 8 points a pixel), 3 and 4 all that is drawn (the same)
     float offsetMs = 0;    // the pictures later (positive) than the sound
+    float undertone = 0;   // the skin's: leaning to the rose (to -100) or to the gold (to 100)
     bool operator==(const StageLook&) const = default;
 };
 

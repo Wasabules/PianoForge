@@ -10,6 +10,7 @@
 #include "session.hpp"
 
 #include <pianoforge/midi_sequence.hpp>
+#include <pianoforge/skin_tints.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -49,7 +50,7 @@ int main(int argc, char** argv)
                              "                 [--mood glass|water|fire|nature|cosmos|storm|ice|gold|neon|blossom] [--left hue] [--right hue]\n"
                              "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
                              "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
-                             "                 [--hands 40 [--skin 25]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
+                             "                 [--hands 40 [--skin amber, or 50,45]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
                              "                 [--eye x,y,z --toward x,y,z [--lens degrees] [--beside left|right (that hand followed)]]\n"
                              "                 --raw - | --bench\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
         return 2;
@@ -82,9 +83,21 @@ int main(int argc, char** argv)
     look.moodForce = (float) number("force", look.moodForce);
     look.room = (float) number("room", 1.0);
     look.smoothing = (float) number("smoothing", look.smoothing);
-    look.flesh = options.count("skin") != 0 ? 1.0f : 0.0f; // --skin 25: hands of flesh, of that colour
-    if (!text("skin", "").empty())
-        look.skin = (float) number("skin", look.skin);
+    look.flesh = options.count("skin") != 0 ? 1.0f : 0.0f; // --skin amber, or 50,45: hands of flesh, of that colour
+    if (const std::string of = text("skin", ""); !of.empty() && std::sscanf(of.c_str(), "%f,%f", &look.skin, &look.undertone) < 1) {
+        const auto named = std::find_if(std::begin(pf::kSkinTints), std::end(pf::kSkinTints), [&of](const pf::SkinTint& t) {
+            return of.size() == std::strlen(t.name) && std::equal(of.begin(), of.end(), t.name, [](char a, char b) { return (a | 0x20) == (b | 0x20); });
+        });
+        if (named == std::end(pf::kSkinTints)) {
+            std::fprintf(stderr, "no skin called \"%s\"; there are:", of.c_str());
+            for (const pf::SkinTint& t : pf::kSkinTints)
+                std::fprintf(stderr, " %s", t.name);
+            std::fprintf(stderr, "\n");
+            return 1;
+        }
+        look.skin = named->depth;
+        look.undertone = named->undertone;
+    }
     std::vector<std::pair<double, float>> changes; // --then fire@20,blossom@28.5: another mood from a second of the piece on
     for (std::string all = text("then", ""); !all.empty();) {
         const std::string one = all.substr(0, all.find(','));

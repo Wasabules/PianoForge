@@ -24,6 +24,7 @@ import numpy as np
 
 KEY = 0.0235 / 0.95  # metres a white key, for a hand of 18 cm: the skeleton's
 FLESH = 0.0059       # from a fingertip's end to the skeleton's last point
+HEAT = 0.35          # how narrow the web of the thumb is: it is shared over some 25 mm of skin
 
 
 def read(blend):
@@ -118,6 +119,24 @@ def spread(values, keys, times, fixed=None):
 def on_segment(p, a, b):
     t = ((p - a) @ (b - a)) / ((b - a) @ (b - a))
     return t, np.linalg.norm(p - (a + np.clip(t, 0, 1)[:, None] * (b - a)), axis=1)
+
+
+def thumbs_web(points, keys, bones, thumb, still):
+    """How much of its thumb's turn each point of a hand takes: all of it on the thumb, none where it is `still`, and between
+    the two what a skin that stretches takes, as heat goes along it from bone to bone (Baran and Popovic, "Automatic rigging
+    and animation of 3D characters", 2007): the nearer to a bone, the more like it."""
+    n = len(points)
+    ends = np.bincount(keys.ravel(), minlength=n)
+    each = ((points[keys[:, 0]] - points[keys[:, 1]]) ** 2).sum(1).mean()
+    its = on_segment(points, bones[0], bones[1])[1]
+    palms = np.min([on_segment(points, bones[19 + f], bones[4 * f])[1] for f in range(1, 5)], axis=0)
+    held = HEAT * each / np.minimum(its, palms) ** 2
+    goal = np.where(thumb | still, thumb, its < palms).astype(float)
+    share = goal
+    for _ in range(4000):
+        beside = np.bincount(keys[:, 0], share[keys[:, 1]], n) + np.bincount(keys[:, 1], share[keys[:, 0]], n)
+        share = np.where(thumb | still, goal, (beside + held * goal) / (ends + held))
+    return share
 
 
 def main(blend, out):
@@ -260,6 +279,16 @@ def main(blend, out):
     owner[rest], along[rest] = who, near
     hard[np.arange(n), owner] = 1.0
     weights = spread(hard, keys, 26)
+    # The thumb turns by 60 degrees and more at its root, and the skin between it and the index goes along, less and less:
+    # the web. Two bones share it, that turn a third and two thirds of the way (stage/src/hand_skin.cpp): tied to the palm
+    # and to the thumb alone it folded in on itself as the thumb went under, like a piece cut and put back.
+    share = thumbs_web(points, keys, bones, (finger == 0) & (along > 1), (finger > 0) | (((points - wrist) @ along_arm) > 0))
+    turns = np.clip(1 - np.abs(3 * share[:, None] - np.arange(4)), 0, 1)  # the palm, a third, two thirds, the thumb
+    palms, thumbs = weights.copy(), weights[:, 6:9] + [1e-9, 0, 0]
+    palms[:, 6:9] = 0
+    palms[:, 2] += 1e-3
+    weights = np.concatenate([palms / palms.sum(1, keepdims=True) * turns[:, :1], turns[:, 1:3]], 1)
+    weights[:, 6:9] = thumbs / thumbs.sum(1, keepdims=True) * turns[:, 3:]
     along = spread(along[:, None], keys, 3)[:, 0]
 
     # The tendons of the back of the hand and its knuckles, that a scan of an open hand hardly shows.
@@ -276,7 +305,6 @@ def main(blend, out):
 
     # Its nail: across from -1 to 1, along from -1 at its root to 1 at its free edge.
     nail = np.full((n, 2), 3.9)
-    back = np.zeros(n)
     ups = np.zeros((5, 3))
     for f, chain in enumerate(chains):
         plate = np.unique(quads[part == chain[0]])
@@ -294,8 +322,11 @@ def main(blend, out):
         nail[on, 1] = np.clip((q @ way + 0.12 * half) / (half * 1.10), -3.9, 3.9)
         below = (normal[on] @ up) < 0.05
         nail[on[below], 0] = np.sign(nail[on[below], 0] + 1e-9) * np.maximum(np.abs(nail[on[below], 0]), 2.5)
-        back[finger == f] = normal[finger == f] @ up
-    back[rest] = normal[rest, 1]
+    # How much each point is on the back of the hand: of its finger's, of the palm's, and from the one to the other little by
+    # little (the thumb lies on its side: where its back began, the skin changed colour at a line).
+    its = np.where(finger > 0, np.clip((along - 0.45) / 0.5, 0, 1), share)
+    its = (its * its * (3 - 2 * its))[:, None]
+    back = (normal * unit(its * ups[np.maximum(finger, 0)] + (1 - its) * [0.0, 1.0, 0.0])).sum(1)
     back = spread(back[:, None], keys, 1)[:, 0]
     bones[26] = ups[0] * KEY  # the thumb's back, which its joints do not tell
 

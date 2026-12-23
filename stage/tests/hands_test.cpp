@@ -8,6 +8,7 @@
 #include "session.hpp"
 
 #include <pianoforge/midi_sequence.hpp>
+#include <pianoforge/skin_tints.hpp>
 
 #include <algorithm>
 #include <array>
@@ -754,6 +755,71 @@ int main(int argc, char** argv)
             std::printf("       the fingertips' skin at most %.2f of a key from the ivory\n", worst_);
             check(worst_ < 0.20f, "its fingertips are on the keys they press");
         }
+        // The thumb passing under the hand, the skin between it and the index gives way: nowhere does it fold sharply for long (seven
+        // keys of creases, when that skin went with the one or the other: a hand that looks cut there), nor turn inside out.
+        if (whole) {
+            const auto at = [&scan](std::uint32_t i) { const auto& p = scan.points[i].place; return Vec3 { (float) p[0] / 2048.0f, (float) p[1] / 2048.0f, (float) p[2] / 2048.0f }; };
+            const auto less = [](Vec3 a, Vec3 b) { return Vec3 { a.x - b.x, a.y - b.y, a.z - b.z }; };
+            const auto dot = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+            const Vec3 root = scan.skeleton[0], thumb = scan.skeleton[1], index = scan.skeleton[4];
+            std::vector<std::array<std::uint32_t, 3>> web; // its triangles, and the edges that two of them share
+            std::map<std::pair<std::uint32_t, std::uint32_t>, std::vector<std::size_t>> edges;
+            for (std::uint32_t i = 0; i < scan.indexCount; i += 3) {
+                const std::array<std::uint32_t, 3> t { scan.indices[i], scan.indices[i + 1], scan.indices[i + 2] };
+                const float x = (at(t[0]).x + at(t[1]).x + at(t[2]).x) / 3.0f, z = (at(t[0]).z + at(t[1]).z + at(t[2]).z) / 3.0f;
+                if (x > index.x + 0.4f || x < thumb.x - 0.8f || z < index.z - 0.2f || z > root.z + 0.8f)
+                    continue;
+                for (std::size_t k = 0; k < 3; ++k)
+                    edges[std::minmax(t[k], t[(k + 1) % 3])].push_back(web.size());
+                web.push_back(t);
+            }
+            std::vector<Note> notes;
+            for (int i = 0; i < 13; ++i)
+                notes.push_back({ 1.0 + 0.2 * i, 1.2 + 0.2 * i, (std::uint8_t) std::array { 60, 64, 67, 72, 76, 79, 84, 79, 76, 72, 67, 64, 60 }[(std::size_t) i], 80, Hand::right });
+            HandPlan plan;
+            plan.set(notes);
+            float longest = 0, mean = 0;
+            int pictures = 0;
+            for (double t = 1.0; t < 3.5; t += 0.04, ++pictures) {
+                const HandBones bones = bonesOf(shapeOf(plan.at(t), Hand::right, 0.0), scan);
+                std::vector<Vec3> placed(scan.pointCount), face(web.size());
+                for (std::uint32_t i = 0; i < scan.pointCount; ++i)
+                    for (std::size_t k = 0; k < 4; ++k) {
+                        const Vec3 p = moved(bones[scan.points[i].bones[k]], at(i));
+                        const float w = (float) scan.points[i].weights[k] / 255.0f;
+                        placed[i] = { placed[i].x + w * p.x, placed[i].y + w * p.y, placed[i].z + w * p.z };
+                    }
+                for (std::size_t i = 0; i < web.size(); ++i) {
+                    const Vec3 a = less(placed[web[i][1]], placed[web[i][0]]), b = less(placed[web[i][2]], placed[web[i][0]]);
+                    const Vec3 n { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+                    const float size = std::max(1e-9f, std::sqrt(dot(n, n)));
+                    face[i] = { n.x / size, n.y / size, n.z / size };
+                }
+                float folded = 0;
+                for (const auto& [ends, sides] : edges)
+                    if (sides.size() == 2 && dot(face[sides[0]], face[sides[1]]) < 0.5f) // by more than 60 degrees
+                        folded += std::sqrt(dot(less(placed[ends.first], placed[ends.second]), less(placed[ends.first], placed[ends.second])));
+                longest = std::max(longest, folded);
+                mean += folded;
+            }
+            mean /= (float) pictures;
+            check(web.size() > 1000 && longest < 3.0f && mean < 0.5f, "an arpeggio: the skin between the thumb and the index is not cut (" + std::to_string(mean) + " keys of sharp folds, " + std::to_string(longest) + " at most)");
+        }
+    }
+    // Its colours: each of those with a name darker than the one before; and what a skin leans to does not change how light it is.
+    {
+        const auto light = [](float depth, float undertone) { const auto c = pf::skinColour(depth, undertone); return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
+        bool darker = true, found = pf::skinTintOf(28.0f, 0.0f) == nullptr;
+        float before = 1.0f, change = 0.0f;
+        for (const pf::SkinTint& t : pf::kSkinTints) {
+            found = found && pf::skinTintOf(t.depth, t.undertone) == &t;
+            darker = darker && light(t.depth, t.undertone) < before;
+            before = light(t.depth, t.undertone);
+            for (float u = -100.0f; u <= 100.0f; u += 20.0f)
+                change = std::max(change, std::fabs(light(t.depth, u) / light(t.depth, 0.0f) - 1.0f));
+        }
+        check(darker && found, "the skins' names, from the fairest to the darkest");
+        check(change < 0.05f, "rose or golden, a skin is as light (within " + std::to_string((int) std::ceil(100.0f * change)) + " %)");
     }
     // Which hand plays what. A staff is a hand's, but where it would go over the other for nothing; two parts that no two hands
     // would play are not.

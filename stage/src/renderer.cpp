@@ -6,7 +6,10 @@
 #include "stage_hand.hpp"
 #include "stage_shaders.hpp"
 
+#include <pianoforge/skin_tints.hpp>
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -16,7 +19,7 @@ namespace {
 
 struct FrameBlock {
     float viewProjection[16], mirrorProjection[16];
-    float eye[4], area[4], misc[4], look[4], mood[4], pulse[4], place[4];
+    float eye[4], area[4], misc[4], look[4], mood[4], pulse[4], place[4], skin[4], palm[4];
 };
 
 /// Numbers between 0 and 1 spread evenly, whatever their count (Halton's sequence).
@@ -446,6 +449,9 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     b.place[2] = camera.fadeTo;
     b.place[3] = look.flesh > 0.5f ? 1.0f : 0.0f;
     b.mood[2] = std::clamp(look.skin / 100.0f, 0.0f, 1.0f);
+    const pf::SkinColour skin = pf::skinColour(look.skin, look.undertone), palm = pf::skinColour(look.skin * 0.55f, look.undertone * 0.6f - 12.0f); // (paler, and pinker)
+    std::copy_n(std::array { skin.r, skin.g, skin.b, 0.0f }.data(), 4, b.skin);
+    std::copy_n(std::array { palm.r, palm.g, palm.b, 0.0f }.data(), 4, b.palm);
     glBindBuffer(GL_UNIFORM_BUFFER, frameBlock);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof b, &b);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, frameBlock);

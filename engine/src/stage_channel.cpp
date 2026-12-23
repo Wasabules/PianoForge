@@ -84,6 +84,9 @@ struct StageChannelHeader {
 namespace {
 
 constexpr char kMagic[8] = { 'P', 'F', 'S', 'T', 'A', 'G', 'E', '5' };
+// (the look's last number, the skin's undertone, came after the others, where nothing was: all that follows is where it was, and
+// an OBS plugin older than it still finds its pictures)
+static_assert(sizeof(Guarded<StageLook>) == 120);
 constexpr std::size_t page(std::size_t n) { return (n + 4095) & ~(std::size_t) 4095; }
 constexpr std::size_t kScoreOffset = page(sizeof(StageChannelHeader));
 constexpr std::size_t kPixelsOffset = kScoreOffset + page((std::size_t) StageChannel::kMaxNotes * sizeof(StageNote));

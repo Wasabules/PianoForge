@@ -7,10 +7,13 @@ layout(location = 2) in vec4 bones;
 layout(location = 3) in vec4 weights;  // / 255
 layout(location = 4) in vec4 skin;     // / 4096: along the finger, on its back, on its nail
 layout(std140) uniform LightBlock { vec4 lights[128]; }; // two a light: x, y0, y1, width; colour
-layout(std140) uniform SkinBlock { vec4 rows[126]; };    // 21 bones of three rows, the left hand's then the right one's
+layout(std140) uniform SkinBlock { vec4 rows[138]; };    // 23 bones of three rows, the left hand's then the right one's
 uniform int which;
 uniform int mirror;
 out vec3 world, n, own;        // own: where it is on the hand itself, open
+out float bent;                // how far the nearest joint of its finger is bent: 0 straight, 1 by a right angle
+out float slender;             // on a long finger (1), on the thumb or the palm (0)
+flat out vec4 raised;          // how far each long finger is up from the palm: its tendon stands out
 out vec4 on;                   // skin
 out vec3 near, through;        // the notes' light on it, and what of it comes through the flesh
 out vec3 open;                 // to the room, to the lamp; how near it is to a tip that plays
@@ -36,18 +39,24 @@ vec3 lit(vec3 p, vec3 m, vec3 v, out vec3 behind)
 	return sum;
 }
 
+vec3 way(int point) { return normalize(hands[which].fingers[point + 1].xyz - hands[which].fingers[point].xyz); }
+
 void main()
 {
 	vec4 p = vec4(place.xyz / 2048.0, 1.0);
 	vec3 m = normal.xyz / 127.0;
 	vec4 x = vec4(0.0), y = vec4(0.0), z = vec4(0.0);
 	for (int i = 0; i < 4; i++) {
-		int b = 63 * which + 3 * int(bones[i] + 0.5);
+		int b = 69 * which + 3 * int(bones[i] + 0.5);
 		float w = weights[i] / 255.0;
 		x += rows[b] * w; y += rows[b + 1] * w; z += rows[b + 2] * w;
 	}
 	own = p.xyz;
 	on = skin / 4096.0;
+	int b = int(bones[0] + 0.5), f0 = b >= 6 && b < 21 ? 4 * ((b - 6) / 3) : 4;
+	bent = 1.0 - clamp(on.x < 1.5 ? dot(way(f0), way(f0 + 1)) : dot(way(f0 + 1), way(f0 + 2)), 0.0, 1.0);
+	slender = b >= 9 && b < 21 ? 1.0 : 0.0;
+	for (int f = 0; f < 4; f++) raised[f] = smoothstep(-0.40, 0.15, dot(way(4 * f + 4), hands[which].back.xyz));
 	world = vec3(dot(x, p), dot(y, p), dot(z, p));
 	n = normalize(vec3(dot(x.xyz, m), dot(y.xyz, m), dot(z.xyz, m)));
 	gl_Position = (mirror == 1 ? mirrorProjection : viewProjection) * vec4(world, 1.0);
@@ -59,6 +68,9 @@ void main()
 		float s = 0.45 + 0.55 * float(i);
 		lamp = min(lamp, clamp(0.25 + handAt(which, world + n * 0.12 + up * s, 127).x / (0.35 * s), 0.0, 1.0));
 	}
+	// In a fold, the skin lights the skin before it: never black there, but red (skin.frag.glsl).
+	air = 0.26 + 0.74 * air;
+	lamp = 0.14 + 0.86 * lamp;
 	// The keys under it hide the room below, and send back some of the lamp (skin.frag.glsl).
 	float below = max(-n.y, 0.0) * step(world.z, kKeyLength);
 	open = vec3(air * mix(1.0, smoothstep(-0.1, 1.6, world.y), below), lamp, 0.0);

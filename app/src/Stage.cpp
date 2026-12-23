@@ -12,7 +12,7 @@ struct Known {
     const char* key;
     double fallback;
 };
-constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 }, { "stageHands", 0 }, { "stageHandsBody", 40 }, { "stageHandsOf", 1 }, { "stageSkin", 25 }, { "stageSmoothing", 3 } };
+constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 }, { "stageHands", 0 }, { "stageHandsBody", 40 }, { "stageHandsOf", 1 }, { "stageSkin", 25 }, { "stageUndertone", 0 }, { "stageSmoothing", 3 } };
 
 } // namespace
 
@@ -79,6 +79,7 @@ pf::StageLook Stage::lookNow() const
     l.hands = get(Setting::hands) > 0.5 ? (float) std::clamp(get(Setting::handsBody), 1.0, 100.0) : 0.0f;
     l.flesh = get(Setting::handsOf) > 0.5 ? 1.0f : 0.0f;
     l.skin = (float) std::clamp(get(Setting::skin), 0.0, 100.0);
+    l.undertone = (float) std::clamp(get(Setting::undertone), -100.0, 100.0);
     l.smoothing = (float) std::clamp(get(Setting::smoothing), 0.0, 4.0);
     return l;
 }

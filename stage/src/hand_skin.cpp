@@ -126,6 +126,27 @@ HandBones bonesOf(const HandShape& hand, const HandScan& scan)
             out[i][8 + c] = z[c];
         }
     }
+    // The web of the thumb: turned about the thumb's root, a third and two thirds of the way from the index's bone to the thumb's.
+    constexpr std::size_t kIndexs = 2, kThumbs = 6, kWebs = 21;
+    const auto turned = [&](std::size_t bone, Vec3 v) { // by a bone's turn alone (as a right hand)
+        const Place &a = from[bone], &b = to[bone];
+        return b.along * dot(v, a.along) + b.side * dot(v, a.side) + b.up * dot(v, a.up);
+    };
+    const auto back = [&](std::size_t bone, Vec3 v) {
+        const Place &a = from[bone], &b = to[bone];
+        return a.along * dot(v, b.along) + a.side * dot(v, b.side) + a.up * dot(v, b.up);
+    };
+    const Vec3 ex = back(kIndexs, turned(kThumbs, { 1, 0, 0 })), ey = back(kIndexs, turned(kThumbs, { 0, 1, 0 })), ez = back(kIndexs, turned(kThumbs, { 0, 0, 1 }));
+    const Vec3 about { ey.z - ez.y, ez.x - ex.z, ex.y - ey.x }; // the axis of the one's turn against the other's, by twice its sine
+    const float angle = std::atan2(length(about), ex.x + ey.y + ez.z - 1.0f);
+    const Vec3 axis = unit(about), root = from[kThumbs].from;
+    const Vec3 ofIndex = to[kIndexs].from + turned(kIndexs, root - from[kIndexs].from), ofThumb = to[kThumbs].from;
+    for (std::size_t w = 0; w < 2; ++w) {
+        const float part = (float) (w + 1) / 3.0f, c = std::cos(part * angle), s = std::sin(part * angle);
+        const auto web = [&](Vec3 v) { return turned(kIndexs, v * c + cross(axis, v) * s + axis * (dot(axis, v) * (1.0f - c))); };
+        const Vec3 x = web({ 1, 0, 0 }), y = web({ 0, 1, 0 }), z = web({ 0, 0, 1 }), at = ofIndex * (1.0f - part) + ofThumb * part - web(root);
+        out[kWebs + w] = { side * x.x, side * y.x, side * z.x, side * at.x, x.y, y.y, z.y, at.y, x.z, y.z, z.z, at.z };
+    }
     return out;
 }
 

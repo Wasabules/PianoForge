@@ -115,7 +115,7 @@ private:
     juce::VBlankAttachment vblank { this, [this] { refresh(); } };
 };
 
-StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
+StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this)), skin(s)
 {
     addAndMakeVisible(*view);
     const auto list = [](juce::ComboBox& box) {
@@ -194,12 +194,13 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
         stage.set(Stage::Setting::handsOf, handsOf.getSelectedId() - 1.0);
         showHands();
     };
-    skin.setSliderStyle(juce::Slider::LinearHorizontal);
-    skin.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-    skin.setRange(0.0, 100.0, 1.0);
-    skin.setValue(stage.get(Stage::Setting::skin), juce::dontSendNotification);
-    skin.setTooltip("The skin's colour, from the fairest to the darkest");
-    skin.onValueChange = [this] { stage.set(Stage::Setting::skin, skin.getValue()); };
+    skin.setTooltip("The skin's colour: twelve to choose from, or one of your own between them");
+    skin.onClick = [this] {
+        juce::CallOutBox::launchAsynchronously(std::make_unique<SkinPalette>(stage, [safe = juce::Component::SafePointer<SkinButton>(&skin)] {
+            if (safe != nullptr)
+                safe->repaint();
+        }), skin.getScreenBounds(), nullptr);
+    };
     smoothing.addItem("off", 1);
     smoothing.addItem("outlines, 4x", 2);
     smoothing.addItem("outlines, 8x", 3);
@@ -333,7 +334,7 @@ void StagePanel::resized()
         handsOf.setBounds(third.removeFromLeft(96).reduced(0, 1));
         const auto dial = third.removeFromLeft(110);
         handsBody.setBounds(dial);
-        skin.setBounds(dial);
+        skin.setBounds(dial.reduced(2, 1));
         third.removeFromLeft(12);
         smoothingLabel.setBounds(third.removeFromLeft(78));
         smoothing.setBounds(third.removeFromLeft(140).reduced(0, 1));

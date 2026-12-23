@@ -34,7 +34,7 @@ struct HandScan {
     bool read(const void* bytes, std::size_t size);
 };
 
-inline constexpr std::size_t kHandBones = 21; // the wrist's, the forearm, the palm's four, each finger's three
+inline constexpr std::size_t kHandBones = 23; // the wrist's, the forearm, the palm's four, each finger's three, the thumb's web's two
 /// A bone's move, by rows: x, y, z and the shift.
 using HandBones = std::array<std::array<float, 12>, kHandBones>;
 HandBones bonesOf(const HandShape& hand, const HandScan& scan);

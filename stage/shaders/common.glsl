@@ -12,6 +12,7 @@ layout(std140) uniform FrameBlock {
 	                // then the picture's top on the panel, the skin's colour (0 to 1)
 	vec4 pulse;     // what was just struck, as a light on the whole place; w: its force
 	vec4 placing;   // x: over a real piano; the heights the notes appear between; w: the hands are of flesh
+	vec4 skinColour, palmColour; // that flesh's, on the back of the hands and inside
 };
 const float kNotes = -0.35, kPanel = -1.1, kKeyLength = 6.38;
 const vec3 kSwell = vec3(0.42, 0.95, 0.30); // a living note's air around its bar
