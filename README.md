@@ -281,26 +281,35 @@ says how hard.
 ![Six of the drawn moods](docs/images/stage-moods.jpg)
 
 *Hands* adds two hands that play what is heard, *of skin* or *of glass*. Of skin, they have their nails, the folds of their
-joints and their tendons; the notes light them, a finger before a bright note reddens at its edge, and the slider beside them
-goes from the fairest skin to the darkest. In the drawn moods they are drawn too, in two tones and a line. Of glass, light
-runs up their bones at each strike and each mood makes them of something else; the slider goes from clear glass to full
-hands. The notes of a file or of the autopilot are known in advance, whether they are shown falling or rising. Each hand
-plays what is written on its staff, but for the few notes that would send it over the other one: that one, already there,
-takes them with a finger. A file with a single track, or with the tune in one track and all the rest in the other, is shared
-the way two hands would play it. Each note gets the finger a pianist would take, and the hands' whole movement is reckoned
-before it begins: the thumb passes under in a scale or an arpeggio, one finger bounces on a repeated note and the others take
-turns when it goes too fast for one, a leap flies over the keys and is there in time, a chord that no hand takes at once is
-broken from the bass up, and what comes sooner than an arm could be there waits for it, a tenth of a second at most. The hand
-points where its forearm does; rather than strain, a finger slides along its key, and lets it go when the hand has to leave.
-Where the two hands meet they sit side by side, each reaching with its nearest finger, a free thumb tucked along its own
-hand; one goes over the other only where the music is truly written so. Played live, nobody knows your next note nor your
-fingers: the hands follow your keys as they go down, a finger stays on what you hold, and they are ready for what most often
-comes next, a scale that goes on or a passage you have already played; sometimes with another finger than yours, and a
-fraction of a second after you in a leap. The camera is raised when they are asked for: from the front, the knuckles hide the
-fingers. They cost 1 to 2 ms more a picture on the same GeForce. (`--hands 40` for glass and `--hands 40 --skin 25` for skin,
-for a file drawn by itself; `--live` draws them as if someone were playing it.)
+joints, their veins, and their tendons, that stand out as a finger goes up; the notes light them, and a finger before a
+bright note reddens at its edge. The colour beside them opens a palette of twelve skins, from porcelain to ebony, with two
+dials for one of your own: how deep it is, and what it leans to, rose, gold or olive. In the drawn moods they are drawn too,
+in two tones and a line. Of glass, light runs up their bones at each strike and each mood makes them of something else; the
+slider goes from clear glass to full hands.
+
+The notes of a file or of the autopilot are known in advance, whether they are shown falling or rising. Each hand plays what
+is written on its staff, but for the few notes that would send it over the other one: that one, already there, takes them
+with a finger. A file with a single track, or with the tune in one track and all the rest in the other, is shared the way
+two hands would play it. Each note gets the finger a pianist would take, and the hands' whole movement is reckoned before it
+begins: a finger goes up ahead of its note and falls on its key, the hand gives under it and springs back, the thumb passes
+under in a scale or an arpeggio, one finger bounces on a repeated note and the others take turns when it goes too fast for
+one, a leap is thrown over the keys and is there in time, a chord that no hand takes at once is broken from the bass up, and
+what comes sooner than an arm could be there waits for it, a tenth of a second at most. The hand points where its forearm
+does; rather than strain, a finger slides along its key, and lets it go when the hand has to leave. Where the two hands meet
+they sit side by side, each reaching with its nearest finger, a free thumb tucked along its own hand; one goes over the
+other only where the music is truly written so.
+
+Played live, nobody knows your next note nor your fingers: the hands follow your keys as they go down, a finger stays on
+what you hold, and they are ready for what most often comes next, a scale that goes on or a passage you have already played;
+sometimes with another finger than yours, and a fraction of a second after you in a leap.
+
+The camera is raised when they are asked for: from the front, the knuckles hide the fingers. On the same GeForce, they cost
+some 1 ms more a picture of skin, 2 to 3 of glass. (`--hands 40` for glass and `--hands 40 --skin amber` for skin, or
+`--skin 50,45`, its two dials, for a file drawn by itself; `--live` draws them as if someone were playing it.)
 
 ![The hands, of skin](docs/images/stage-hands-skin.jpg)
+
+![The twelve skins](docs/images/stage-skins.jpg)
 
 ![And of glass](docs/images/stage-hands.jpg)
 

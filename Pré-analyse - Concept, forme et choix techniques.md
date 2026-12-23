@@ -989,6 +989,26 @@ Mesuré sur les 22 morceaux avec la même règle, sévère (`faultsOf` dans `sta
 
 Ce que cela coûte : en direct, 40 ms après la frappe, 17 % des notes attendent encore leur doigt, contre 6 % quand la main sautait d'un accord à l'autre. Des 124 gammes et arpèges restants, un tiers ne se trompent qu'au départ, quand rien n'est encore connu. Les touches qui restent sans doigt sont, pour un quart, celles qu'il faut relever pour les frapper de nouveau, et pour le reste celles que la main quitte pour jouer la suite : trop loin, ou leur doigt est pris ailleurs (un pianiste les tiendrait à la pédale). Le calcul d'un morceau demande de 0,3 à 2,4 s, 0,9 le plus souvent, à part ; pour un long morceau, les vingt secondes à venir passent d'abord, et les mains sont là en 50 ms.
 
+**Piano 3D : des mains plus vives, une peau plus vraie, douze teintes (23 décembre 2026).** À l'usage, trois reproches : un geste mou, la peau comme coupée entre le pouce et l'index quand le pouce passe dessous, une matière mate de jouet.
+
+*Le geste.* Le plus doux des trajets occupe tout le temps qu'on lui laisse : c'est ce qui le rendait mou. Un bras qui a le temps attend désormais, part, et arrive en avance ; dans une gamme ou un arpège, où la main glisse sans s'arrêter, rien ne change. Un doigt se lève environ une note avant la sienne, attend, puis tombe de plus en plus vite jusqu'à la touche, au lieu de s'y poser. Il se lève depuis la jointure, qui fait l'essentiel du mouvement chez les pianistes ([Goebl et Palmer, 2013](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0050901)), sans se replier : vu du dessus, un doigt qui se replie en montant semble ne pas bouger. La main s'enfonce sous l'appui, recule un peu et rebondit ; l'avant-bras roule vers le doigt qui frappe. En direct, le doigt qui jouera sans doute ensuite attend plus haut.
+
+| sur les 22 morceaux (médianes) | connu, avant | après | direct, avant | après |
+|---|---|---|---|---|
+| d'où tombe un doigt, enfoncement compris | 15 mm | 27 mm | 7 mm | 15 mm |
+| à quelle vitesse, au plus | 0,29 m/s | 0,59 m/s | 0,30 m/s | 0,68 m/s |
+| vitesse des doigts dans l'image (neuf sur dix en dessous) | 263 px/s | 358 px/s | 201 px/s | 285 px/s |
+| aller 5 à 10 touches plus loin, quand il y a plus d'une seconde | 455 ms | 230 ms | | |
+| un saut de plus de 10 touches, vitesse au plus | 24 touches/s | 53 touches/s | | |
+
+Les pianistes lèvent un doigt de 22 à 26 mm en moyenne, l'enfoncement compris ([Dalla Bella et Palmer, 2011](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0020518)). Les défauts comptés par `faultsOf` n'ont pas augmenté, à part le pouce en direct (0,5 % des images au lieu de 0,3 %).
+
+*La peau du pouce.* Le métacarpien du pouce tourne de 23 à 69° par rapport au scan. Chaque point de peau suivait soit lui, soit la paume : entre les deux, la peau se repliait net (jusqu'à 8 touches de pli à plus de 60°) et se retournait par endroits. Deux os de plus tournent d'un tiers et de deux tiers, et la part de chaque point se répartit comme la chaleur entre les os ([Baran et Popović, 2007](https://doi.org/10.1145/1276377.1276467)). Le pire pli est cinq fois plus court et presque plus rien ne se retourne (0,02 % de cette peau dans un arpège, au lieu de 0,9 %). Le fond d'un pli ne devient plus noir : la peau y est éclairée par la peau d'en face, donc en rouge.
+
+*La matière.* Le grain de cuir est remplacé par ce qu'on voit d'une vraie main : tendons qui saillent quand un doigt se lève, veines à peine bleutées, plis des articulations qui s'effacent en se tendant, sang aux jointures et au bout des doigts. Deux lumières (la lampe du pupitre et une longue fenêtre derrière le piano) se reflètent dans un film gras, terne surtout, humide par endroits. Un pli plus fin qu'un pixel est élargi et pâli d'autant, sinon il scintille. Le tout coûte un peu moins qu'avant : 6,9 ms par image contre 7,3, en 1080p, ambiance Cherry blossom (6,0 sans les mains).
+
+*Les teintes.* Une couleur de peau est une profondeur (de la plus claire à la plus foncée) et une nuance (rose, dorée, olive), qui ne change pas la clarté. Douze ont un nom, dans une table partagée par l'application et le programme du piano 3D (`skin_tints.hpp`) ; deux réglages mènent à toutes les autres. Aucun nom d'aliment pour les peaux foncées : ambre, cuivre, bronze, châtaigne, acajou, ébène.
+
 **Le plugin VST3 (7 novembre 2026).** PianoForge dans un DAW (`plugin/`, JUCE, format VST3).
   - *Le même son que l'application.* Le plugin joue la même chaîne : le moteur modal, la salle et la position d'écoute (casque compris), le limiteur.
     - Il suit la même règle de fréquence : au-delà de 50 kHz, le moteur tourne à 44,1 ou 48 kHz et `pf::Upsampler` remonte le son. La latence, 127 échantillons à 192 kHz, est annoncée à l'hôte ; elle est nulle sinon.
