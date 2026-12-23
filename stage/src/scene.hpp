@@ -79,17 +79,18 @@ struct Look : pf::StageLook {
     // Whether the mood's own picture or program can be shown behind the piano is known once it was tried (Renderer::dress).
     bool ownPlace = false;
     double airLag = 0.0, placeLag = 0.0; // what drifts, and the place, on their clocks: this much later than their pace alone would have them
+    double music = 0.0, clock = 0.0; // for a video behind: where the piece is (it may not have begun: under 0), and the time that passes
 };
 
 inline Mood moodOf(const Look& look) noexcept { return !(look.mood >= 0.5f) || look.mood >= (float) kMoods - 0.5f ? Mood::glass : (Mood) (int) (look.mood + 0.5f); }
 
-/// What is behind the piano: nothing (a plain panel: the glass's), the place of one of the moods, by its number, or the picture or
-/// the program that this one brings.
-inline constexpr int kNoPlace = 0, kOwnPicture = (int) pf::StageMood::kPicture, kOwnShader = (int) pf::StageMood::kShader;
+/// What is behind the piano: nothing (a plain panel: the glass's), the place of one of the moods, by its number, or the picture, the
+/// video or the program that this one brings.
+inline constexpr int kNoPlace = 0, kOwnPicture = (int) pf::StageMood::kPicture, kOwnShader = (int) pf::StageMood::kShader, kOwnVideo = (int) pf::StageMood::kVideo;
 inline int placeOf(const Look& look) noexcept
 {
     const float p = look.tuned.to.place;
-    const bool own = p == pf::StageMood::kPicture || p == pf::StageMood::kShader;
+    const bool own = p == pf::StageMood::kPicture || p == pf::StageMood::kShader || p == pf::StageMood::kVideo;
     return own && look.ownPlace ? (int) p : own || p < -0.5f || p >= (float) kMoods - 0.5f ? (int) moodOf(look) : (int) (p + 0.5f);
 }
 /// The clocks of what drifts in the air and of the place: each at its own pace.

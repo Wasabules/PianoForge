@@ -311,6 +311,69 @@ const Renderer::OwnPicture* Renderer::ownPicture(const std::string& path)
     return found;
 }
 
+void Renderer::drop(OwnVideo& o)
+{
+    if (o.tex != 0)
+        glDeleteTextures(1, &o.tex);
+    o = {};
+}
+
+/// The video of that name, opened if it was not. One that is no longer looked at is closed: FFmpeg waits beside each.
+Renderer::OwnVideo* Renderer::ownVideo(const std::string& path)
+{
+    const auto now = Clock::now();
+    OwnVideo* found = &ownVideos[0];
+    for (OwnVideo& o : ownVideos) {
+        if (o.path == path && o.video != nullptr) {
+            o.used = now;
+            return &o;
+        }
+        if (o.video != nullptr && now - o.used > std::chrono::seconds(5) && !patient)
+            drop(o);
+        if (o.used < found->used)
+            found = &o;
+    }
+    if (path.empty())
+        return nullptr;
+    drop(*found);
+    found->path = path;
+    found->used = now;
+    const int most = patient ? std::max({ w, h, 1280 }) : 1920; // (behind the glass, the waves and the notes, no more is seen)
+    found->video = std::make_unique<Video>(path, most, most, patient);
+    return found;
+}
+
+/// Its picture for this look's instant: where the music is, or where it has come to by itself.
+void Renderer::play(OwnVideo& o, const Look& look)
+{
+    const pf::StageMood& to = look.tuned.to;
+    const double pace = std::max(0.01f, to.videoSpeed / 100.0f);
+    const bool follows = to.videoFollows > 0.5f;
+    if (o.clock < 0.0)
+        o.at = std::max(0.0f, to.videoStart);
+    else
+        o.at += std::clamp(look.clock - o.clock, 0.0, 1.0) * pace;
+    o.clock = look.clock;
+    const std::uint8_t* const points = o.video->at(follows ? to.videoStart + look.music * pace : o.at, !follows);
+    if (points == nullptr)
+        return;
+    const int wide = o.video->width(), tall = o.video->height();
+    const bool first = o.tex == 0;
+    if (first)
+        glGenTextures(1, &o.tex);
+    glBindTexture(GL_TEXTURE_2D, o.tex);
+    if (first) {
+        glTexImage2D(GL_TEXTURE_2D, 0, (GLint) GL_SRGB8_ALPHA8, wide, tall, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, points);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (GLint) GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, (GLint) GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (GLint) GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (GLint) GL_CLAMP_TO_EDGE);
+        o.shape = (float) wide / (float) tall;
+    } else
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, wide, tall, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, points);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+
 Renderer::PlaceShaders& Renderer::picturePlace()
 {
     if (!pPicturePlace.asked) {
@@ -327,8 +390,17 @@ Renderer::PlaceShaders& Renderer::picturePlace()
 void Renderer::dress(Look& look)
 {
     look.ownPlace = false;
+    musicSeen = look.music;
+    clockSeen = look.clock;
     if (look.tuned.to.place == pf::StageMood::kPicture)
         look.ownPlace = ownPicture(look.tuned.picture) != nullptr;
+    else if (look.tuned.to.place == pf::StageMood::kVideo) {
+        if (OwnVideo* const o = ownVideo(look.tuned.picture); o != nullptr) {
+            if (!look.transparent) // (nothing is behind: it is not even read)
+                play(*o, look);
+            look.ownPlace = o->tex != 0 || o->video->trouble().empty(); // (black, until its first picture is there)
+        }
+    }
     else if (look.tuned.to.place == pf::StageMood::kShader && look.tuned.place[0] != 0) {
         OwnPlace& o = ownPlace(look.tuned.place);
         tend(o);
@@ -340,6 +412,13 @@ std::string Renderer::note(const Look& look) const
 {
     if (look.tuned.to.place == pf::StageMood::kPicture)
         return look.ownPlace ? "" : "The mood's picture cannot be read";
+    if (look.tuned.to.place == pf::StageMood::kVideo) {
+        for (const OwnVideo& o : ownVideos)
+            if (o.video != nullptr && o.path == look.tuned.picture)
+                if (const std::string why = o.video->trouble(); !why.empty())
+                    return "The mood's video: " + why;
+        return look.tuned.picture[0] != 0 ? "" : "The mood says of no video where it is";
+    }
     if (look.tuned.to.place != pf::StageMood::kShader)
         return {};
     for (const OwnPlace& o : ownPlaces)
@@ -359,9 +438,14 @@ bool Renderer::ready(const Worn& worn)
     Look l;
     l.mood = (float) (int) worn.mood;
     l.tuned = worn.tuned;
+    l.music = musicSeen;
+    l.clock = clockSeen;
     dress(l);
     if (l.tuned.to.place == pf::StageMood::kShader && !l.ownPlace && l.tuned.place[0] != 0 && ownPlace(l.tuned.place).coming.asked)
         return false; // (what becomes of it is not known yet)
+    if (l.tuned.to.place == pf::StageMood::kVideo && l.ownPlace)
+        if (const OwnVideo* const o = ownVideo(l.tuned.picture); o != nullptr && o->tex == 0)
+            return false; // (its first picture, soon)
     const int place = placeOf(l);
     return place >= kMoods || ready((Mood) place);
 }
@@ -373,6 +457,8 @@ void Renderer::keepReady(const Worn& worn)
     Look l;
     l.mood = (float) (int) worn.mood;
     l.tuned = worn.tuned;
+    l.music = musicSeen;
+    l.clock = clockSeen;
     dress(l);
     if (const int place = placeOf(l); place != kNoPlace && place < kMoods)
         placeShaders((Mood) place);

@@ -279,6 +279,21 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
     view = { keys.first, keys.count };
 }
 
+void Session::settle(double feedFrame)
+{
+    if (look.hands <= 0.0f)
+        return;
+    heard = songAt(feedFrame);
+    HandPlan::Aim left, right;
+    do {
+        handsAt(feedFrame, 0.0, left, right);
+        if (planning.valid())
+            planning.wait();
+    } while (!planned || planning.valid());
+    for (Turned& t : turned) // (they are there at once)
+        t = {};
+}
+
 void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan::Aim& right)
 {
     const bool music = underWay();

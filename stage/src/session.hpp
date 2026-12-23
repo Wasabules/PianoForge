@@ -39,6 +39,8 @@ public:
     void at(double feedFrame, double dt, std::vector<Layer>& layers, View& view);
     /// The virtual hands at that same frame (asked after at()): the music's while its notes fall, else the player's.
     void handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan::Aim& right);
+    /// Waits for the hands' plan of the whole music (a film: it would begin without them), as at that frame.
+    void settle(double feedFrame);
 
 private:
     struct Played {

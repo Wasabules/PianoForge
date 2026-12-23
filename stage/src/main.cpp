@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // PianoForge Stage, the program: what PianoForge plays, live, for OBS and PianoForge's window (--serve, started by
-// PianoForge); or a MIDI file drawn to raw pictures (for ffmpeg), or timed.
+// PianoForge); a film, with its sound (--job, asked by PianoForge; --film); or a MIDI file drawn to raw pictures, or timed.
 #include "context.hpp"
+#include "film.hpp"
 #include "hands.hpp"
 #include "mood_turn.hpp"
 #include "renderer.hpp"
@@ -59,12 +60,17 @@ bool moodCalled(const std::string& name, Worn& out, std::string& error)
     for (const char c : fs::absolute(folder).lexically_normal().string())
         out.tuned.id = (out.tuned.id ^ (unsigned char) c) * 16777619u;
     const auto beside = [&](const char* what, char (&to)[sizeof out.tuned.place]) {
-        const auto path = fs::absolute(folder / what).u8string();
-        if (path.size() < sizeof to && fs::exists(folder / what, ignored))
+        const std::string name = what;
+        const fs::path at = folder / fs::path(std::u8string(name.begin(), name.end()));
+        const auto path = fs::absolute(at).u8string();
+        if (!name.empty() && path.size() < sizeof to && fs::exists(at, ignored))
             std::copy(path.begin(), path.end(), to);
     };
     beside("place.glsl", out.tuned.place);
-    beside("picture.ppm", out.tuned.picture);
+    if (file.to.place == pf::StageMood::kVideo) // (where it says, or beside it)
+        beside(file.video.c_str(), out.tuned.picture);
+    else
+        beside("picture.ppm", out.tuned.picture);
     return true;
 }
 
@@ -94,18 +100,31 @@ int main(int argc, char** argv)
                 std::printf("\n#### %s\n\n| Key | Goes | As made | What it does |\n|---|---|---|---|\n", part = n.part);
             const auto asMade = (double) (pf::StageMood {}.*n.of);
             const std::string help = std::string(n.help) + (std::string(n.help).back() == '.' ? "" : ".");
-            const bool counted = n.kind == pf::StageMoodNumber::share || n.kind == pf::StageMoodNumber::degrees || n.kind == pf::StageMoodNumber::metres;
+            const bool counted = n.kind == pf::StageMoodNumber::share || n.kind == pf::StageMoodNumber::degrees || n.kind == pf::StageMoodNumber::metres
+                || n.kind == pf::StageMoodNumber::seconds || n.kind == pf::StageMoodNumber::exact;
             if (counted)
                 std::printf("| `%s` | %g to %g | %g | %s |\n", n.key, (double) n.low, (double) n.high, asMade, help.c_str());
             else
                 std::printf("| `%s` | %s | %s | %s |\n", n.key,
-                            n.kind == pf::StageMoodNumber::yes ? "`yes`, `no`" : n.kind == pf::StageMoodNumber::shape ? "a shape" : n.kind == pf::StageMoodNumber::mood ? "a mood" : "a mood, `none`, `picture`, `shader`",
+                            n.kind == pf::StageMoodNumber::yes ? "`yes`, `no`" : n.kind == pf::StageMoodNumber::shape ? "a shape" : n.kind == pf::StageMoodNumber::mood ? "a mood" : "a mood, `none`, `picture`, `video`, `shader`",
                             n.kind == pf::StageMoodNumber::yes ? "`no`" : "`own`", help.c_str());
         }
         return 0;
     }
     if (options.count("serve") != 0)
         return serve(text("card", ""));
+    if (options.count("film-tools") != 0)
+        return filmTools();
+    if (options.count("video-is") != 0)
+        return filmLooksAt(text("video-is", ""));
+    if (options.count("job") != 0) {
+        pf::StageFilm film;
+        if (!pf::readFilm(text("job", ""), film)) {
+            std::printf("wrong this is no film to make\n");
+            return 1;
+        }
+        return makeFilm(film);
+    }
     const std::string midi = text("midi", "");
     if (midi.empty()) {
         std::fprintf(stderr, "pianoforge-stage --midi file.mid [--size 1080x1920] [--from s] [--seconds s] [--fps 60] [--samples n]\n"
@@ -117,7 +136,10 @@ int main(int argc, char** argv)
                              "                 [--hands 40 [--skin amber, or 50,45]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
                              "                 [--light 60 (the notes')] [--lamp candles, or shadows/power,warmth,hue,tint,side,height,nearness,softness,flicker/... (each mood's own)]\n"
                              "                 [--eye x,y,z --toward x,y,z [--lens degrees] [--beside left|right (that hand followed)]]\n"
-                             "                 --raw - | --bench | --moods [folder] (each mood drawn once: which are wrong)\npianoforge-stage --mood-numbers\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
+                             "                 --raw - | --bench | --moods [folder] (each mood drawn once: which are wrong)\n"
+                             "                 | --film out.mp4 [--sound piano.wav] [--background place|transparent|green|blue|black] [--speed 1] [--video-sound 0 to 1]\n"
+                             "                  (--from -2: two seconds before the music; the whole piece without --seconds; needs FFmpeg)\n"
+                             "pianoforge-stage --film-tools\npianoforge-stage --video-is file\npianoforge-stage --mood-numbers\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
         return 2;
     }
     std::ifstream in(midi, std::ios::binary);
@@ -202,6 +224,51 @@ int main(int argc, char** argv)
     look.hueLeft = (float) number("left", look.hueLeft);
     look.hueRight = (float) number("right", look.hueRight);
     const Motion motion = options.count("rising") != 0 ? Motion::rising : Motion::falling;
+    look.hands = options.count("hands") != 0 ? (float) std::clamp(number("hands", 40), 1.0, 100.0) : 0.0f; // (alone: as many as by default)
+    if (look.hands == 1.0f && text("hands", "").empty())
+        look.hands = 40.0f;
+
+    if (options.count("film") != 0) {
+        pf::StageFilm film;
+        film.width = (std::uint32_t) std::max(0, width);
+        film.height = (std::uint32_t) std::max(0, height);
+        film.fps = (std::uint32_t) std::max(1.0, number("fps", 60));
+        film.samples = (std::uint32_t) std::max(1.0, number("samples", 1));
+        film.speed = number("speed", 1.0);
+        film.begin = number("from", -2.0);
+        film.notes = notesOf(*sequence);
+        double end = 0.0;
+        for (const pf::StageNote& n : film.notes)
+            end = std::max(end, n.end);
+        const bool all = options.count("seconds") == 0;
+        film.seconds = number("seconds", (end - film.begin) / std::max(0.01, film.speed) + 3.0);
+        film.soundOfVideo = (float) number("video-sound", 0.0);
+        const std::string behind = text("background", look.transparent ? "transparent" : "place");
+        const auto known = std::find(std::begin(pf::StageFilm::kBehind), std::end(pf::StageFilm::kBehind), behind);
+        if (known == std::end(pf::StageFilm::kBehind)) {
+            std::fprintf(stderr, "no background called \"%s\"\n", behind.c_str());
+            return 2;
+        }
+        film.behind = (std::uint32_t) (known - std::begin(pf::StageFilm::kBehind));
+        film.fadeIn = film.behind == pf::StageFilm::place ? 0.5 : 0.0;
+        film.fadeOut = film.behind == pf::StageFilm::place && all ? 1.5 : 0.0;
+        film.look = look;
+        film.look.motion = motion == Motion::rising ? 1.0f : 0.0f;
+        film.look.range = options.count("keys") == 0 ? 88.0f : text("keys", "") == "follow" ? -1.0f : 0.0f;
+        film.look.rangeFirst = (float) firstKey;
+        film.look.rangeLast = (float) lastKey;
+        const auto place = [&](const std::string& name, char* to, std::size_t size) {
+            const auto path = std::filesystem::absolute(std::filesystem::path(name)).u8string();
+            if (path.size() < size)
+                std::copy(path.begin(), path.end(), to);
+        };
+        if (!text("film", "").empty())
+            place(text("film", ""), film.file, sizeof film.file);
+        if (options.count("sound") != 0)
+            place(text("sound", ""), film.sound, sizeof film.sound);
+        std::snprintf(film.card, sizeof film.card, "%s", text("card", "").c_str());
+        return makeFilm(film);
+    }
 
     auto context = Context::make(text("card", ""), error);
     Renderer renderer;
@@ -213,9 +280,6 @@ int main(int argc, char** argv)
     renderer.patient = !options.count("live");
     NoteList notes;
     notes.set(withHands(notesOf(*sequence), look));
-    look.hands = options.count("hands") != 0 ? (float) std::clamp(number("hands", 40), 1.0, 100.0) : 0.0f; // (alone: as many as by default)
-    if (look.hands == 1.0f && text("hands", "").empty())
-        look.hands = 40.0f;
     // --live: as if someone were playing it now. Nobody knows the next note then, nor which hand will take it.
     const bool played = options.count("live") != 0;
     Session session;
@@ -384,6 +448,8 @@ int main(int argc, char** argv)
             lookFrom();
         Look shown = wearing(look, mood.now()), former = wearing(look, mood.before());
         for (Look* l : { &former, &shown }) {
+            l->music = t;
+            l->clock = i / fps;
             l->transparent = look.transparent;
             l->placed = look.placed;
             l->room = look.room;

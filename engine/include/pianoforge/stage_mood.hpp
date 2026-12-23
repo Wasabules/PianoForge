@@ -46,7 +46,7 @@ struct StageMood {
     float waveLife = 100;
     float waveMeet = 100; // what leaps up where two of them meet
     // The place behind the piano.
-    float place = -1;     // -1 the mood's; 0 none, a plain panel; that of another mood; kPicture, kShader: one of its own
+    float place = -1;     // -1 the mood's; 0 none, a plain panel; that of another mood; kPicture, kShader, kVideo: one of its own
     float placeLight = 100;
     float placeColour = 100;
     float placeHue = 0;
@@ -56,6 +56,10 @@ struct StageMood {
     float horizon = 30;   // ...at what height of the window the horizon is, in hundredths...
     float seen = 80;      // ...how much of it is seen from the window's foot to its top, a tangent in hundredths...
     float wander = 100;   // ...and how much one moves)
+    // A video there: a wood fire that goes round and round, or a clip in step with the piece.
+    float videoFollows = 0; // 0: it plays by itself, and begins again; 1: it is where the music is, waits with it and goes back with it
+    float videoStart = 0;   // the second of it that the piece begins at (or that it begins from, by itself)
+    float videoSpeed = 100; // how fast it goes: to the hundredth, since a file and a record are seldom exactly at the same tempo
     // The lights and the colours.
     float light = 100;    // of the notes
     float bloom = 100;
@@ -66,13 +70,13 @@ struct StageMood {
     float saturation = 90;
     StageLight lamp;      // its lamps; `own` at 0: those of the mood; and those chosen for all the moods go before either
 
-    static constexpr float kPicture = 100, kShader = 101; // (of `place`)
+    static constexpr float kPicture = 100, kShader = 101, kVideo = 102; // (of `place`)
     bool operator==(const StageMood&) const = default;
 };
 
 /// How a number is written and shown.
 struct StageMoodNumber {
-    enum Kind { share, degrees, metres, mood, shape, place, yes };
+    enum Kind { share, degrees, metres, mood, shape, place, yes, seconds, exact }; // exact: a share, to its hundredth
     const char* key;            // in the file
     float StageMood::*of;
     float low, high;
@@ -99,7 +103,7 @@ inline constexpr StageMoodNumber kStageMoodNumbers[] = {
     { "wave-speed", &StageMood::waveSpeed, 25, 250, StageMoodNumber::share, "Waves of the strikes", "Speed", "How fast, and so how far they go" },
     { "wave-life", &StageMood::waveLife, 30, 250, StageMoodNumber::share, "Waves of the strikes", "How long", "How long they last" },
     { "wave-meet", &StageMood::waveMeet, 0, 400, StageMoodNumber::share, "Waves of the strikes", "Where they meet", "How much leaps up where two of them run into each other" },
-    { "place", &StageMood::place, -1, StageMood::kShader, StageMoodNumber::place, "The place behind", "Place", "What is seen behind the piano: the mood's own place, that of another one, a plain panel, a picture of yours, or a place that you programmed" },
+    { "place", &StageMood::place, -1, StageMood::kVideo, StageMoodNumber::place, "The place behind", "Place", "What is seen behind the piano: the mood's own place, that of another one, a plain panel, a picture or a video of yours, or a place that you programmed" },
     { "place-light", &StageMood::placeLight, 0, 200, StageMoodNumber::share, "The place behind", "Brightness", "How bright it is" },
     { "place-colour", &StageMood::placeColour, 0, 200, StageMoodNumber::share, "The place behind", "Colour", "How much colour it has: at 0 it is black and white" },
     { "place-hue", &StageMood::placeHue, -180, 180, StageMoodNumber::degrees, "The place behind", "Turned", "Turns all its colours: a red sea, a green sky" },
@@ -108,7 +112,10 @@ inline constexpr StageMoodNumber kStageMoodNumbers[] = {
     { "eye", &StageMood::eyeHigh, 0, 300, StageMoodNumber::metres, "The place behind", "Eye", "In a place you programmed: how high one stands, in metres" },
     { "horizon", &StageMood::horizon, 0, 100, StageMoodNumber::share, "The place behind", "Horizon", "In a place you programmed: at what height of the picture its horizon is" },
     { "seen", &StageMood::seen, 20, 200, StageMoodNumber::share, "The place behind", "Seen", "In a place you programmed: how much of it is seen, from a long lens to a wide one" },
-    { "wander", &StageMood::wander, 0, 300, StageMoodNumber::share, "The place behind", "Wandering", "In a picture or a place of yours: how much the camera wanders by itself" },
+    { "wander", &StageMood::wander, 0, 300, StageMoodNumber::share, "The place behind", "Wandering", "In a picture, a video or a place of yours: how much the camera wanders by itself" },
+    { "video-follows", &StageMood::videoFollows, 0, 1, StageMoodNumber::yes, "The place behind", "With the piece", "Of a video of yours. No: it plays by itself, and begins again at its end. Yes: it follows the piece, waits when it waits, goes back when it goes back" },
+    { "video-start", &StageMood::videoStart, -600, 3600, StageMoodNumber::seconds, "The place behind", "Begins at", "Of a video of yours: which second of it the piece begins at. Under 0, the piece begins first" },
+    { "video-speed", &StageMood::videoSpeed, 25, 400, StageMoodNumber::exact, "The place behind", "Its speed", "Of a video of yours: how fast it goes, to keep in step with a piece that is a little faster or slower" },
     { "light", &StageMood::light, 0, 250, StageMoodNumber::share, "Lights and colours", "Notes", "How bright the notes are in this mood" },
     { "bloom", &StageMood::bloom, 0, 250, StageMoodNumber::share, "Lights and colours", "Bloom", "How much the lights spill over what is around them" },
     { "mirror", &StageMood::mirror, 0, 200, StageMoodNumber::share, "Lights and colours", "Polish", "How much the keys and the panel reflect" },
@@ -123,7 +130,7 @@ struct StageMoodTuned {
     std::uint32_t id = 0;     // two moods made from the same one are two; 0: the stage's own
     StageMood to;
     char place[480] {};       // the file of the place it programs (place.glsl)...
-    char picture[480] {};     // ...and that of its picture (binary PPM), or nothing
+    char picture[480] {};     // ...and that of its picture (binary PPM), or of its video, or nothing
     bool operator==(const StageMoodTuned&) const = default;
 };
 
@@ -138,6 +145,7 @@ struct StageMoodTuned {
 /// a line each; what is not there stays as it is in the mood it is made from.
 struct StageMoodFile {
     std::string name, author, licence, about;
+    std::string video;                 // where one's own video is, on this computer: it stays there, and is never sent with the mood
     int base = 0;                      // of kStageMoodNames
     StageMood to;
     std::vector<std::string> strange;  // the lines that say nothing known here (from a later version, or misspelt)

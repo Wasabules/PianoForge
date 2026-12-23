@@ -43,6 +43,7 @@ inline constexpr GLenum
     GL_NUM_EXTENSIONS = 0x821D,
     GL_COMPLETION_STATUS_KHR = 0x91B1, // GL_KHR_parallel_shader_compile, asked for before it is used
     GL_UNSIGNED_BYTE = 0x1401,
+    GL_UNSIGNED_INT_8_8_8_8_REV = 0x8367,
     GL_UNSIGNED_SHORT = 0x1403,
     GL_FLOAT = 0x1406,
     GL_RED = 0x1903,
@@ -104,6 +105,7 @@ inline constexpr GLenum
     GL_TIME_ELAPSED = 0x88BF,
     GL_TIMESTAMP = 0x8E28,
     GL_SRGB8 = 0x8C41,
+    GL_SRGB8_ALPHA8 = 0x8C43,
     GL_QUERY_RESULT = 0x8866,
     GL_SYNC_GPU_COMMANDS_COMPLETE = 0x9117,
     GL_SYNC_FLUSH_COMMANDS_BIT = 0x1,
@@ -192,6 +194,7 @@ extern void (PF_GLAPI* glScissor)(GLint, GLint, GLsizei, GLsizei);
 extern void (PF_GLAPI* glShaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*);
 extern void (PF_GLAPI* glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
 extern void (PF_GLAPI* glTexImage2DMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean);
+extern void (PF_GLAPI* glTexSubImage2D)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*);
 extern void (PF_GLAPI* glTexImage3D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
 extern void (PF_GLAPI* glTexParameteri)(GLenum, GLenum, GLint);
 extern void (PF_GLAPI* glTexParameterf)(GLenum, GLenum, GLfloat);

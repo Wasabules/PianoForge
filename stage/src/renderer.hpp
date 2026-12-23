@@ -6,10 +6,12 @@
 #include "hand_skin.hpp"
 #include "mood_turn.hpp"
 #include "scene.hpp"
+#include "video.hpp"
 
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -120,6 +122,17 @@ private:
     struct OwnPicture { std::string path; GLuint tex = 0; float shape = 0.0f; std::uint64_t used = 0; };
     std::array<OwnPlace, 3> ownPlaces; // the mood shown, the one it leaves, the one that may take over
     std::array<OwnPicture, 3> ownPictures;
+    /// One's video: read by FFmpeg beside, its newest picture kept here.
+    struct OwnVideo {
+        std::string path;
+        std::unique_ptr<Video> video;
+        GLuint tex = 0;
+        float shape = 0.0f;
+        double at = 0.0, clock = -1.0; ///< where it is, going by itself, and when that was
+        std::chrono::steady_clock::time_point used {};
+    };
+    std::array<OwnVideo, 2> ownVideos;
+    double musicSeen = 0.0, clockSeen = 0.0; ///< as the last look had them
     PlaceShaders pPicturePlace;
     std::uint64_t ownUses = 0;
     int ownSerials = 0;
@@ -128,6 +141,9 @@ private:
     int ownTimedFor = 0; // (its serial and how coarse: what was measured of another says nothing)
     OwnPlace& ownPlace(const std::string& path);
     const OwnPicture* ownPicture(const std::string& path);
+    OwnVideo* ownVideo(const std::string& path);
+    void play(OwnVideo& o, const Look& look);
+    void drop(OwnVideo& o);
     PlaceShaders& picturePlace();
     void readOwn(OwnPlace& o);
     void tend(OwnPlace& o);

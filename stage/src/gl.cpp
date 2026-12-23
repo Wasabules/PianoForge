@@ -89,6 +89,7 @@ void (PF_GLAPI* glShaderSource)(GLuint, GLsizei, const GLchar* const*, const GLi
 void (PF_GLAPI* glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*) = nullptr;
 void (PF_GLAPI* glTexImage3D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*) = nullptr;
 void (PF_GLAPI* glTexImage2DMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean) = nullptr;
+void (PF_GLAPI* glTexSubImage2D)(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*) = nullptr;
 void (PF_GLAPI* glTexParameteri)(GLenum, GLenum, GLint) = nullptr;
 void (PF_GLAPI* glTexParameterf)(GLenum, GLenum, GLfloat) = nullptr;
 void (PF_GLAPI* glUniform1f)(GLint, GLfloat) = nullptr;
@@ -194,6 +195,7 @@ bool loadGL(void* (*get)(const char* name))
     load(glTexImage2D, "glTexImage2D");
     load(glTexImage3D, "glTexImage3D");
     load(glTexImage2DMultisample, "glTexImage2DMultisample");
+    load(glTexSubImage2D, "glTexSubImage2D");
     load(glTexParameteri, "glTexParameteri");
     load(glTexParameterf, "glTexParameterf");
     load(glUniform1f, "glUniform1f");

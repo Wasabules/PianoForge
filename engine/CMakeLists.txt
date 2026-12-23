@@ -8,9 +8,9 @@ add_library(pianoforge_engine STATIC
     src/room.cpp
     src/compressor.cpp
     src/stage_mood.cpp)
-# Not in a browser: the profile from a file, and the shared memories (the feed, the stream look's channel, the 3D piano's).
+# Not in a browser: the profile from a file, and the shared memories (the feed, the stream look's channel, the 3D piano's, a film of it).
 if(NOT EMSCRIPTEN)
-    target_sources(pianoforge_engine PRIVATE src/modal_profile_file.cpp src/audio_feed.cpp src/look_channel.cpp src/stage_channel.cpp)
+    target_sources(pianoforge_engine PRIVATE src/modal_profile_file.cpp src/audio_feed.cpp src/look_channel.cpp src/stage_channel.cpp src/stage_film.cpp)
 endif()
 add_library(pianoforge::engine ALIAS pianoforge_engine)
 # Linked into shared objects too (the VST3 plugin): position-independent code, which Linux and macOS require there.

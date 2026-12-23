@@ -177,6 +177,8 @@ int serve(const std::string& card)
             l.transparent = placed || request.transparent != 0;
             l.placed = placed;
             l.room = request.room;
+            l.music = session.songAt(request.feedFrame);
+            l.clock = clock;
             renderer.dress(l);
             return l;
         };

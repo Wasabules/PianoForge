@@ -20,7 +20,7 @@ the picture changes as you move a dial:
 - **What flies**: petals instead of sparks, more of them, larger, further, slower, in a colour of their own;
 - **What drifts in the air**: snow, bubbles, lanterns, or nothing;
 - **Waves of the strikes**: their force, their thickness, how fast and how long they go, what leaps up where two of them meet;
-- **The place behind**: that of another mood, none, a picture of yours; darker, without colour, turned to other colours, still, out of
+- **The place behind**: that of another mood, none, a picture or a video of yours; darker, without colour, turned to other colours, still, out of
   focus so that the notes stand out;
 - **Lights and colours**: the notes, the bloom, the polish of the keys, a colour for each hand, and up to three lamps.
 
@@ -30,9 +30,18 @@ your own of it: it comes in the list, in the tour of the piano gestures and in *
 For a picture behind the piano: *Place > A picture of yours...* (JPEG or PNG). A copy goes with the mood, 2560 points wide at most,
 written again so that nothing a telephone hides in its photographs, such as where they were taken, goes with it.
 
+For a video: *Place > A video of yours...* (MP4, MOV, MKV, WebM...). It needs FFmpeg, a free program that PianoForge does not bring: *Player >
+Make a video...* says whether it is there and how to have it. A short one, a wood fire or the rain, goes round and round by itself. One that
+lasts as long as a song, from one to fifteen minutes, is taken for a clip: it is in step with the piece in the player, waits when it waits and
+goes back when it goes back. *With the piece* chooses between the two, *Begins at* says which second of the clip the piece starts on, and
+*Its speed* helps when the MIDI file is a little faster or slower than the clip; a file of another tempo altogether will not stay with it. It
+comes at a third of its light, or the notes would be lost in front of it: *Brightness* is there for that. The video
+stays where it is on your computer: the mood only says where, and it is not sent with the mood.
+
 ## 2. Its file
 
-A mood is a folder: `mood.txt`, and `picture.jpg` (or `.png`) and `place.glsl` if it brings them. Yours are beside PianoForge's settings, in
+A mood is a folder: `mood.txt`, and `picture.jpg` (or `.png`) and `place.glsl` if it brings them. `video = /where/it/is.mp4` names a video of
+your computer, for `place = video`. Yours are beside PianoForge's settings, in
 `Moods` (*More... > Its folder*). A `.pfmood` file is that folder in a zip. `mood.txt` can be written by hand, with any text editor: each time it
 is saved, the 3D piano shows it.
 
@@ -98,7 +107,7 @@ power (0 to 100), warmth (-100 a blue sky, 100 a candle), hue (degrees), how muc
 
 | Key | Goes | As made | What it does |
 |---|---|---|---|
-| `place` | a mood, `none`, `picture`, `shader` | `own` | What is seen behind the piano: the mood's own place, that of another one, a plain panel, a picture of yours, or a place that you programmed. |
+| `place` | a mood, `none`, `picture`, `video`, `shader` | `own` | What is seen behind the piano: the mood's own place, that of another one, a plain panel, a picture or a video of yours, or a place that you programmed. |
 | `place-light` | 0 to 200 | 100 | How bright it is. |
 | `place-colour` | 0 to 200 | 100 | How much colour it has: at 0 it is black and white. |
 | `place-hue` | -180 to 180 | 0 | Turns all its colours: a red sea, a green sky. |
@@ -107,7 +116,10 @@ power (0 to 100), warmth (-100 a blue sky, 100 a candle), hue (degrees), how muc
 | `eye` | 0 to 300 | 3 | In a place you programmed: how high one stands, in metres. |
 | `horizon` | 0 to 100 | 30 | In a place you programmed: at what height of the picture its horizon is. |
 | `seen` | 20 to 200 | 80 | In a place you programmed: how much of it is seen, from a long lens to a wide one. |
-| `wander` | 0 to 300 | 100 | In a picture or a place of yours: how much the camera wanders by itself. |
+| `wander` | 0 to 300 | 100 | In a picture, a video or a place of yours: how much the camera wanders by itself. |
+| `video-follows` | `yes`, `no` | `no` | Of a video of yours. No: it plays by itself, and begins again at its end. Yes: it follows the piece, waits when it waits, goes back when it goes back. |
+| `video-start` | -600 to 3600 | 0 | Of a video of yours: which second of it the piece begins at. Under 0, the piece begins first. |
+| `video-speed` | 25 to 400 | 100 | Of a video of yours: how fast it goes, to keep in step with a piece that is a little faster or slower. |
 
 #### Lights and colours
 

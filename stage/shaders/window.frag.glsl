@@ -8,14 +8,24 @@ uniform sampler2D air;
 uniform sampler2D placePicture;
 uniform float bends; // by how much
 uniform float dims;  // how much of its light the place loses there
-uniform vec4 grade;  // as its mood is tuned: how bright it is, how much colour it has, by how much its colours are turned (radians); 1: any of it
+uniform vec4 grade;  // as its mood is tuned: how bright it is, how much colour it has, by how much its colours are turned (radians); 1: any of it, 2: of a picture or a video
 uniform float blur;  // how far from sharp, in heights of the picture
 uniform sampler2D placeSoft; // the same at half its size, and halves of that
 out vec4 colour;
 
+// A picture, or a video, is there as the light that the film's curve makes it of (place_own.glsl): the whites of it are several times
+// as strong as its greys, and a third of that is white still. It is darkened as a picture is, under the curve, and put back.
+vec3 dimmed(vec3 c, float by)
+{
+	c *= 1.05; // (as final.frag.glsl has it)
+	vec3 seen = min(by * c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), vec3(0.92)), a = 2.51 - 2.43 * seen, b = 0.03 - 0.59 * seen;
+	return (sqrt(b * b + 0.56 * a * seen) - b) / (2.1 * a);
+}
 vec3 graded(vec3 c)
 {
-	c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, grade.y), 0.0) * grade.x;
+	bool picture = grade.w > 1.5 && grade.x < 1.0;
+	c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, grade.y), 0.0) * (picture ? 1.0 : grade.x);
+	if (picture) c = dimmed(c, grade.x);
 	float s = sin(grade.z), k = cos(grade.z), third = (1.0 - k) / 3.0, half_ = s * 0.57735;
 	return max(mat3(k + third, third + half_, third - half_, third - half_, k + third, third + half_, third + half_, third - half_, k + third) * c, 0.0); // about the greys
 }

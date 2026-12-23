@@ -53,6 +53,8 @@ Renderer::~Renderer()
     drop(pPicturePlace);
     for (OwnPlace& o : ownPlaces)
         forget(o);
+    for (OwnVideo& o : ownVideos)
+        drop(o);
     for (OwnPicture& o : ownPictures)
         if (o.tex != 0)
             glDeleteTextures(1, &o.tex);
@@ -650,8 +652,11 @@ void Renderer::drawPlace(const Frame& f, const Look& look, double now, const Cam
     // Which: a mood's, one that somebody programmed, or a picture.
     const int which = placeOf(look);
     OwnPlace* const own = which == kOwnShader ? &ownPlace(look.tuned.place) : nullptr;
-    const OwnPicture* const shownThere = which >= kMoods ? ownPicture(look.tuned.picture) : nullptr;
-    PlaceShaders& with = own != nullptr ? own->shown : which == kOwnPicture ? picturePlace() : placeShaders((Mood) which);
+    const OwnVideo* const film = which == kOwnVideo ? ownVideo(look.tuned.picture) : nullptr;
+    const OwnPicture* const still = which >= kMoods && film == nullptr ? ownPicture(look.tuned.picture) : nullptr;
+    const GLuint picture_ = film != nullptr ? film->tex : still != nullptr ? still->tex : 0;
+    const float pictureShape = film != nullptr ? film->shape : still != nullptr ? still->shape : 0.0f;
+    PlaceShaders& with = own != nullptr ? own->shown : which >= kMoods ? picturePlace() : placeShaders((Mood) which);
     const int mood = own != nullptr ? 1000 + own->serial : which, coarse = own != nullptr ? own->coarse : 1;
     FrameBlock b {};
     std::memcpy(&b, shared, std::min(size, sizeof b));
@@ -663,7 +668,7 @@ void Renderer::drawPlace(const Frame& f, const Look& look, double now, const Cam
     const float deep = vp[3] * camera.eye.x + vp[7] * 0.2f + vp[11] * -0.1f + vp[15], high = vp[1] * camera.eye.x + vp[5] * 0.2f + vp[9] * -0.1f + vp[13];
     const float foot = std::clamp(0.5f + 0.5f * high / std::max(deep, 1e-3f), 0.0f, 0.8f), shape = (float) w / (float) h;
     const Scenery& from = f.scenery;
-    PlaceBlock p { { from.eye.x, from.eye.y, from.eye.z, from.tall }, { std::cos(from.turn), std::sin(from.turn), from.level, from.energy }, { foot, shape, shownThere != nullptr ? shownThere->shape : 0.0f, look.tuned.to.wander / 100.0f },
+    PlaceBlock p { { from.eye.x, from.eye.y, from.eye.z, from.tall }, { std::cos(from.turn), std::sin(from.turn), from.level, from.energy }, { foot, shape, pictureShape, look.tuned.to.wander / 100.0f },
                    { from.flash.x, from.flash.y, from.flash.z, from.shown }, {}, {} };
     // What the far away covers: the window and what it may come to show as one sways and turns. How far down goes by steps of
     // the eye's height: following its sway, it would be another picture each time, and drawn whole (some 20 ms).
@@ -746,7 +751,7 @@ void Renderer::drawPlace(const Frame& f, const Look& look, double now, const Cam
     image(shader, "map", 4, with.ground.tex);
     image(shader, "farAway", 5, farther);
     if (which >= kMoods)
-        image(shader, "picture", 6, shownThere != nullptr ? shownThere->tex : 0);
+        image(shader, "picture", 6, picture_);
     glBindVertexArray(emptyVao);
     if (own != nullptr && own->fresh) {
         FrameBlock small = b;
@@ -972,7 +977,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
             glUniform1f(glGetUniformLocation(p, "dims"), behind >= kMoods ? 0.6f : there == Mood::fire ? 0.92f : there == Mood::tide || there == Mood::water ? 0.25f : drawn(there) ? 0.45f : 0.72f);
             const pf::StageMood& to = look.tuned.to;
             const bool graded = to.placeLight != 100.0f || to.placeColour != 100.0f || to.placeHue != 0.0f;
-            glUniform4f(glGetUniformLocation(p, "grade"), to.placeLight / 100.0f, to.placeColour / 100.0f, to.placeHue * 0.01745329f, graded ? 1.0f : 0.0f);
+            glUniform4f(glGetUniformLocation(p, "grade"), to.placeLight / 100.0f, to.placeColour / 100.0f, to.placeHue * 0.01745329f, !graded ? 0.0f : to.place == pf::StageMood::kPicture || to.place == pf::StageMood::kVideo ? 2.0f : 1.0f);
             glUniform1f(glGetUniformLocation(p, "blur"), 0.0004f * std::clamp(to.placeBlur, 0.0f, 100.0f));
             image(p, "placeSoft", 6, placeSoft.tex);
         }

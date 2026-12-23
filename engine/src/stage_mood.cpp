@@ -61,12 +61,15 @@ bool number(const std::string& s, float& out)
     out = (float) ((below ? -v : v) / unit);
     return digits > 0;
 }
-std::string written(float v) // to a tenth
+std::string written(float v, bool hundredths = false) // to a tenth
 {
-    const long tenths = std::lround((double) v * 10.0), whole = std::labs(tenths);
-    std::string s = (tenths < 0 ? "-" : "") + std::to_string(whole / 10);
-    if (whole % 10 != 0)
-        s += "." + std::to_string(whole % 10);
+    const long unit = hundredths ? 100 : 10, all = std::lround((double) v * (double) unit), whole = std::labs(all);
+    std::string s = (all < 0 ? "-" : "") + std::to_string(whole / unit);
+    if (const long rest = whole % unit; rest != 0) {
+        s += (hundredths && rest < 10 ? ".0" : ".") + std::to_string(rest);
+        if (hundredths && rest % 10 == 0)
+            s.pop_back();
+    }
     return s;
 }
 
@@ -85,8 +88,10 @@ std::string wordFor(const StageMoodNumber& n, float v)
     switch (n.kind) {
         case StageMoodNumber::mood: return i < 0 || i >= kStageMoods ? "own" : kStageMoodNames[i];
         case StageMoodNumber::shape: return i < 0 || i >= (int) std::size(kStageMoodShapes) ? "own" : kStageMoodShapes[i];
-        case StageMoodNumber::place: return v == StageMood::kPicture ? "picture" : v == StageMood::kShader ? "shader" : i == 0 ? "none" : i < 0 || i >= kStageMoods ? "own" : kStageMoodNames[i];
+        case StageMoodNumber::place: return v == StageMood::kPicture ? "picture" : v == StageMood::kShader ? "shader" : v == StageMood::kVideo ? "video" : i == 0 ? "none" : i < 0 || i >= kStageMoods ? "own" : kStageMoodNames[i];
         case StageMoodNumber::yes: return v > 0.5f ? "yes" : "no";
+        case StageMoodNumber::seconds:
+        case StageMoodNumber::exact: return written(v, true);
         default: return written(v);
     }
 }
@@ -105,8 +110,8 @@ bool valueOf(const StageMoodNumber& n, const std::string& word, float& out)
             return i >= 0;
         case StageMoodNumber::place:
             i = among(kStageMoodNames, word);
-            out = word == "picture" ? StageMood::kPicture : word == "shader" ? StageMood::kShader : word == "none" ? 0.0f : (float) i;
-            return i >= 0 || word == "own" || word == "none" || word == "picture" || word == "shader";
+            out = word == "picture" ? StageMood::kPicture : word == "shader" ? StageMood::kShader : word == "video" ? StageMood::kVideo : word == "none" ? 0.0f : (float) i;
+            return i >= 0 || word == "own" || word == "none" || word == "picture" || word == "shader" || word == "video";
         case StageMoodNumber::yes:
             out = word == "yes" ? 1.0f : 0.0f;
             return word == "yes" || word == "no";
@@ -176,6 +181,8 @@ bool moodFrom(const std::string& text, StageMoodFile& out, std::string& error)
             m.licence = words(rest, 60);
         else if (key == "about")
             m.about = words(rest, 400);
+        else if (key == "video")
+            m.video = words(rest, sizeof(StageMoodTuned::picture) - 1);
         else {
             const std::string value = trimmed(rest.substr(0, rest.find('#'))); // (a remark may follow a number)
             if (key == "base") {
@@ -209,6 +216,8 @@ std::string textOf(const StageMoodFile& m)
     for (const auto& [key, value] : { std::pair<const char*, const std::string&> { "author", m.author }, { "licence", m.licence }, { "about", m.about } })
         if (const std::string w = words(value, 400); !w.empty())
             text += std::string(key) + " = " + w + "\n";
+    if (const std::string at = words(m.video, sizeof(StageMoodTuned::picture) - 1); !at.empty())
+        text += "video = " + at + "\n";
     text += std::string("base = ") + kStageMoodNames[std::clamp(m.base, 0, kStageMoods - 1)] + "\n";
     const char* part = "";
     changed(m.to, [&](const char* key, const std::string& value) {

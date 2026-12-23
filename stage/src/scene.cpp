@@ -502,7 +502,12 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
     const float mid = 0.5f * kWhiteKeys;
     out.boxes.push_back({ { mid, 0.06f, 0.0f }, 3.0f, { mid + 0.1f, 0.10f, 0.07f }, 0.05f, { 0.30f, 0.008f, 0.016f }, 0, { 0, 0, 0, 0 } });      // the red felt
     out.boxes.push_back({ { mid, -0.35f, -0.60f }, 2.0f, { mid + 6.0f, 0.55f, 0.50f }, 0.05f, { 0.010f, 0.010f, 0.012f }, 0, { 0, 0, 0, 0 } }); // the ledge under the notes
-    out.boxes.push_back({ { mid, -1.35f, 7.10f }, 2.0f, { mid + 6.0f, 0.75f, 0.58f }, 0.14f, { 0.008f, 0.008f, 0.010f }, 0, { 0, 0, 0, 0 } }); // the key slip
+    // The key slip. Over another picture it goes on down, out of sight, and there is a bed under the keys: that picture would be seen
+    // in a strip below the piano, and through the cracks between its keys.
+    const bool over = look.transparent;
+    out.boxes.push_back({ { mid, over ? -4.6f : -1.35f, 7.10f }, 2.0f, { mid + 6.0f, over ? 4.0f : 0.75f, 0.58f }, 0.14f, { 0.008f, 0.008f, 0.010f }, 0, { 0, 0, 0, 0 } });
+    if (over)
+        out.boxes.push_back({ { mid, -1.9f, 3.3f }, 3.0f, { mid + 0.1f, 0.6f, 3.4f }, 0.05f, { 0.0f, 0.0f, 0.0f }, 0, { 0, 0, 0, 0 } });
     for (float side : { -1.0f, 1.0f }) // the cheeks
         out.boxes.push_back({ { mid + side * (mid + 1.55f), -0.35f, 3.3f }, 2.0f, { 1.5f, 1.15f, 4.4f }, 0.16f, { 0.008f, 0.008f, 0.010f }, 0, { 0, 0, 0, 0 } });
 

@@ -21,7 +21,7 @@ cmake --build --preset linux-release --target modal_engine_test   # one target
 ctest --preset linux-release                               # all C++ tests
 ctest --preset linux-release -R modal_engine               # one test (names: velocity_curve, mode_bank, modal_engine,
                                                            # room, sequence, upsampler, limiter, tone, piano_gestures,
-                                                           # audio_feed, stream_look, stage_mood, application_moods, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_program,
+                                                           # audio_feed, stream_look, stage_mood, application_moods, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_program, stage_film (needs FFmpeg, else it skips),
                                                            # obs_overlay, obs_eye, obs_plugin)
 xvfb-run -a ctest --preset linux-release                   # headless Linux: plugin_host needs a display
 build/linux-gcc/app/PianoForgeApp_artefacts/Release/PianoForge
@@ -48,7 +48,7 @@ is used only when the corpus has none.
 App headless modes (see `app/src/Main.cpp`): `--selftest <corpus pass folder> <report>`,
 `--render in.mid out.wav <corpus pass folder> [--engine modal]`, `--check-update <address> <report>`, `--list-audio`,
 `--midi-monitor`, `--moods-check` (the moods' library alone: a ctest), `--ui-snapshots`, `--mirror-check`, `<piece.mid> --window-snapshot <file.png> [seconds] [--window-size
-WxH] [--stage [--customise]]` (the main window, or the 3D piano's, perhaps with the mood's editor open, with the piece playing silently: README's docs/images; run with a scratch HOME and
+WxH] [--stage [--customise]] [--video out.mp4]` (the main window, or the 3D piano's, perhaps with the mood's editor open, or "Make a video" making that file as the settings say, with the piece playing silently: README's docs/images; run with a scratch HOME and
 `PIANOFORGE_AUDIO_FEED` set so that the real settings and the OBS feed stay untouched).
 
 Python tools (three editable packages, one venv at the repo root, Python ≥ 3.11):
@@ -182,7 +182,13 @@ setting usually has to be mirrored in several places:
   the picture (`piano_placement.hpp`, shared with the OBS plugin). `app/src/Stage.cpp` feeds it and starts the
   program when someone asks; it ends by itself. Try it without the application: `pianoforge-stage --midi piece.mid
   --size 1920x1080 --from 12 --seconds 5 --bench`, or `--raw -` into ffmpeg (bgra); `--card intel` picks another
-  card.
+  card. A film (`film.cpp`, `--film out.mp4`): the pictures `serve.cpp` would have shown, through the same `Session`, on a feed of
+  its own that begins ten seconds before (the view, the hands and the mood settled), each written to FFmpeg's input. The application
+  asks for one with a file (`pf::StageFilm`, `stage_film.hpp`; `--job`) and reads lines back (`picture 12 of 900`, `done`,
+  `wrong ...`): `app/src/VideoExport.cpp` renders the sound beside it first, `ui/VideoPanel.cpp` is the window. FFmpeg is never
+  bundled nor linked: a program run without a shell (`child.cpp`), found or said to be missing, its encoders tried in turn
+  (`--film-tools`). A video behind the piano (`video.cpp`, the place `kVideo`) is read by it too, at `Look::music` when it follows the
+  piece, else at `Look::clock`; only files, no address (`PF_ONLY_THIS_FILE`), and never in a mood that is sent.
 - `plugin/` — `EngineRunner.h` is the plugin's copy of that chain (any block size, reports upsampler latency);
   settings are exposed as automatable parameters in `PluginProcessor.cpp`. It reads the application's settings file
   (to find its corpus): both get its location from `app/src/SettingsLocation.h`. VST3 everywhere, AU on macOS, LV2 on
