@@ -121,6 +121,17 @@ int main(int argc, char** argv)
         ask.transparent = transparent ? 1 : 0;
         channel.ask(pf::StageChannel::obs, ask);
     };
+    // Until a picture is as it was asked for. Drawn by the processor beside other work, one may take many seconds: it is asked for
+    // again meanwhile, since the program leaves when nobody does. When none ever comes, there is still something to read.
+    const auto await = [&](const std::function<bool()>& there) {
+        const auto asked = std::chrono::steady_clock::now();
+        while (!there() && code == -1 && std::chrono::steady_clock::now() - asked < 60s)
+            if (!take(0.5)) {
+                play();
+                channel.ask(pf::StageChannel::obs, ask);
+            }
+        pixels.resize(std::max(pixels.size(), (std::size_t) ask.width * ask.height * 4));
+    };
 
     bool here = false;
     for (int i = 0; i < 300 && !here && code == -1; ++i) {
@@ -137,11 +148,10 @@ int main(int argc, char** argv)
     check(here && channel.stageIsHere(), "it draws, and says so");
 
     demand(640, 360, 0.5 * 48000);
-    take(1.0);
-    while (picture.feedFrame != 0.5 * 48000 && take(1.0)) {}
+    await([&] { return picture.feedFrame == 0.5 * 48000; });
     const Colours before = coloursOf(pixels, 640, 0, 200);
     demand(640, 360, 1.3 * 48000);
-    while (picture.feedFrame != 1.3 * 48000 && take(1.0)) {}
+    await([&] { return picture.feedFrame == 1.3 * 48000; });
     const Colours after = coloursOf(pixels, 640, 230, 340);
     check(picture.feedFrame == 1.3 * 48000, "the picture of the instant asked for");
     check(before.blue > 0.5 && before.orange > 0.5, "the notes to come, blue and orange, over the keys");
@@ -150,7 +160,7 @@ int main(int argc, char** argv)
     check(coloursOf(pixels, 640, 180, 190).alpha > 0 && pixels.size() == 640u * 360 * 4, "a picture of the size asked for");
 
     demand(360, 640, 1.3 * 48000, true);
-    while (picture.width != 360 && take(8.0)) {}
+    await([&] { return picture.width == 360; });
     check(picture.width == 360 && picture.height == 640, "another size, upright");
     check(coloursOf(pixels, 360, 0, 200).alpha < 200, "transparent where nothing is, when asked");
 
@@ -159,7 +169,7 @@ int main(int argc, char** argv)
     std::array<double, 9> map {};
     pf::placementMap(ask.piano, map);
     demand(640, 362, 1.3 * 48000, true);
-    while (picture.height != 362 && take(8.0)) {}
+    await([&] { return picture.height == 362; });
     const auto light = [&](int key) { // on a white key, near its front: orange less blue
         const auto at = pf::placed(map, pf::stage::keyX(key) / 52.0, 0.85);
         const std::size_t k = ((std::size_t) (at[1] * 362.0f) * 640 + (std::size_t) (at[0] * 640.0f)) * 4;
@@ -184,7 +194,7 @@ int main(int argc, char** argv)
                 prepared = std::chrono::steady_clock::now();
             std::this_thread::sleep_for(14ms);
         }
-        while (picture.height != tall && take(8.0)) {}
+        await([&] { return picture.height == tall; });
     };
     // The hands: asked for, they are there over the keys, each in its colour, in glass as in a drawn mood; over a real
     // piano, never.
@@ -265,7 +275,7 @@ int main(int argc, char** argv)
             look.lamp = lamp;
             channel.setLook(look);
             demand(640, tall, 1.3 * 48000);
-            while (picture.height != tall && take(8.0)) {}
+            await([&] { return picture.height == tall; });
             for (int i = 1; i <= (hands ? 40 : 3); ++i) {
                 demand(640, tall, (1.3 + i * 0.016) * 48000);
                 take(1.0);
@@ -390,7 +400,7 @@ int main(int argc, char** argv)
     // OBS's pace: a demand each 60th of a second, each answered before the next.
     int answered = 0, exact = 0;
     demand(1280, 720, 0.0);
-    while (picture.width != 1280 && take(8.0)) {}
+    await([&] { return picture.width == 1280; });
     auto next = std::chrono::steady_clock::now();
     for (int i = 1; i <= 120; ++i) {
         next += 16667us;
