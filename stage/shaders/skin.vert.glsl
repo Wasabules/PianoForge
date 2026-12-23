@@ -12,7 +12,6 @@ uniform int which;
 uniform int mirror;
 out vec3 world, n, own;        // own: where it is on the hand itself, open
 out float bent;                // how far the nearest joint of its finger is bent: 0 straight, 1 by a right angle
-out float slender;             // on a long finger (1), on the thumb or the palm (0)
 flat out vec4 raised;          // how far each long finger is up from the palm: its tendon stands out
 out vec4 on;                   // skin
 out vec3 near, through;        // the notes' light on it, and what of it comes through the flesh
@@ -55,7 +54,6 @@ void main()
 	on = skin / 4096.0;
 	int b = int(bones[0] + 0.5), f0 = b >= 6 && b < 21 ? 4 * ((b - 6) / 3) : 4;
 	bent = 1.0 - clamp(on.x < 1.5 ? dot(way(f0), way(f0 + 1)) : dot(way(f0 + 1), way(f0 + 2)), 0.0, 1.0);
-	slender = b >= 9 && b < 21 ? 1.0 : 0.0;
 	for (int f = 0; f < 4; f++) raised[f] = smoothstep(-0.40, 0.15, dot(way(4 * f + 4), hands[which].back.xyz));
 	world = vec3(dot(x, p), dot(y, p), dot(z, p));
 	n = normalize(vec3(dot(x.xyz, m), dot(y.xyz, m), dot(z.xyz, m)));

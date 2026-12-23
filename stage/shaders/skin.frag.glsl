@@ -7,7 +7,7 @@ in vec3 world, n, own;
 in vec4 on;
 in vec3 near, through;
 in vec3 open;
-in float bent, slender;
+in float bent;
 flat in vec4 raised;
 uniform sampler2D notesPicture;
 uniform sampler3D cloud;
@@ -137,24 +137,15 @@ void main()
 	c_ += through * vec3(0.75, 0.16, 0.07) * smoothstep(0.4, 2.6, on.x) * 0.55 * (0.35 + 0.65 * fair); // a finger before a note, lit red
 	c_ += tint * vec3(1.0, 0.45, 0.35) * open.z * 0.05 * look.w;
 
-	if (mood.x > 9.5) { // drawn, as on a cel: two tones and a line
-		float t = smoothstep(0.42, 0.47, max((dot(smooth_, lampWay) + 0.15) / 1.15, 0.0) * dark);
-		vec3 flat_ = mix(albedo, skinColour.rgb, 0.35);
-		c_ = flat_ * mix(vec3(0.20, 0.155, 0.20), vec3(0.47, 0.45, 0.43), t) + albedo * near * 0.9 + tint * open.z * 0.10 * look.w;
-		c_ += flat_ * 0.25 * smoothstep(0.955, 0.97, dot(smooth_, lampWay)) * dark * slender * smoothstep(0.02, 0.35, on.x); // (on the fingers: on the back of the hand, each hollow of the scan made a scratch of it)
-		c_ *= 1.0 - 0.45 * clamp(folds * 0.28 + groove, 0.0, 1.0);
-		c_ = mix(c_, flat_ * vec3(0.10, 0.06, 0.07), smoothstep(0.38, 0.24, -dot(smooth_, v)) * 0.9);
-	} else {
-		float nv = max(-dot(v, m), 0.02), wet = mix(0.70 + 0.50 * a.b, 1.0, nail) * (1.0 - 0.5 * clamp(folds, 0.0, 1.0));
-		c_ += mirrored(notesPicture, world, reflect(v, m), mix(0.45, 0.16, nail)) * min(fresnel(nv, mix(0.028, 0.045, nail)), 0.30) * wet * (0.25 + 0.75 * open.x);
-		float dull = mix(0.50, 0.24, nail), oily = mix(0.31, 0.12, nail), some = mix(0.13, 0.45, nail);
-		for (int i = 0; i < 2; i++) {
-			vec3 to = i == 0 ? lampWay : windowWay, h = normalize(to - v);
-			float nl = max(dot(m, to), 0.0), nh = max(dot(m, h), 0.0), f = fresnel(max(dot(to, h), 0.0), mix(0.028, 0.045, nail));
-			vec3 of = i == 0 ? vec3(1.10, 1.0, 0.92) * 1.0 * dark : vec3(0.92, 0.98, 1.08) * 0.62 * open.x;
-			c_ += of * f * wet * ((1.0 - some) * shine(nh, nl, nv, dull) + some * shine(nh, nl, nv, oily));
-		}
-		c_ += albedo * vec3(1.0, 0.92, 0.88) * pow(1.0 - nv, 3.0) * 0.10 * open.x; // the down on it, seen edgewise
+	float nv = max(-dot(v, m), 0.02), wet = mix(0.70 + 0.50 * a.b, 1.0, nail) * (1.0 - 0.5 * clamp(folds, 0.0, 1.0));
+	c_ += mirrored(notesPicture, world, reflect(v, m), mix(0.45, 0.16, nail)) * min(fresnel(nv, mix(0.028, 0.045, nail)), 0.30) * wet * (0.25 + 0.75 * open.x);
+	float dull = mix(0.50, 0.24, nail), oily = mix(0.31, 0.12, nail), some = mix(0.13, 0.45, nail);
+	for (int i = 0; i < 2; i++) {
+		vec3 to = i == 0 ? lampWay : windowWay, h = normalize(to - v);
+		float nl = max(dot(m, to), 0.0), nh = max(dot(m, h), 0.0), f = fresnel(max(dot(to, h), 0.0), mix(0.028, 0.045, nail));
+		vec3 of = i == 0 ? vec3(1.10, 1.0, 0.92) * 1.0 * dark : vec3(0.92, 0.98, 1.08) * 0.62 * open.x;
+		c_ += of * f * wet * ((1.0 - some) * shine(nh, nl, nv, dull) + some * shine(nh, nl, nv, oily));
 	}
+	c_ += albedo * vec3(1.0, 0.92, 0.88) * pow(1.0 - nv, 3.0) * 0.10 * open.x; // the down on it, seen edgewise
 	colour = vec4(c_ * there, there);
 }

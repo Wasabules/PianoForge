@@ -189,7 +189,7 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     handsOf.addItem("of skin", 2);
     handsOf.setSelectedId(stage.get(Stage::Setting::handsOf) > 0.5 ? 2 : 1, juce::dontSendNotification);
     handsOf.setTooltip("What the hands are made of: glass with light in its bones, that each mood makes its own; or skin, with its nails and the "
-                       "folds of its joints, lit by the notes (as on an animated film's cel in the moods that are drawn)");
+                       "folds of its joints, lit by the notes");
     handsOf.onChange = [this] {
         stage.set(Stage::Setting::handsOf, handsOf.getSelectedId() - 1.0);
         showHands();

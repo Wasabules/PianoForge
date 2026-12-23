@@ -283,9 +283,8 @@ says how hard.
 *Hands* adds two hands that play what is heard, *of skin* or *of glass*. Of skin, they have their nails, the folds of their
 joints, their veins, and their tendons, that stand out as a finger goes up; the notes light them, and a finger before a
 bright note reddens at its edge. The colour beside them opens a palette of twelve skins, from porcelain to ebony, with two
-dials for one of your own: how deep it is, and what it leans to, rose, gold or olive. In the drawn moods they are drawn too,
-in two tones and a line. Of glass, light runs up their bones at each strike and each mood makes them of something else; the
-slider goes from clear glass to full hands.
+dials for one of your own: how deep it is, and what it leans to, rose, gold or olive. Of glass, light runs up their bones at
+each strike and each mood makes them of something else; the slider goes from clear glass to full hands.
 
 The notes of a file or of the autopilot are known in advance, whether they are shown falling or rising. Each hand plays what
 is written on its staff, but for the few notes that would send it over the other one: that one, already there, takes them

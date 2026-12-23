@@ -231,10 +231,11 @@ int main(int argc, char** argv)
         check(std::abs(asked.blue - none.blue) < 0.3 && std::abs(asked.orange - none.orange) < 0.3, "and none over a real piano, where the player's are");
         ask.placed = 0;
     }
-    // Of skin: the colour of flesh over the keys. And each way of smoothing draws.
+    // Of skin: the colour of flesh over the keys, in a drawn mood too. And each way of smoothing draws.
     {
-        const auto drawnWith = [&](float flesh, float smoothing, std::uint32_t tall) {
+        const auto drawnWith = [&](float flesh, float smoothing, std::uint32_t tall, float mood = 0) {
             pf::StageLook look;
+            look.mood = mood;
             look.pitch = 42;
             look.hands = flesh < 0 ? 0.0f : 60.0f;
             look.flesh = std::max(0.0f, flesh);
@@ -242,8 +243,8 @@ int main(int argc, char** argv)
             channel.setLook(look);
             demand(640, tall, 1.3 * 48000);
             while (picture.height != tall && take(2.0)) {}
-            for (int i = 1; i <= 40; ++i) {
-                demand(640, tall, (1.3 + i * 0.016) * 48000);
+            for (int i = 1; i <= (mood > 0 ? 130 : 40); ++i) { // (one mood turns into another in a second and a half)
+                demand(640, tall, (1.3 + std::min(i, 40) * 0.016) * 48000);
                 take(1.0);
                 std::this_thread::sleep_for(14ms);
             }
@@ -260,6 +261,10 @@ int main(int argc, char** argv)
             std::printf("       of the colour of flesh, smoothing %d: %.1f %% (without hands %.1f)\n", s, skin, none);
             check(skin > none + 5.0, ("hands of skin, smoothing " + std::to_string(s)).c_str());
         }
+        constexpr int kTide = 13; // (blue all over: the keys of others are the colour of flesh)
+        const double bare = drawnWith(-1, 1, 512, kTide), skin = drawnWith(1, 1, 514, kTide);
+        std::printf("       in the mood \"%s\": %.1f %% (without hands %.1f)\n", pf::stage::kMoodNames[kTide], skin, bare);
+        check(skin > bare + 5.0, "and in a drawn mood");
     }
     {
         pf::StageLook look;
