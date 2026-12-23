@@ -46,6 +46,13 @@ void settle(std::array<Reach, 5>& fingers, const Pose& pose, const std::array<fl
 Vec3 rootOf(int finger, const Pose& pose) noexcept;
 Vec3 tipAt(int finger, const Pose& pose, Reach reach, float y) noexcept;
 Reach reachOf(int finger, const Pose& pose, Vec3 tip) noexcept;
+/// A finger's joints from its root to its tip, which is there, or as near as it reaches.
+std::array<Vec3, 4> jointsOf(int finger, const Pose& pose, Vec3 tip) noexcept;
+/// How high the thumb's tip may be over the place where it is before it touches a finger, coming up from `lowest`: what is over a
+/// thumb that passes under the hand (kNoRoof: nothing up to where it is).
+inline constexpr float kNoRoof = 9.0f;
+inline constexpr float kBeside = 0.85f; // (its tip so far aside of a finger, seen from above, no part of it is under that finger)
+float roofOver(const Pose& pose, const std::array<Vec3, 5>& tips, float lowest) noexcept;
 /// Where along the keys the elbow goes with a hand there: half of the way with it, from the body before the middle of the
 /// keyboard; and which way the hand points then, on where the forearm goes, when nothing asks for another.
 float elbowAt(float x, int side) noexcept;
@@ -133,8 +140,9 @@ private:
     struct Step { Grip grip; double cost = 0; int parent = -1; std::array<std::int8_t, 12> fingers {}; };
     /// The gesture at one instant: where the hand is and how it is held, each finger from it. `wrist`: how much higher than its
     /// knuckles ask; `ready`: how high its free fingers wait (0: near the keys), when nobody knows which one comes next, and `next`,
-    /// the one that seems to (-1: none does).
-    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0, wrist = 0, ready = 0; int next = -1; std::array<posture::Reach, 5> fingers {}; };
+    /// the one that seems to (-1: none does). `roof`: how high over its knuckles the thumb may go, that passes
+    /// under the others.
+    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0, wrist = 0, ready = 0, roof = posture::kNoRoof; int next = -1; std::array<posture::Reach, 5> fingers {}; };
     /// The hand in the air between two strokes.
     struct Flight { double from = 0, to = 0; float height = 0; };
 
@@ -162,6 +170,9 @@ private:
     Moment reach(double now) const { return reach(now, Way()); }
     Moment reach(double now, const Way& beside) const;         // without a gesture: where the hand should be
     Aim aimOf(const Moment& m, double now, double rate) const; // with what rises and falls
+    float roofAt(const Aim& aim) const;                        // over its thumb, as it is there (from its knuckles' height)
+    float roofAlong(const Aim& from, const Aim& to) const;     // or all the way from there to here
+    void passUnder();
 
     int side; // 1: right; -1: left, seen in the mirror
     std::size_t width;

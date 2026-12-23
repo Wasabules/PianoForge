@@ -266,6 +266,9 @@ float tuckedIn(const posture::Pose& p, float length, float room)
     return std::min(std::asin(std::clamp((room - root.x) / far, -0.95f, 0.95f)) + p.yaw, 0.45f);
 }
 
+/// How low a free thumb goes: by the keys, over the black ones where they are.
+float lowestAt(float z) noexcept { return kTipFlesh[0] + 0.03f + kBlackTop * ease((4.55f - z) / 0.7f); }
+
 /// Fingertips brought to where such a hand has them (posture::settle): one that would not leave its key, or be on it already,
 /// and cannot, comes with the hand. It slides along its key if that is enough, else it lets it go. x as the hand sees it;
 /// `touches`: how much each is on its key.
@@ -955,8 +958,85 @@ void HandPlan::finish(Making& m)
         to.wrist = bowed[i];
         to.elbow = elbow[i];
         to.over = ways.empty() ? 0.0f : ways[i].over;
+        to.roof = posture::kNoRoof;
         for (std::size_t f = 0; f < 5; ++f)
             to.fingers[f] = { aside[f][i], reach[f][i] };
+    }
+    passUnder();
+}
+
+float HandPlan::roofAt(const Aim& aim) const
+{
+    posture::Pose own = aim.pose; // (as the hand sees it)
+    std::array<Vec3, 5> tips = aim.tips;
+    own.x *= (float) side;
+    for (Vec3& t : tips)
+        t.x *= (float) side;
+    const float roof = posture::roofOver(own, tips, std::min(tips[0].y, lowestAt(tips[0].z)));
+    return roof < posture::kNoRoof ? roof - own.y : roof;
+}
+
+float HandPlan::roofAlong(const Aim& from, const Aim& to) const
+{
+    constexpr int kParts = 4;
+    float least = posture::kNoRoof;
+    for (int i = 1; i <= kParts; ++i) {
+        const float s = (float) i / (float) kParts;
+        Aim a = to;
+        const auto part = [s](float& v, float was) { v = mix(was, v, s); };
+        part(a.pose.x, from.pose.x);
+        part(a.pose.y, from.pose.y);
+        part(a.pose.z, from.pose.z);
+        part(a.pose.yaw, from.pose.yaw);
+        part(a.pose.pitch, from.pose.pitch);
+        part(a.pose.roll, from.pose.roll);
+        part(a.pose.open, from.pose.open);
+        for (std::size_t f = 0; f < 5; ++f) {
+            part(a.tips[f].x, from.tips[f].x);
+            part(a.tips[f].y, from.tips[f].y);
+            part(a.tips[f].z, from.tips[f].z);
+        }
+        a.tips[0].y = std::max(from.tips[0].y, to.tips[0].y);
+        least = std::min(least, roofAt(a));
+    }
+    return least;
+}
+
+/// The thumb passes under the others, never through one: a hand that goes over it, or that it goes under, keeps it by the keys,
+/// and it goes up for its next strike once it is out. So, how high it may go, a little before and a little after it has to be so.
+void HandPlan::passUnder()
+{
+    const std::size_t count = moments.size();
+    std::vector<float> roof(count, posture::kNoRoof);
+    bool any = false;
+    for (std::size_t i = 0; i < count; i += 2) { // (what is about a moment counts for it: every other one is enough)
+        // (most of the time it is plainly beside the index, seen from above)
+        const Moment& m = moments[i];
+        const posture::Reach &thumb = m.fingers[0], &index = m.fingers[1];
+        const Vec3 root = posture::knuckleOf(0, m.open), other = posture::knuckleOf(1, m.open);
+        const float far = std::sqrt(std::max(1.0f, thumb.length * thumb.length - 1.2f));
+        const float x = root.x + far * std::sin(thumb.aside) - other.x, z = root.z - far * std::cos(thumb.aside) - other.z;
+        if (x * std::cos(index.aside) + z * std::sin(index.aside) < -posture::kBeside - 0.05f)
+            continue;
+        roof[i] = roofAt(aimOf(m, origin + kStep * (double) i, 1.0));
+        any = any || roof[i] < posture::kNoRoof;
+    }
+    if (!any)
+        return;
+    constexpr std::size_t kAbout = 3; // moments
+    constexpr float kEven[2 * kAbout + 1] = { 1 / 64.0f, 6 / 64.0f, 15 / 64.0f, 20 / 64.0f, 15 / 64.0f, 6 / 64.0f, 1 / 64.0f };
+    constexpr float kHigh = 1.0f; // (higher than a thumb goes over its hand)
+    std::vector<float> least(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        least[i] = kHigh;
+        for (std::size_t k = i > kAbout ? i - kAbout : 0; k <= std::min(count - 1, i + kAbout); ++k)
+            least[i] = std::min(least[i], roof[k]);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        float even = 0.0f;
+        for (std::size_t k = 0; k <= 2 * kAbout; ++k)
+            even += kEven[k] * least[(std::size_t) std::clamp((std::ptrdiff_t) (i + k) - (std::ptrdiff_t) kAbout, (std::ptrdiff_t) 0, (std::ptrdiff_t) count - 1)];
+        moments[i].roof = even;
     }
 }
 
@@ -1006,6 +1086,7 @@ HandPlan::Moment HandPlan::momentAt(double now) const
     m.over = between([](const Moment& k) { return k.over; });
     m.elbow = between([](const Moment& k) { return k.elbow; });
     m.wrist = between([](const Moment& k) { return k.wrist; });
+    m.roof = between([](const Moment& k) { return k.roof; });
     for (std::size_t f = 0; f < 5; ++f)
         m.fingers[f] = { between([f](const Moment& k) { return k.fingers[f].aside; }), between([f](const Moment& k) { return k.fingers[f].length; }) };
     return m;
@@ -1013,8 +1094,11 @@ HandPlan::Moment HandPlan::momentAt(double now) const
 
 HandPlan::Aim HandPlan::at(double now, double rate) const
 {
-    if (!done.empty())
-        return aimOf(moments.empty() ? reach(now) : momentAt(now), now, rate);
+    if (!done.empty()) {
+        Aim a = aimOf(moments.empty() ? reach(now) : momentAt(now), now, rate);
+        a.tips[0].y = std::min(a.tips[0].y, a.pose.y + roofAt(a)); // (slower or faster than it is written, the fingers' strokes are not where they were foreseen)
+        return a;
+    }
     Aim none;
     none.age.fill(100.0f);
     return none;
@@ -1102,6 +1186,8 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
             const float top = from + std::min(0.11f, 0.7f * (falls - from));
             up = std::max(up, n.raise * std::min(1.0f, (falls - from) / 0.06f) * sprung((age - from) / (top - from)) * (1.0f - 0.18f * clamp01((age - top) / std::max(0.01f, falls - top))));
         }
+        if (f == 0) // (under another finger the thumb goes no higher than lets it pass)
+            up = std::min(up, std::max(p.y + m.roof, lowestAt(depth)) - rest[o]);
         // (It is the knuckle that takes it up, its two last joints staying as they are, a hair straighter: it is seen from above, where
         // a finger that curls as it rises does not seem to. The thumb turns about its root, straight.)
         posture::Reach raised = m.fingers[o];
@@ -1370,6 +1456,9 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
         spring(moment.fingers[f].aside, to.fingers[f].aside, speed[6 + 2 * f], 46.0f);
         spring(moment.fingers[f].length, to.fingers[f].length, speed[7 + 2 * f], 46.0f);
     }
+    // Its thumb goes under the others all the way from where it is to where it will be, and up again once it is out.
+    const float roof = plan.roofAlong(shown, plan.aimOf(to, now, 1.0));
+    moment.roof = std::min(roof, moment.roof + 30.0f * step);
     HandPlan::Aim a = plan.aimOf(moment, now, 1.0);
     const float carried[2] = { a.pose.x - shown.pose.x, a.pose.z - shown.pose.z };
     for (std::size_t f = 0; f < 5; ++f) { // (nobody told it what was coming: a finger is on its key in two or three pictures)
@@ -1389,6 +1478,7 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
     settle(own, a.tips, a.holds);
     for (Vec3& t : a.tips)
         t.x *= side;
+    a.tips[0].y = std::min(a.tips[0].y, a.pose.y + plan.roofAt(a));
     a.presence = shown.presence + std::clamp(a.presence - shown.presence, -(float) dt / 0.8f, (float) dt / 0.35f);
     return shown = a;
 }

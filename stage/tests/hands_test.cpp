@@ -94,18 +94,33 @@ float bentAt(const HandShape& s, std::size_t f, std::size_t joint)
     const float along = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
     return std::acos(std::clamp(along / (std::hypot(u[0], u[1], u[2]) * std::hypot(v[0], v[1], v[2])), -1.0f, 1.0f)) * 57.3f;
 }
+/// Between two round bones, from flesh to flesh (negative: one in the other).
+float between(const HandShape::Point& a0, const HandShape::Point& a1, const HandShape::Point& b0, const HandShape::Point& b1)
+{
+    const auto from = [](const HandShape::Point& a, const HandShape::Point& b) { return Vec3 { b[0] - a[0], b[1] - a[1], b[2] - a[2] }; };
+    const auto dot = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const Vec3 u = from(a0, a1), v = from(b0, b1), w = from(b0, a0);
+    const float a = std::max(1e-9f, dot(u, u)), b = dot(u, v), c = std::max(1e-9f, dot(v, v)), d = dot(u, w), e = dot(v, w);
+    float i = std::clamp((b * e - c * d) / std::max(1e-9f, a * c - b * b), 0.0f, 1.0f), j = (b * i + e) / c;
+    if (j < 0.0f || j > 1.0f) {
+        j = std::clamp(j, 0.0f, 1.0f);
+        i = std::clamp((b * j - d) / a, 0.0f, 1.0f);
+    }
+    return std::hypot(w.x + i * u.x - j * v.x, w.y + i * u.y - j * v.y, w.z + i * u.z - j * v.z) - (a0[3] + i * (a1[3] - a0[3])) - (b0[3] + j * (b1[3] - b0[3]));
+}
 /// What makes a hand look broken, by how much each is past what a pianist's does (0: it is not), from its joints alone and
-/// seen from above, as whoever plays sees it. In degrees, but for the fingers in each other (keys).
+/// seen from above, as whoever plays sees it. In degrees, but for the fingers in each other, and the thumb in one of them (keys).
 enum Fault : std::size_t {
     kTurned,   // a finger that goes another way than its hand: an index past 26 toward the thumb, 14 the other way...
     kSplayed,  // two long fingers more open than they can
     kInOther,  // a finger over its neighbour, or in it
     kFolded,   // a long finger folded in two
     kThumb,    // a thumb broken at one of its joints
+    kThrough,  // or that goes through a finger, instead of under it, by more than 2 mm
     kWrist,    // a hand that goes another way than its forearm, by more than 25
     kFaults
 };
-constexpr const char* kNames[kFaults] = { "a finger turned aside", "two too far apart", "one in the other", "one folded in two", "a broken thumb", "a wrist bent sideways" };
+constexpr const char* kNames[kFaults] = { "a finger turned aside", "two too far apart", "one in the other", "one folded in two", "a broken thumb", "a thumb through a finger", "a wrist bent sideways" };
 std::array<float, kFaults> faultsOf(const HandShape& s, float side)
 {
     std::array<float, kFaults> by {};
@@ -138,26 +153,18 @@ std::array<float, kFaults> faultsOf(const HandShape& s, float side)
             }
     }
     by[kThumb] = std::max({ 0.0f, bentAt(s, 0, 1) - 42.0f, bentAt(s, 0, 2) - 34.0f });
+    // (from the middle of its second bone: before it is the web that ties it to the hand)
+    const auto &knuckle = s.fingers[0][1], &joint = s.fingers[0][2], &tip = s.fingers[0][3];
+    const HandShape::Point half { 0.5f * (knuckle[0] + joint[0]), 0.5f * (knuckle[1] + joint[1]), 0.5f * (knuckle[2] + joint[2]), 0.5f * (knuckle[3] + joint[3]) };
+    for (std::size_t f = 1; f < 5; ++f)
+        for (std::size_t j = 0; j < 3; ++j)
+            by[kThrough] = std::max(by[kThrough], -0.085f - std::min(between(half, joint, s.fingers[f][j], s.fingers[f][j + 1]), between(joint, tip, s.fingers[f][j], s.fingers[f][j + 1])));
     const float arm = std::atan2(side * (s.arm[0][0] + s.arm[1][0] - s.arm[2][0] - s.arm[3][0]), s.arm[2][2] + s.arm[3][2] - s.arm[0][2] - s.arm[1][2]);
     by[kWrist] = std::max(0.0f, std::fabs(std::atan2(side * hx, -hz) - arm) * 57.3f - 25.0f);
     return by;
 }
 
-/// Between two round bones, from flesh to flesh (negative: one in the other).
-float between(const HandShape::Point& a0, const HandShape::Point& a1, const HandShape::Point& b0, const HandShape::Point& b1)
-{
-    const auto from = [](const HandShape::Point& a, const HandShape::Point& b) { return Vec3 { b[0] - a[0], b[1] - a[1], b[2] - a[2] }; };
-    const auto dot = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
-    const Vec3 u = from(a0, a1), v = from(b0, b1), w = from(b0, a0);
-    const float a = std::max(1e-9f, dot(u, u)), b = dot(u, v), c = std::max(1e-9f, dot(v, v)), d = dot(u, w), e = dot(v, w);
-    float i = std::clamp((b * e - c * d) / std::max(1e-9f, a * c - b * b), 0.0f, 1.0f), j = (b * i + e) / c;
-    if (j < 0.0f || j > 1.0f) {
-        j = std::clamp(j, 0.0f, 1.0f);
-        i = std::clamp((b * j - d) / a, 0.0f, 1.0f);
-    }
-    return std::hypot(w.x + i * u.x - j * v.x, w.y + i * u.y - j * v.y, w.z + i * u.z - j * v.z) - (a0[3] + i * (a1[3] - a0[3])) - (b0[3] + j * (b1[3] - b0[3]));
-}
-/// The same between two hands, their arms with them.
+/// Between two hands, from flesh to flesh, their arms with them.
 float between(const HandShape& a, const HandShape& b)
 {
     const auto bones = [](const HandShape& s) {
@@ -258,7 +265,7 @@ struct Movement {
     /// `leave`: percentages of the pictures that a thumb may look broken in, and a hand be in the other.
     bool whole(double thumb, double in) const
     {
-        return faults[kTurned] < 0.2 && faults[kSplayed] < 0.2 && faults[kInOther] < 0.5 && faults[kFolded] < 0.8 && faults[kThumb] < thumb && faults[kWrist] < 0.8 && stacked < 0.5 && through < in;
+        return faults[kTurned] < 0.2 && faults[kSplayed] < 0.2 && faults[kInOther] < 0.5 && faults[kFolded] < 0.8 && faults[kThumb] < thumb && faults[kThrough] < 0.02 && faults[kWrist] < 0.8 && stacked < 0.5 && through < in;
     }
 };
 /// A knuckle from one picture to the next.
@@ -491,6 +498,43 @@ int main(int argc, char** argv)
             last = x;
         }
         check(back < 0.25f && quickest < 16.0f, "its hand gliding along (at most " + std::to_string(quickest) + " keys a second, " + std::to_string(back) + " of a key back in all)");
+    }
+    // The thumb goes under the others, never through one, at whatever speed the piece is played (how high it may go then is reckoned
+    // for the speed it is written at): a scale up and down, and a left hand's wide figure, its index over the thumb.
+    {
+        std::vector<Note> notes = scaleAt(0.12);
+        const double until = notes.back().end;
+        constexpr std::array figure { 40, 47, 52, 56, 52, 47 };
+        for (std::size_t i = 0; 1.0 + 0.143 * (double) i < until; ++i)
+            notes.push_back({ 1.0 + 0.143 * (double) i, 1.143 + 0.143 * (double) i, (std::uint8_t) figure[i % 6], 80, Hand::left });
+        std::sort(notes.begin(), notes.end(), [](const Note& a, const Note& b) { return a.start < b.start; });
+        std::string deepest;
+        bool under = true;
+        for (Hand which : { Hand::left, Hand::right }) {
+            const float side = which == Hand::right ? 1.0f : -1.0f;
+            HandPlan plan(which);
+            plan.set(notes);
+            LiveHand live(which);
+            std::array<float, 4> in {}; // at half the speed, as written, at twice the speed, and live
+            for (double t = 0.0; t < until; t += 1.0 / 60.0) {
+                constexpr std::array rates { 0.5, 1.0, 2.0 };
+                for (std::size_t k = 0; k < rates.size(); ++k)
+                    in[k] = std::max(in[k], faultsOf(shapeOf(plan.at(t, rates[k]), which, t), side)[kThrough]);
+                std::vector<Note> now;
+                for (Note n : notes)
+                    if (n.start <= t) {
+                        n.end = n.end > t ? n.start - 1.0 : n.end;
+                        now.push_back(n);
+                    }
+                live.follow(now);
+                in[3] = std::max(in[3], faultsOf(shapeOf(live.at(t, 1.0 / 60.0), which, t), side)[kThrough]);
+            }
+            for (float v : in) {
+                under = under && v <= 0.0f;
+                deepest += " " + std::to_string((int) std::lround(23.5f * v));
+            }
+        }
+        check(under, "the thumb passes under the others, never through one (mm, slower, as written, faster, live):" + deepest);
     }
     // Struck, not laid down: a finger comes from as high as a pianist's (26 mm the thumb, 22 the ring finger, the more the faster:
     // Dalla Bella and Palmer, 2011) and a little higher, being seen from further away, and falls on its key.

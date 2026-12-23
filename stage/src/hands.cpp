@@ -76,6 +76,19 @@ void bend(const Vec3& root, Vec3& tip, const float* bones, float together, const
     joints = { root, put(bones[0], 0.0f), put(x1, y1), tip };
 }
 
+/// Between two round bones, from flesh to flesh (negative: one in the other).
+float gap(const Vec3& a0, const Vec3& a1, float ra0, float ra1, const Vec3& b0, const Vec3& b1, float rb0, float rb1)
+{
+    const Vec3 u = a1 - a0, v = b1 - b0, w = a0 - b0;
+    const float a = std::max(1e-9f, dot(u, u)), b = dot(u, v), c = std::max(1e-9f, dot(v, v)), d = dot(u, w), e = dot(v, w);
+    float i = clamp01((b * e - c * d) / std::max(1e-9f, a * c - b * b)), j = (b * i + e) / c;
+    if (j < 0.0f || j > 1.0f) {
+        j = clamp01(j);
+        i = clamp01((b * j - d) / a);
+    }
+    return length(w + u * i - v * j) - mix(ra0, ra1, i) - mix(rb0, rb1, j);
+}
+
 } // namespace
 
 // --- What a hand reaches --------------------------------------------------------------------------------------------------
@@ -162,6 +175,65 @@ Reach reachOf(int finger, const Pose& pose, Vec3 tip) noexcept
     return { std::atan2(way.x, -way.z) + pose.yaw, length(way) };
 }
 
+std::array<Vec3, 4> jointsOf(int finger, const Pose& pose, Vec3 tip) noexcept
+{
+    const Axes axes = axesOf(pose);
+    const Vec3 out = finger == 0 ? unit(axes.right * -1.0f + axes.up * 0.55f) : unit(axes.up + axes.right * (0.10f * ((float) finger - 2.0f)));
+    std::array<Vec3, 4> joints;
+    bend(placeOf(pose, axes, knuckleOf(finger, pose.open)), tip, kBones[finger], finger == 0 ? 0.5f : 0.35f, out, joints);
+    return joints;
+}
+
+float roofOver(const Pose& pose, const std::array<Vec3, 5>& tips, float lowest) noexcept
+{
+    constexpr float kClear = 0.07f; // between two skins that pass by each other
+    // The fingers near it, seen from above.
+    std::array<std::array<Vec3, 4>, 4> over;
+    std::array<int, 4> which {};
+    int many = 0;
+    const Vec3 tip = tips[0];
+    for (int f = 1; f < 5; ++f) {
+        const Vec3 root = rootOf(f, pose), way = tips[(std::size_t) f] - root;
+        const float far = std::max(1e-3f, std::hypot(way.x, way.z)), aside = ((tip.x - root.x) * way.z - (tip.z - root.z) * way.x) / far;
+        if (aside > kBeside && f == 1) // (beside the index: no finger is over it)
+            return kNoRoof;
+        if (aside < kBeside) {
+            over[(std::size_t) many] = jointsOf(f, pose, tips[(std::size_t) f]);
+            which[(std::size_t) many++] = f;
+        }
+    }
+    const auto free = [&](float y) {
+        const std::array<Vec3, 4> thumb = jointsOf(0, pose, { tip.x, y, tip.z });
+        // (from the middle of its second bone: before it is the web that ties it to the hand)
+        const std::array<Vec3, 3> own { (thumb[1] + thumb[2]) * 0.5f, thumb[2], thumb[3] };
+        const std::array<float, 3> flesh { 0.5f * (kFlesh[0][1] + kFlesh[0][2]), kFlesh[0][2], kFlesh[0][3] };
+        for (std::size_t k = 0; k < (std::size_t) many; ++k)
+            for (std::size_t i = 0; i < 2; ++i)
+                for (std::size_t j = 0; j < 3; ++j) {
+                    const float* round = kFlesh[which[k]];
+                    if (gap(own[i], own[i + 1], flesh[i], flesh[i + 1], over[k][j], over[k][j + 1], round[j], round[j + 1]) < kClear)
+                        return false;
+                }
+        return true;
+    };
+    // Up from the keys, until it touches one.
+    float low = lowest, high = lowest;
+    constexpr float kStep = 0.16f;
+    if (!free(lowest))
+        return lowest;
+    do {
+        low = high;
+        if (low >= tip.y)
+            return kNoRoof;
+        high = std::min(tip.y, low + kStep);
+    } while (free(high));
+    for (int i = 0; i < 4; ++i) {
+        const float middle = 0.5f * (low + high);
+        (free(middle) ? low : high) = middle;
+    }
+    return low;
+}
+
 namespace {
 constexpr float kForearm = 14.5f; // from the knuckles to the elbow, toward the player
 } // namespace
@@ -204,11 +276,8 @@ HandShape shapeOf(const HandPlan::Aim& aim, Hand which, double clock)
     const Vec3 r = axes.right, u = axes.up;
     const auto put = [&](Vec3 p) { return placeOf(pose, axes, p); };
     std::array<std::array<Vec3, 4>, 5> joints;
-    for (std::size_t f = 0; f < 5; ++f) {
-        Vec3 tip { side * aim.tips[f].x, aim.tips[f].y, aim.tips[f].z };
-        const Vec3 out = f == 0 ? unit(r * -1.0f + u * 0.55f) : unit(u + r * (0.10f * ((float) f - 2.0f)));
-        bend(put(posture::knuckleOf((int) f, pose.open)), tip, kBones[f], f == 0 ? 0.5f : 0.35f, out, joints[f]);
-    }
+    for (std::size_t f = 0; f < 5; ++f)
+        joints[f] = posture::jointsOf((int) f, pose, { side * aim.tips[f].x, aim.tips[f].y, aim.tips[f].z });
     // (over the other arm, or under it, all along)
     const Vec3 elbow { side * aim.elbow, 1.4f + 0.6f * std::max(0.0f, pose.y - posture::kKnuckleHeight - 0.6f) + (aim.over > 0.0f ? 1.6f : 0.5f) * aim.over, pose.z + posture::kForearm };
 

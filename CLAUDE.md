@@ -138,8 +138,8 @@ setting usually has to be mirrored in several places:
   broken, `atOnce`, and what comes sooner than an arm can be there waits for it, `timeFor`; a player's notes get theirs one
   by one, each with what may come after it, `guesses`), `hand_gesture.cpp` the movement (known music: the smoothest curve
   through the whole piece, solved in advance, then again side by side, once each hand knows where the other is, `makeWay`; a
-  player's: where the hand should be now, `HandPlan::reach`, which `LiveHand` goes to), `hands.cpp` the bones and how far each
-  joint goes (`posture`). `stage_hands_test` says what looks broken (`faultsOf`: a finger away from where the hand points, over
+  player's: where the hand should be now, `HandPlan::reach`, which `LiveHand` goes to; a thumb under the others goes no higher
+  than they let it, `passUnder`), `hands.cpp` the bones and how far each joint goes (`posture`). `stage_hands_test` says what looks broken (`faultsOf`: a finger away from where the hand points, over
   its neighbour or folded in two, a wrist bent...) and how natural it is on any MIDI file given, known in advance and as a
   player's; to look at them, `--eye x,y,z --toward x,y,z --lens degrees --beside left|right`, and `--live`;
   `hands_common.glsl` is their solid (its `Hand` is `HandShape`, field for field), `hand.frag.glsl` their glass and what each
