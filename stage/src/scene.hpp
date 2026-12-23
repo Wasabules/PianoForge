@@ -4,7 +4,9 @@
 
 #include <pianoforge/stage_channel.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -117,6 +119,15 @@ struct Light { float x, y0, y1, width; float colour[3], pad; };
 enum class SpriteKind { spark, flare, mote, shaft, drop, bubble, petal, leaf, ring, puff, star, glow, bolt, shard, flake, heart, seed, seal, impact, paper };
 struct Sprite { float position[3], size; float way[3], kind; float colour[3], seed; };
 
+/// What a strike sends through the air and over the keys: a front that goes out from the line the notes play on, and its
+/// colour. All of them go through the same air, where they bend and carry each other on; but two that run into each other
+/// head on stay each on its side of where they met. `beside`: which ones those are, on its left and on its right (below 0:
+/// none); `age` and `hard`: its strike's (air.frag.glsl).
+struct Wave { float x, y, radius, strength; float colour[3], thick; float beside[2], age, hard; };
+inline constexpr int kMaxWaves = 32;
+/// Where one came from: its strike's place, seconds since, how hard, its colour.
+struct WaveSource { float x, y, age, hard; Vec3 colour; std::uint32_t seed; };
+
 /// A hand of glass, as the shaders take it (hands.hpp): points and, with each, the flesh's radius there.
 struct HandShape {
     using Point = std::array<float, 4>;
@@ -134,15 +145,18 @@ struct Frame {
     std::vector<Box> boxes, notes;
     std::vector<Light> lights;
     std::vector<Sprite> sprites;
+    std::vector<Wave> waves; // at most kMaxWaves
+    std::vector<WaveSource> sources; // of all of them (not drawn: what happens where two meet is made from them)
     Vec3 pulse;        // what was just struck, as one light on the whole place: its colour...
     float shock = 0;   // ...and its force, about 1 for a loud chord
     void clear();
 };
 
+inline constexpr int kMaxLights = 64;
+
 /// What is where at an instant: from the notes alone, whatever was drawn before, so that a picture drawn live and
 /// the same one drawn again for a video, slower and finer, show the same thing. `clock`: seconds, for what moves by
 /// itself (the motes, the shimmer).
-inline constexpr int kMaxLights = 64;
 void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, const Look& look, const Camera& camera);
 
 /// The notes of a MIDI file as they are played: the parts `partOn` lets (none given: all but the percussion),

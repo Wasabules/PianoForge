@@ -6,6 +6,8 @@ in vec3 world;
 uniform sampler2D notesPicture;
 uniform sampler2D keysMirrored;
 uniform sampler3D cloud;
+uniform sampler2D air;    // the waves of the strikes (air.frag.glsl)
+uniform sampler2D airLit;
 out vec4 colour;
 
 vec4 noise(vec3 p) { return textureLod(cloud, p, 0.0); }
@@ -230,6 +232,8 @@ void main()
 	// further away than the panel is: the camera's small moves are seen in it
 	vec2 p = world.xy + (world.xy - eye.xy) * 0.35;
 	float height = clamp(world.y / mood.y, 0.0, 1.0);
+	vec2 before = eye.xy + (world.xy - eye.xy) * ((kNotes - eye.z) / (world.z - eye.z)); // where it is seen through the waves
+	p -= airAt(air, before).xy * 1.2;
 	vec3 soft = notesAt(notesPicture, world.xy, 4.0).rgb * 0.05 + notesAt(notesPicture, world.xy, 11.0).rgb * 0.085;
 	vec3 c = kind == 1 ? sea(p, height) + soft * 1.2 : kind == 2 ? embers(p, height, soft) : kind == 3 ? wood(p, height, soft) : kind == 4 ? sky(p, height, soft)
 	       : kind == 5 ? thunder(p, height, soft) : kind == 6 ? aurora(p, height, soft) : kind == 7 ? silk(p, height, soft) : kind == 8 ? city(p, height, soft) : spring(p, height, soft);

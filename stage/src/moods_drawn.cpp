@@ -64,11 +64,6 @@ void strikeDrawn(const Painter& paint, Mood mood, Random& r, Vec3 foot, const St
 {
     const float age = s.age;
     const auto many = [&](float few, float more) { return (int) std::lround(amount * (few + more * s.strength)); };
-    const auto ring = [&](float late, float life, float wide, float flat, float thick, Vec3 colour, float bright, float height) {
-        const float t = age - late;
-        if (t > 0.0f && t < life)
-            paint.put({ s.x, height, foot.z }, 0.3f + wide * hard * (1.0f - std::exp(-3.6f * t)), { flat, thick, 0 }, SpriteKind::ring, colour, bright * light * std::pow(1.0f - t / life, 1.8f), 0.0f);
-    };
     /// Something thrown that falls back: where it is at an instant.
     const auto thrown = [&](float side, float up, float depth, float weight, float at) {
         return Vec3 { s.x + 0.2f * side + side * 1.8f * hard * at, kStrikeLine + up * at - weight * at * at, foot.z + 0.8f * depth * at };
@@ -87,9 +82,8 @@ void strikeDrawn(const Painter& paint, Mood mood, Random& r, Vec3 foot, const St
             if (age < life)
                 paint.turning(a.at(age), size, age, phase, pace, SpriteKind::leaf, leafGreen(u), 1.1f * light * fade(age, life, 0.03f));
         }
-        ring(0.0f, 0.7f, 2.6f, 0.30f, 0.030f, { 0.75f, 0.85f, 0.90f }, 0.55f, kStrikeLine + 0.2f);
     } else if (mood == Mood::festival) { // a small firework of its own: it leaves the key, opens over it, and rains
-        const float up = 2.2f + 3.4f * s.strength * hard, late = 0.16f, t = age - late, open = 1.0f - std::exp(-4.2f * t), wide = (1.0f + 2.1f * s.strength) * hard;
+        const float up = burstHeight(s, hard), late = kBurstLate, t = age - late, open = 1.0f - std::exp(-4.2f * t), wide = (1.0f + 2.1f * s.strength) * hard;
         const Vec3 at { s.x, kStrikeLine + up, foot.z };
         if (t < 0.0f)
             paint.put({ s.x, kStrikeLine + up * age / late, foot.z }, 0.030f, { 0, 0.5f, 0 }, SpriteKind::spark, { 1.0f, 0.7f, 0.35f }, 6.0f * light, 0.0f);
@@ -119,10 +113,7 @@ void strikeDrawn(const Painter& paint, Mood mood, Random& r, Vec3 foot, const St
                 paint.moving(a, age, star ? r.between(0.16f, 0.36f) : r.between(0.010f, 0.024f), star ? SpriteKind::star : SpriteKind::spark, { 0.5f * (c.x + s.colour.x), 0.5f * (c.y + s.colour.y), 0.5f * (c.z + s.colour.z) },
                              (star ? 2.4f : 5.5f) * light * (0.25f + beat(age, pace, phase, 2.0f)) * fade(age, life, 0.015f));
         }
-        ring(0.0f, 0.8f, 3.4f, 0.90f, 0.016f, pale(s.colour, 0.20f), 0.8f, kStrikeLine + 0.4f);
     } else if (mood == Mood::tide) { // rings that go out on still water, beads that rise from them
-        for (int i = 0; i < 3; ++i)
-            ring(0.22f * (float) i, 1.8f, 3.4f, 0.16f, 0.030f, pale(s.colour, 0.22f), 1.0f, kStrikeLine + 0.02f);
         for (int i = 0, n = many(5.0f, 14.0f); i < n; ++i) {
             const float life = r.between(1.4f, 3.1f), phase = kTurn * r.uniform(), late = 0.4f * r.uniform(), size = r.between(0.04f, 0.13f);
             const Air a { { s.x + 1.1f * r.normal(), kStrikeLine, foot.z }, { 0.3f * r.normal(), r.between(0.5f, 2.2f) * hard, 0 }, 1.0f, r.between(0.3f, 0.8f), 0.25f, phase, r.between(0.7f, 1.5f) };
@@ -133,7 +124,7 @@ void strikeDrawn(const Painter& paint, Mood mood, Random& r, Vec3 foot, const St
         const float life = 1.3f;
         if (age < life) {
             const float open = 1.0f - std::exp(-9.0f * age);
-            paint.put({ s.x, kStrikeLine + 0.03f, foot.z + 0.3f }, (0.9f + 0.9f * hard) * open, { 0.30f, 1.4f * age + s.x, 0 }, SpriteKind::seal, pale(s.colour, 0.22f), 1.25f * light * std::pow(1.0f - age / life, 1.2f), 0.0f);
+            paint.put({ s.x, kStrikeLine + 0.03f, foot.z + 0.3f }, (0.55f + 0.45f * hard) * open, { 0.30f, 1.4f * age + s.x, 0 }, SpriteKind::seal, pale(s.colour, 0.22f), 1.25f * light * std::pow(1.0f - age / life, 1.2f), 0.0f);
         }
         for (int i = 0, n = many(7.0f, 18.0f); i < n; ++i) {
             const float live = r.between(0.9f, 2.0f), phase = r.between(-0.5f, 0.5f), side = r.normal(), up = r.between(3.0f, 8.5f) * hard, depth = r.normal(), size = r.between(0.15f, 0.30f);
@@ -152,7 +143,6 @@ void strikeDrawn(const Painter& paint, Mood mood, Random& r, Vec3 foot, const St
         const float drawing = std::floor(age * 12.0f);
         if (age < 0.26f)
             paint.put({ s.x, kStrikeLine + 0.45f, foot.z + 0.1f }, (1.3f + 1.5f * hard) * (age < 0.09f ? 0.75f : 1.0f), { 1.7f * drawing + s.x, 1.0f, 0 }, SpriteKind::impact, pale(s.colour, 0.10f), (1.6f - 4.0f * age) * light, drawing + (float) (s.seed % 97u));
-        ring(0.03f, 0.55f, 5.2f, 0.55f, 0.022f, pale(s.colour, 0.30f), 1.5f, kStrikeLine + 0.25f);
         for (int i = 0, n = many(12.0f, 36.0f); i < n; ++i) { // straight lines, gone at once
             const float a = r.between(0.12f, 3.02f), fast = r.between(9.0f, 24.0f) * hard, life = r.between(0.14f, 0.42f);
             const float far = fast * (1.0f - std::exp(-6.0f * age)) / 6.0f, before = fast * (1.0f - std::exp(-6.0f * std::max(0.0f, age - 0.045f))) / 6.0f;
@@ -173,8 +163,6 @@ void strikeDrawn(const Painter& paint, Mood mood, Random& r, Vec3 foot, const St
             if (age < life)
                 paint.turning(a.at(age), size, age, phase, pace, SpriteKind::paper, u < 0.5f ? pale(s.colour, 0.05f) : feast(u * 2.0f), 0.85f * light * fade(age, life, 0.02f));
         }
-        for (int i = 0; i < 2; ++i)
-            ring(0.10f * (float) i, 0.5f, 3.4f, 0.85f, 0.016f, i == 0 ? pale(s.colour, 0.15f) : feast(0.13f + 0.01f * s.x), 1.3f, kStrikeLine + 0.35f);
         paint.put({ s.x, kStrikeLine + 0.6f, foot.z }, 2.6f * hard, {}, SpriteKind::star, pale(s.colour, 0.40f), 1.8f * light * std::exp(-age / 0.10f), 0.0f);
     }
 }

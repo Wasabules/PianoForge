@@ -77,6 +77,17 @@ vec3 mirrored(sampler2D notes, vec3 p, vec3 r, float rough)
 	}
 	return c;
 }
+// The air the strikes' waves go through, as a picture of the notes' plane from a little under the keys to well over them
+// (air.frag.glsl): by how much it is moved there, in keys, how pressed, and where the fronts of several meet. A wave being as
+// round as a ball, what it does to the keys at some distance of the notes' plane is what it does as high over them.
+const float kAirLow = -1.0, kAirHigh = 15.0, kStrikeLine = 0.35;
+vec4 airAt(sampler2D air, vec2 p)
+{
+	vec2 uv = vec2((p.x - area.x) / (area.y - area.x), (p.y - kAirLow) / (kAirHigh - kAirLow));
+	return textureLod(air, uv, 0.0) * smoothstep(1.0, 0.88, uv.y) * step(0.0, uv.y);
+}
+vec4 airOver(sampler2D air, vec3 p) { return airAt(air, vec2(p.x, kStrikeLine + max(p.z - kNotes, 0.0))); }
+
 // The notes appear in the air, over a real piano.
 float appearing(float y) { return smoothstep(placing.z, placing.y, y); }
 float roundedBox(vec3 p, vec3 h, float r) { vec3 q = abs(p) - h + r; return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0) - r; }

@@ -21,6 +21,16 @@ struct Strike {
     bool lowest = true;          // of those, the one that speaks for them all
 };
 void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, const Camera& camera);
+/// A strike's wave in the mood's air, `hard` as it strikes (a chord's notes the harder for each other).
+void sendWave(Frame& out, Mood mood, const Strike& s, float hard);
+/// What leaps up between two keys, at the instant and the place where the waves of their strikes run into each other.
+void meetings(Frame& out, Mood mood, float power, float amount);
+/// How high over its key a strike's own firework opens, and how long after it (Festival).
+inline float burstHeight(const Strike& s, float hard) noexcept { return 2.2f + 3.4f * s.strength * hard; }
+inline constexpr float kBurstLate = 0.16f;
+/// The strongest waves, at most kMaxWaves (the first left out takes its strength from them all, so that none goes at once),
+/// from left to right, and which others each has met head on.
+void settle(std::vector<Wave>& waves, Mood mood);
 /// What drifts through the picture by itself.
 void drift(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera);
 /// How a note's light wavers: a flame's, or the sun through water.

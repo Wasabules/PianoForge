@@ -4,6 +4,7 @@
 // light with some width has it (points drawn at random on it left specks on the ivory).
 in vec2 uv;
 layout(std140) uniform LightBlock { vec4 lights[176]; }; // two a light: x, y0, y1, width; colour
+uniform sampler2D airLit; // the fronts of the strikes' waves (air.frag.glsl)
 layout(location = 0) out vec4 onWhite;
 layout(location = 1) out vec4 onBlack;
 
@@ -54,6 +55,17 @@ void main()
 			to = s - high; d2 = dot(to, to); d = sqrt(d2);
 			b += left_.y * c * l.w * tall * 0.25 * 2.1 * (0.35 + 0.65 * abs(to.z) / d) / (d2 + 0.12) * max(to.y / d, 0.05);
 		}
+	}
+	// The waves of the strikes: what of them stands over the back of the keys, and the front that goes over the keys themselves.
+	if (mood.x > 0.5) {
+		vec3 over = vec3(0.0);
+		for (int k = 0; k < 5; k++) {
+			float up = 0.9 + 1.1 * float(k), d2 = up * up + sq(low.z - kNotes);
+			over += (airAt(airLit, vec2(low.x - 0.8 * float(k), kStrikeLine + up)).rgb + airAt(airLit, vec2(low.x + 0.8 * float(k), kStrikeLine + up)).rgb) * up / (d2 * sqrt(d2) + 0.6);
+		}
+		over = over * 0.30 + airOver(airLit, low).rgb * 0.10;
+		a += over * look.w;
+		b += over * look.w;
 	}
 	onWhite = vec4(a, 1.0);
 	onBlack = vec4(b, 1.0);

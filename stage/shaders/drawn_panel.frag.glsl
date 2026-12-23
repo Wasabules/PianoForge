@@ -6,6 +6,8 @@ in vec3 world;
 uniform sampler2D notesPicture;
 uniform sampler2D keysMirrored;
 uniform sampler3D cloud;
+uniform sampler2D air;    // the waves of the strikes (air.frag.glsl)
+uniform sampler2D airLit;
 out vec4 colour;
 
 vec4 noise(vec3 p) { return textureLod(cloud, p, 0.0); }
@@ -44,6 +46,31 @@ vec3 stars(vec2 p, float many, float size)
 	return c;
 }
 
+// The waves as they go over a water or a field that lies before us, up to `far` of the picture's height: from the keys, which
+// are its near shore, away to the horizon. Where we look on it, and how much of them is seen there. (Across, it is the
+// notes' plane that counts, not the panel's: a ring must be seen to leave its own key.)
+vec2 before; // where the way from the eye goes through the notes' plane
+vec3 ground(float up, float far, float high)
+{
+	float away = max(far - up, 0.0) / far, deep = 1.0 / max(away, 0.02) - 1.0;
+	return vec3((before.x - eye.x) * (1.0 + deep * 0.35) + eye.x, kStrikeLine + deep * high, smoothstep(0.0, 0.12, away) * smoothstep(14.0, 8.0, deep * high));
+}
+// Rings on a water, drawn: a line of light on the side of a crest that faces the sky, a dark one behind it.
+vec3 rings(vec3 c, vec3 g)
+{
+	const float e = 0.22;
+	float before = airAt(air, g.xy + vec2(0.0, e)).z, behind = airAt(air, g.xy - vec2(0.0, e)).z, aside = airAt(air, g.xy + vec2(e, 0.0)).z - airAt(air, g.xy - vec2(e, 0.0)).z;
+	vec4 l = airAt(airLit, g.xy), f = airAt(air, g.xy);
+	float slope = (behind - before) * 0.8 + aside * 0.35, soft = 0.03 + fwidth(slope);
+	vec3 tint = l.rgb / max(l.a, 1e-3);
+	c = mix(c, c * 0.62, cut(0.16, -slope, soft) * g.z);
+	c += (c * 0.6 + tint * 0.30 + 0.07) * cut(0.16, slope, soft) * g.z;
+	c += (tint * 0.35 + 0.10) * cut(0.50, slope, soft) * g.z;
+	// (and foam where two of them stand against each other)
+	float foam = noise(vec3(g.x * 0.42 + 0.2 * noise(vec3(g.xy * 0.3, 0.8)).r, g.y * 0.20 - time() * 0.30, time() * 0.35)).g;
+	return c + (tint * 0.5 + 0.5) * (0.6 * cut(0.62, f.w * (0.10 + 1.35 * foam), 0.04) + 0.4 * cut(0.80, f.w * (0.10 + 1.35 * foam), 0.04)) * g.z * 0.30;
+}
+
 vec3 summer(vec2 p, float up)
 {
 	vec3 c = mix(vec3(0.235, 0.470, 0.620), vec3(0.018, 0.105, 0.370), smoothstep(0.15, 1.0, up));
@@ -64,6 +91,8 @@ vec3 summer(vec2 p, float up)
 	if (up < edge + 0.03) {
 		float blade = abs(fract(p.x * 1.7 + 0.25 * sin(time() * 1.8 + p.x * 0.3)) - 0.5), tips = edge + 0.030 * (0.5 - blade) * hash(vec2(floor(p.x * 1.7), 3.0));
 		float deep = 1.0 / (0.16 + up), wind = noise(vec3(p.x * 0.020 * deep * 0.3 - time() * 0.045, up * 1.3, 0.15)).g;
+		vec3 g = ground(up, 0.30, 5.0);
+		wind += 0.22 * airAt(airLit, g.xy).a * g.z; // (and a gust from each strike)
 		vec3 grass = mix(vec3(0.050, 0.190, 0.028), vec3(0.150, 0.340, 0.050), cut(0.50, wind, 0.03));
 		grass = mix(grass, vec3(0.330, 0.470, 0.120), cut(0.63, wind, 0.02));
 		float flower = hash(floor(p * vec2(2.4, 3.4))), fl = length(fract(p * vec2(2.4, 3.4)) - 0.5);
@@ -135,6 +164,7 @@ vec3 festival(vec2 p, float up)
 		q.y = (bank + (bank - up) * 2.6) * mood.y;
 		c = shore(q, q.y / mood.y, bursts(q)) * vec3(0.55, 0.62, 0.80) * 0.75 + vec3(0.002, 0.003, 0.010);
 		c += vec3(0.030, 0.035, 0.070) * cut(0.62, noise(vec3(p.x * 0.05, up * 9.0, time() * 0.04)).a, 0.02) * 0.5;
+		c = rings(c, ground(up, bank, 9.0));
 	}
 	// lanterns on their lines, near
 	for (int i = 0; i < 2; i++) {
@@ -182,6 +212,7 @@ vec3 nightfall(vec2 p, float up)
 	if (up < lake) {
 		float glint = cut(0.60, noise(vec3(x * 0.035, up * 11.0, time() * 0.05)).a, 0.03);
 		land = land * vec3(0.55, 0.60, 0.80) + vec3(0.110, 0.040, 0.055) * (0.35 + 0.65 * glint) * smoothstep(0.0, lake, up);
+		land = rings(land, ground(up, lake, 9.0));
 	}
 	return land * 0.85;
 }
@@ -211,6 +242,7 @@ vec3 tide(vec2 p, float up)
 	if (up < sea) {
 		c = mix(c * vec3(0.72, 0.80, 0.92), vec3(0.020, 0.050, 0.110), smoothstep(0.0, sea, away) * 0.65);
 		c += vec3(0.36, 0.25, 0.23) * cut(0.64, noise(vec3(p.x * 0.012 / (0.10 + away), up * 14.0, time() * 0.045)).a, 0.02) * 0.30 * smoothstep(0.0, 0.03, away);
+		c = rings(c, ground(up, sea, 11.0));
 	}
 	c += vec3(0.30, 0.16, 0.13) * exp(-abs(up - sea) * 90.0) * 0.35;
 	return c * 0.72;
@@ -330,8 +362,11 @@ void main()
 	vec3 v = normalize(world - eye.xyz);
 	float f = min((0.045 + 0.955 * pow(1.0 - abs(v.z), 5.0)) * 2.4, 1.0) * look.x;
 	vec2 at = gl_FragCoord.xy / misc.yz, p = world.xy + (world.xy - eye.xy) * 0.35; // further away than the panel
-	float up = max(world.y, 0.0), height = clamp(world.y / mood.y, 0.0, 1.0);
+	float up = max(world.y, 0.0);
 	int kind = int(mood.x + 0.5);
+	before = eye.xy + (world.xy - eye.xy) * ((kNotes - eye.z) / (world.z - eye.z)); // (it is seen through the waves)
+	p -= airAt(air, before).xy * (kind == 13 ? 0.0 : kind == 15 ? 1.3 : 0.6);
+	float height = clamp((world.y - (kind == 13 ? 0.0 : airAt(air, before).y * 0.6)) / mood.y, 0.0, 1.0);
 	vec3 c = kind == 10 ? summer(p, height) : kind == 11 ? festival(p, height) : kind == 12 ? nightfall(p, height) : kind == 13 ? tide(p, height)
 	       : kind == 14 ? circle(p, height) : kind == 15 ? battle(p, height) : concert(p, height);
 	c = max(c, vec3(0.0)) + (notesAt(notesPicture, world.xy, 4.0).rgb * 0.045 + notesAt(notesPicture, world.xy, 11.0).rgb * 0.075) * (kind == 10 ? 0.4 : 1.0);

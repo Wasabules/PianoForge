@@ -18,6 +18,7 @@ namespace pf::stage {
 namespace {
 
 constexpr int kMaxShining = 24; // (keys at once: ten fingers', and those that fade)
+constexpr float kAirLow = -1.0f, kAirHigh = 15.0f; // the heights that the waves' picture is of (common.glsl)
 
 struct FrameBlock {
     float viewProjection[16], mirrorProjection[16];
@@ -42,16 +43,18 @@ Renderer::~Renderer()
     if (pKeys == 0)
         return;
     dropSized();
-    for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pDrawn, pDrawnPanel, pTurn, pHand, pHandShade, pSkin })
+    for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pDrawn, pDrawnPanel, pTurn, pHand, pHandShade, pSkin, pAir, pWaves })
         glDeleteProgram(p);
-    const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock, handBlock, skinBuffer, skinIndex, skinBlock };
-    glDeleteBuffers(10, buffers);
+    const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock, handBlock, skinBuffer, skinIndex, skinBlock, waveBlock };
+    glDeleteBuffers(11, buffers);
     const GLuint arrays[] = { meshVao, spriteVao, emptyVao, skinVao };
     glDeleteVertexArrays(4, arrays);
     glDeleteFramebuffers(1, &keyLightFbo);
     glDeleteTextures(2, keyLight);
     glDeleteFramebuffers(1, &handShadeFbo);
     glDeleteTextures(2, handShade);
+    glDeleteFramebuffers(1, &airFbo);
+    glDeleteTextures(2, air);
     glDeleteTextures(1, &cloud);
     glDeleteQueries(4, queries);
 }
@@ -92,6 +95,8 @@ GLuint Renderer::program(const char* vertex, const char* fragment, bool, std::st
         glUniformBlockBinding(p, b, 2);
     if (const GLuint b = glGetUniformBlockIndex(p, "SkinBlock"); b != ~0u)
         glUniformBlockBinding(p, b, 3);
+    if (const GLuint b = glGetUniformBlockIndex(p, "WaveBlock"); b != ~0u)
+        glUniformBlockBinding(p, b, 4);
     return p;
 }
 
@@ -115,6 +120,8 @@ bool Renderer::start(std::string& error)
     pHandShade = program(screen_vert, (std::string(hands_common) + handshade_frag).c_str(), true, error);
     pHand = program(hand_vert, (std::string(hands_common) + hand_frag).c_str(), true, error);
     pSkin = program((std::string(hands_common) + skin_vert).c_str(), (std::string(hands_common) + skin_frag).c_str(), true, error);
+    pAir = program(screen_vert, air_frag, true, error);
+    pWaves = program(waves_vert, waves_frag, true, error);
     if (error.empty() && !scan.read(kHandScan, kHandScanBytes))
         error = "the hand's scan is not whole";
     if (!error.empty())
@@ -156,7 +163,7 @@ bool Renderer::start(std::string& error)
     glGenVertexArrays(1, &meshVao);
     glGenVertexArrays(1, &spriteVao);
     glGenVertexArrays(1, &emptyVao);
-    for (GLuint* b : { &meshBuffer, &meshIndex, &instances, &spriteBuffer, &frameBlock, &lightBlock, &handBlock })
+    for (GLuint* b : { &meshBuffer, &meshIndex, &instances, &spriteBuffer, &frameBlock, &lightBlock, &handBlock, &waveBlock })
         glGenBuffers(1, b);
     glBindVertexArray(meshVao);
     glBindBuffer(GL_ARRAY_BUFFER, meshBuffer);
@@ -186,6 +193,9 @@ bool Renderer::start(std::string& error)
     static_assert(sizeof(HandShape) == 41 * 16);
     glBindBuffer(GL_UNIFORM_BUFFER, handBlock);
     glBufferData(GL_UNIFORM_BUFFER, 2 * sizeof(HandShape), nullptr, GL_DYNAMIC_DRAW);
+    static_assert(sizeof(Wave) == 48);
+    glBindBuffer(GL_UNIFORM_BUFFER, waveBlock);
+    glBufferData(GL_UNIFORM_BUFFER, kMaxWaves * sizeof(Wave), nullptr, GL_DYNAMIC_DRAW);
 
     // The scan the hands of flesh are made from, and where its bones go.
     glGenVertexArrays(1, &skinVao);
@@ -237,6 +247,7 @@ bool Renderer::start(std::string& error)
     };
     pair(keyLightFbo, keyLight, kLightWidth, kLightDepth);
     pair(handShadeFbo, handShade, kShadeWidth, kShadeDepth);
+    pair(airFbo, air, kAirWidth, kAirHeight);
     glGenQueries(4, queries);
     return true;
 }
@@ -409,6 +420,37 @@ void Renderer::flesh(const Frame& f, int mirror)
     glFrontFace(GL_CCW);
 }
 
+/// The waves of the strikes in the air they share, for all that is in it.
+void Renderer::shareAir(const Frame& f, Mood mood, const Camera& camera)
+{
+    glBindFramebuffer(GL_FRAMEBUFFER, airFbo);
+    glViewport(0, 0, kAirWidth, kAirHeight);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (f.waves.empty())
+        return;
+    auto& r = airReach = { 1e9f, -1e9f, kAirLow, kAirLow };
+    for (const Wave& w : f.waves) { // (a front begins a little before itself)
+        const float far = w.radius + 2.0f * w.thick;
+        r = { std::min(r[0], w.x - far), std::max(r[1], w.x + far), r[2], std::max(r[3], w.y + far) };
+    }
+    const float across = (float) kAirWidth / (camera.right_ - camera.left), up = (float) kAirHeight / (kAirHigh - kAirLow);
+    const auto within = [](float at, int size) { return std::clamp((int) at, 0, size); };
+    const int x0 = within((r[0] - camera.left) * across, kAirWidth), x1 = within((r[1] - camera.left) * across + 1.0f, kAirWidth), y1 = within((r[3] - kAirLow) * up + 1.0f, kAirHeight);
+    if (x1 <= x0 || y1 <= 0)
+        return;
+    glBindBuffer(GL_UNIFORM_BUFFER, waveBlock);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, (GLsizeiptr) (f.waves.size() * sizeof(Wave)), f.waves.data());
+    glBindBufferBase(GL_UNIFORM_BUFFER, 4, waveBlock);
+    glViewport(x0, 0, x1 - x0, y1);
+    use(pAir);
+    const bool ripples = mood == Mood::water || mood == Mood::tide || mood == Mood::concert, joined = mood == Mood::neon || mood == Mood::magic, lines = joined || mood == Mood::summer || mood == Mood::comet;
+    glUniform4f(glGetUniformLocation(pAir, "air_"), (float) f.waves.size(), 0.8f, ripples ? 1.0f : 0.0f, joined ? 2.0f : lines ? 1.0f : 0.0f);
+    glUniform4f(glGetUniformLocation(pAir, "part"), (float) x0 / kAirWidth, 0.0f, (float) (x1 - x0) / kAirWidth, (float) y1 / kAirHeight);
+    glBindVertexArray(emptyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
 void Renderer::scene(const Frame& f, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly)
 {
     const Mood mood = moodOf(look);
@@ -495,11 +537,13 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     glBindTexture(GL_TEXTURE_2D, flat.tex);
     glGenerateMipmap(GL_TEXTURE_2D);
 
-    // Their light on the keys.
+    // The waves of what was struck, then the notes' light on the keys, and theirs.
     glDisable(GL_BLEND);
+    shareAir(f, mood, camera);
     glBindFramebuffer(GL_FRAMEBUFFER, keyLightFbo);
     glViewport(0, 0, kLightWidth, kLightDepth);
     use(pKeyLight);
+    image(pKeyLight, "airLit", 0, air[1]);
     glBindVertexArray(emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
@@ -531,6 +575,8 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         image(pKeys, "cloud", 3, cloud, GL_TEXTURE_3D);
         image(pKeys, "handsWhite", 4, handShade[0]);
         image(pKeys, "handsBlack", 5, handShade[1]);
+        image(pKeys, "air", 6, air[0]);
+        image(pKeys, "airLit", 7, air[1]);
         glUniform1i(glGetUniformLocation(pKeys, "mirror"), mirror);
         glUniform1i(glGetUniformLocation(pKeys, "keys"), 1);
         boxes(f.boxes, false);
@@ -571,6 +617,8 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         image(p, "notesPicture", 0, flat.tex);
         image(p, "keysMirrored", 1, mirrorKeys.tex);
         image(p, "cloud", 2, cloud, GL_TEXTURE_3D);
+        image(p, "air", 3, air[0]);
+        image(p, "airLit", 4, air[1]);
         glBindVertexArray(emptyVao);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glEnable(GL_CULL_FACE);
@@ -593,13 +641,35 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glBindBuffer(GL_UNIFORM_BUFFER, frameBlock);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof b, &b);
     }
+    if (!f.waves.empty()) {
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(0);
+        glDisable(GL_CULL_FACE);
+        use(pWaves);
+        image(pWaves, "air", 0, air[0]);
+        image(pWaves, "airLit", 1, air[1]);
+        image(pWaves, "cloud", 2, cloud, GL_TEXTURE_3D);
+        constexpr float kTorn = 1.4f; // (by how much what they are made of is blown about: waves.frag.glsl)
+        glUniform4f(glGetUniformLocation(pWaves, "reach"), std::max(camera.left, airReach[0] - kTorn), std::min(camera.right_, airReach[1] + kTorn), airReach[2], std::min(kAirHigh, airReach[3] + kTorn));
+        glBindVertexArray(emptyVao);
+        glDisable(GL_SAMPLE_SHADING); // (soft, and its lines smooth of themselves: once a pixel is enough)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        if (whole && samples > 1)
+            glEnable(GL_SAMPLE_SHADING);
+        glEnable(GL_CULL_FACE);
+        glDepthMask(1);
+        glDisable(GL_BLEND);
+    }
     if (!f.notes.empty()) {
         const bool living = mood != Mood::glass;
         const GLuint p = drawn(mood) ? pDrawn : living ? pLiving : pNote;
         use(p);
-        if (living)
+        if (living) {
             image(p, "cloud", 0, cloud, GL_TEXTURE_3D);
-        else
+            image(p, "air", 2, air[0]);
+            image(p, "airLit", 3, air[1]);
+        } else
             image(p, "notesPicture", 0, flat.tex);
         image(p, "behind", 1, opaque.tex);
         glUniform1i(glGetUniformLocation(p, "mirror"), 0);
@@ -621,6 +691,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         use(pSprite);
         image(pSprite, "notesPicture", 0, flat.tex);
         image(pSprite, "cloud", 1, cloud, GL_TEXTURE_3D);
+        image(pSprite, "air", 2, air[0]);
         glBindVertexArray(spriteVao);
         glBindBuffer(GL_ARRAY_BUFFER, spriteBuffer);
         glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr) (f.sprites.size() * sizeof(Sprite)), f.sprites.data(), GL_STREAM_DRAW);

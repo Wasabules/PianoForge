@@ -263,6 +263,8 @@ void Frame::clear()
     notes.clear();
     lights.clear();
     sprites.clear();
+    waves.clear();
+    sources.clear();
     pulse = {};
     shock = 0.0f;
 }
@@ -424,6 +426,9 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
             }
         }
     }
+
+    meetings(out, mood, power, amount);
+    settle(out.waves, mood);
 
     // The nearest lights to the keys are the ones that count when there are too many.
     if ((int) out.lights.size() > kMaxLights) {

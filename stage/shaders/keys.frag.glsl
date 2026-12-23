@@ -10,6 +10,8 @@ uniform sampler2D handsWhite;    // the hands over them (handshade.frag.glsl)
 uniform sampler2D handsBlack;
 uniform int mirror;
 uniform sampler3D cloud;
+uniform sampler2D air;           // the waves of the strikes, which go over the keys too
+uniform sampler2D airLit;
 out vec4 colour;
 
 float time_() { return misc.x; }
@@ -181,6 +183,13 @@ void main()
 	}
 	float varnish = 1.0;
 	vec3 shine = kind < 2 && mood.x > 0.5 ? dress(kind, albedo, m, varnish, top) : vec3(0.0);
+	if (kind < 3 && mood.x > 0.5 && mirror == 0) { // what the varnish shows sways as a wave passes; on wet keys the water ripples
+		bool wet = mood.x == 1.0 || mood.x == 5.0 || mood.x == 13.0;
+		vec4 moved = airOver(air, world), front = airOver(airLit, world);
+		m = normalize(m + vec3(moved.x, 0.0, moved.y) * top * (wet ? 0.16 : 0.08));
+		shine += front.rgb * top * (kind == 0 ? 0.022 : 0.045) * look.w;
+		if (wet) shine += (front.rgb * 0.7 + 0.12 * front.a) * sq(max(moved.z, 0.0)) * top * (kind == 0 ? 0.20 : 0.12) * look.w;
+	}
 	vec4 over = vec4(1.0);
 	vec3 glass = vec3(1.0), glow = vec3(0.0); // (a hand of glass lets some of a lamp through, in its colour)
 	float air = 1.0;                          // what is left of the room

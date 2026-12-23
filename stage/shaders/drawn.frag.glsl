@@ -6,6 +6,8 @@ in vec3 world;
 in vec3 n;
 flat in vec4 boxCentre, boxHalf, boxColour, boxExtra; // extra: since the strike (-1: to come), its phase, how hard, on the line
 uniform sampler3D cloud;
+uniform sampler2D air;    // the waves of the strikes, that shake it and light it as they pass
+uniform sampler2D airLit;
 out vec4 colour;
 
 float time() { return misc.x; }
@@ -194,8 +196,11 @@ void main()
 	vec3 p = world + d * max(t, 0.0);
 	float x = p.x - boxCentre.x, v = p.y - boxCentre.y + boxHalf.y, px = max(length(fwidth(p.xy)) * 0.75, 0.004);
 	int kind = int(mood.x + 0.5);
+	float free_ = smoothstep(0.3, 1.8, p.y - kStrikeLine); // (its foot stays on its key)
+	x -= clamp(airAt(air, p.xy).x * 0.40, -0.26, 0.26) * free_;
 	colour = kind == 10 ? carp(x, v, top, w, px) : kind == 11 ? lantern(x, v, top, w, px) : kind == 12 ? comet(x, v, top, w, px) : kind == 13 ? wisp(x, v, top, w, px)
 	       : kind == 14 ? ribbon(x, v, top, w, px) : kind == 15 ? aura(x, v, top, w, px) : tube(x, v, top, w, px);
+	colour.rgb *= 1.0 + 0.7 * min(airAt(airLit, p.xy).a, 1.5) * free_;
 	// what glows dies before the walls of its box
 	colour *= smoothstep(w + kSwell.x, w + kSwell.x - 0.12, abs(x)) * smoothstep(-kSwell.y, -kSwell.y + 0.3, v) * smoothstep(top + kSwell.y, top + kSwell.y - 0.3, v);
 	if (boxExtra.w > 0.5) // where it meets the keys' line it burns

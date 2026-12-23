@@ -13,6 +13,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -392,6 +394,47 @@ int main(int argc, char** argv)
             dark += over[k + 3] > 12 && std::max({ over[k], over[k + 1], over[k + 2] }) < over[k + 3] / 3 ? 1 : 0;
         std::printf("%d dark points over the camera\n", dark);
         check(got == over.size() && dark == 0, "transparent, nothing darkens what is behind");
+    }
+    // The waves of two strikes are not one drawn over the other: where they run into each other, half-way, there is far more light
+    // than both have there alone (a second after, more than twice as much); and beyond, where the left one's blue would have gone,
+    // there is none of it.
+    {
+        const std::string file = (std::filesystem::temp_directory_path() / (name + ".mid")).string();
+        struct Seen { double light = 0, blue = 0; };
+        const auto look = [&](const std::vector<int>& keys, const char* from, float x0, float x1) { // (keys away from the middle)
+            std::string track("\0\xff\x51\x03\x07\xa1\x20", 7); // half a second a crotchet, of 480
+            for (const bool on : { true, false })
+                for (std::size_t i = 0; i < keys.size(); ++i) // (struck after a second, held for 0.3 s)
+                    track += (i > 0 ? std::string(1, '\0') : on ? std::string("\x87\x40") : std::string("\x82\x20")) + (char) (on ? 0x90 : 0x80) + (char) keys[i] + (char) (on ? 110 : 0);
+            track += std::string("\0\xff\x2f\0", 4);
+            std::ofstream(file, std::ios::binary) << std::string("MThd\0\0\0\6\0\0\0\1\1\xe0MTrk\0\0\0", 21) << (char) track.size() << track;
+            const std::string command = std::string("'") + argv[1] + "' --midi '" + file + "' --size 320x180 --from " + from + " --seconds 0.02 --mood cosmos --pitch 42 --smoothing 1 --raw - 2>/dev/null";
+            std::vector<std::uint8_t> seen(320u * 180u * 4u);
+            std::size_t got = 0;
+            if (FILE* pipe = popen(command.c_str(), "r")) {
+                got = std::fread(seen.data(), 1, seen.size(), pipe);
+                pclose(pipe);
+            }
+            Seen sum;
+            const float middle = 0.5f * (pf::stage::keyX(55) + pf::stage::keyX(72));
+            const auto left = (std::size_t) ((middle + x0) / 52.0f * 320.0f), right = (std::size_t) ((middle + x1) / 52.0f * 320.0f);
+            const double each = 1.0 / (36.0 * (double) (right - left));
+            for (std::size_t y = 90; got == seen.size() && y < 126; ++y)
+                for (std::size_t x = left; x < right; ++x) {
+                    const std::uint8_t* p = &seen[(y * 320 + x) * 4];
+                    sum.light += each * (p[0] + p[1] + p[2]);
+                    sum.blue += each * std::max(0, p[0] - p[2]);
+                }
+            return sum;
+        };
+        const auto wall = [&](const std::vector<int>& keys) { return look(keys, "2", -0.8f, 0.8f).light; };
+        const auto beyond = [&](const std::vector<int>& keys) { return look(keys, "2.3", 1.2f, 2.0f).blue; };
+        const double none = wall({ 24 }), left = wall({ 55 }), right = wall({ 72 }), both = wall({ 55, 72 });
+        const double bare = beyond({ 24 }), gone = beyond({ 55 }), there = beyond({ 72 }), met = beyond({ 55, 72 });
+        std::remove(file.c_str());
+        std::printf("half-way between two keys: %.0f, one struck %.0f, the other %.0f, both %.0f; the blue beyond: %.1f, %.1f, %.1f, %.1f\n", none, left, right, both, bare, gone, there, met);
+        check(none > 0 && both - none > 1.7 * (left - none + right - none) && both > none + 30, "two waves that meet, more than one over the other");
+        check(gone > bare + 4 && met - there < 0.25 * (gone - bare), "and neither goes through the other");
     }
     for (const std::string s : { name, name + "Stage1" })
         shm_unlink(("/" + s).c_str());

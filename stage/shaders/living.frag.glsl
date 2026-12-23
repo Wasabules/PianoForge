@@ -7,6 +7,8 @@ in vec3 n;
 flat in vec4 boxCentre, boxHalf, boxColour, boxExtra; // extra: since the strike (-1: to come), its phase, how hard, on the line
 uniform sampler2D behind;
 uniform sampler3D cloud;
+uniform sampler2D air;    // the waves of the strikes, that shake it and light it as they pass
+uniform sampler2D airLit;
 out vec4 colour;
 
 float time() { return misc.x; }
@@ -527,15 +529,19 @@ void main()
 	float far = max(min(m.x, min(m.y, m.z)), 0.0);
 	float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588 * fract(misc.x * 7.3) * 8.0, vec2(0.06711056, 0.00583715))));
 	int kind = int(mood.x + 0.5);
-	if (kind == 1) colour = body(world, d, far);
-	else if (kind == 2) { float s = max(far / 18.0, 0.035); colour = fire(world, d, far, s, s * grain); }
-	else if (kind == 3) colour = growth(world, d, far);
-	else if (kind == 4) { float s = max(far / 16.0, 0.04); colour = cosmos(world, d, far, s, s * grain); }
-	else if (kind == 5) { float s = max(far / 16.0, 0.04); colour = storm(world, d, far, s, s * grain); }
-	else if (kind == 6) colour = crystal(world, d, far);
-	else if (kind == 7) colour = molten(world, d, far);
-	else if (kind == 8) { float s = max(far / 16.0, 0.035); colour = neon(world, d, far, s, s * grain); }
-	else colour = cherry(world, d, far);
+	vec2 here = world.xy + d.xy * far * 0.5;
+	vec4 lit = airAt(airLit, here);
+	vec3 w = world - vec3(clamp(airAt(air, here).x * 0.40, -0.26, 0.26) * smoothstep(0.3, 1.8, here.y - kStrikeLine), 0.0, 0.0); // (its foot stays on its key)
+	if (kind == 1) colour = body(w, d, far);
+	else if (kind == 2) { float s = max(far / 18.0, 0.035); colour = fire(w, d, far, s, s * grain); }
+	else if (kind == 3) colour = growth(w, d, far);
+	else if (kind == 4) { float s = max(far / 16.0, 0.04); colour = cosmos(w, d, far, s, s * grain); }
+	else if (kind == 5) { float s = max(far / 16.0, 0.04); colour = storm(w, d, far, s, s * grain); }
+	else if (kind == 6) colour = crystal(w, d, far);
+	else if (kind == 7) colour = molten(w, d, far);
+	else if (kind == 8) { float s = max(far / 16.0, 0.035); colour = neon(w, d, far, s, s * grain); }
+	else colour = cherry(w, d, far);
+	colour.rgb *= 1.0 + 0.8 * min(lit.a, 1.5) * smoothstep(0.3, 1.8, here.y - kStrikeLine);
 	// where it meets the keys' line it burns
 	if (boxExtra.w > 0.5) {
 		float x = world.x + d.x * far * 0.5 - boxCentre.x, y = world.y + d.y * far * 0.5 - 0.35;

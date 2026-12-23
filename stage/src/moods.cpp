@@ -144,12 +144,10 @@ void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, 
     const float more = std::clamp(s.chord - s.strength, 0.0f, 3.0f), hard = (0.4f + 0.8f * s.strength) * (1.0f + 0.16f * more), age = s.age;
     amount *= 1.0f + 0.22f * more;
     if (s.lowest && s.chord > 0.85f && age < 1.1f) {
-        const float force = std::min(1.6f, s.chord - 0.55f), wave = 1.0f - std::exp(-2.8f * age);
-        const bool flat = mood == Mood::water || mood == Mood::storm || mood == Mood::ice || mood == Mood::blossom || mood == Mood::tide;
-        paint.put({ s.x + 2.0f, kStrikeLine + (flat ? 0.02f : 0.4f), kNotePlane + 0.4f }, 1.0f + 13.0f * std::sqrt(force) * wave, { flat ? 0.13f : 0.55f, 0.022f, 0 }, SpriteKind::ring, pale(s.colour, 0.12f),
-                  0.75f * power * force * std::pow(1.0f - age / 1.1f, 2.2f), 0.0f);
+        const float force = std::min(1.6f, s.chord - 0.55f);
         paint.put({ s.x + 2.0f, kStrikeLine + 0.6f, kNotePlane - 0.2f }, 7.0f * std::sqrt(force), {}, SpriteKind::glow, s.colour, 0.16f * power * force * std::exp(-age / 0.12f), 0.0f);
     }
+    sendWave(out, mood, s, hard);
     const Vec3 foot { s.x, kStrikeLine, kNotePlane + 0.35f };
     if (age < 3.2f) {
         if (drawn(mood))
@@ -165,11 +163,6 @@ void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, 
                 const Vec3 p = place(t), q = place(std::max(0.0f, t - 0.016f));
                 if (p.y > 0.2f)
                     paint.put(p, size, { p.x - q.x, p.y - q.y, p.z - q.z }, SpriteKind::drop, pale(s.colour, 0.30f), 1.5f * light * std::min(1.0f, 6.0f * t), phase);
-            }
-            for (int i = 0; i < 4; ++i) { // rings on the water
-                const float t = age - 0.13f * (float) i, life = 1.0f + 0.15f * (float) i;
-                if (t > 0.0f && t < life)
-                    paint.put({ s.x, kStrikeLine + 0.02f, kNotePlane + 0.5f }, 0.3f + 3.4f * std::sqrt(t) * hard, { 0.17f, 0.05f, 0 }, SpriteKind::ring, pale(s.colour, 0.2f), 1.3f * light * std::pow(1.0f - t / life, 1.6f), 0.0f);
             }
         } else if (mood == Mood::fire) {
             const int embers = (int) std::lround(amount * (22.0f + 90.0f * s.strength));
@@ -265,11 +258,6 @@ void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, 
             }
         } else if (mood == Mood::neon) {
             const Vec3 other { s.colour.y * 0.7f + 0.10f, s.colour.z * 0.7f, s.colour.x * 0.7f + 0.15f };
-            for (int i = 0; i < 3; ++i) { // rings, one colour then the other
-                const float t = age - 0.09f * (float) i, life = 0.65f;
-                if (t > 0.0f && t < life)
-                    paint.put({ s.x, kStrikeLine + 0.35f, kNotePlane + 0.3f }, 0.35f + (3.6f - 0.7f * (float) i) * hard * (1.0f - std::exp(-4.0f * t)), { 0.85f, 0.018f, 0 }, SpriteKind::ring, pale(i == 1 ? other : s.colour, 0.08f), 1.5f * light * std::pow(1.0f - t / life, 1.8f), 0.0f);
-            }
             const int drops = (int) std::lround(amount * (10.0f + 34.0f * s.strength));
             for (int i = 0; i < drops; ++i) { // the liquid leaps out of the tube, in lines and beads of light
                 const float side = r.normal(), up = r.between(2.0f, 10.0f) * hard, depth = r.normal(), size = r.between(0.020f, 0.055f), life = r.between(0.5f, 1.3f);
@@ -297,12 +285,6 @@ void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, 
                     paint.moving(a, age, size, SpriteKind::spark, pale(s.colour, 0.45f), 4.0f * light * (0.6f + 0.4f * std::sin(pace * age + phase)) * fade(age, life, 0.02f));
             }
         } else {
-            for (int i = 0; i < 2; ++i) { // a shock wave
-                const float t = age - 0.10f * (float) i, life = 0.75f;
-                if (t > 0.0f && t < life)
-                    paint.put({ s.x, kStrikeLine + 0.5f, kNotePlane + 0.3f }, 0.3f + (4.6f - 1.4f * (float) i) * hard * (1.0f - std::exp(-3.5f * t)), { 0.92f, 0.035f, 0 }, SpriteKind::ring, pale(s.colour, 0.10f),
-                              0.8f * light * std::pow(1.0f - t / life, 2.0f), 0.0f);
-            }
             const int dust = (int) std::lround(amount * (22.0f + 80.0f * s.strength));
             for (int i = 0; i < dust; ++i) { // stardust, wound in a spiral as it opens
                 const float u = r.uniform(), life = 0.7f + 2.3f * u, arm = i % 2 == 0 ? 0.0f : 3.1416f, far = r.between(0.4f, 3.4f) * hard, pace = r.between(5.0f, 15.0f), phase = kTurn * r.uniform();

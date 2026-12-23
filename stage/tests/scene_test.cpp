@@ -5,8 +5,10 @@
 #include "mood_turn.hpp"
 #include "session.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <vector>
@@ -206,6 +208,86 @@ int main()
         check(same, "every mood the same at the same instant");
         check(numbers, "and all of it somewhere");
         check(std::size(kMoodNames) == (std::size_t) kMoods, "a name for each");
+    }
+
+    // The waves of the strikes: one from each, as strong as it; they grow and die out without a jump, however many there are;
+    // and where two meet, something leaps up between them, at that instant and not before.
+    {
+        const Camera wide = makeCamera({}, 26, 1920, 1080);
+        const auto at = [&](Mood mood, const std::vector<Note>& played, double t) {
+            NoteList list;
+            list.set(played);
+            Look dressed;
+            dressed.mood = (float) mood;
+            Frame out;
+            buildFrame(out, { { &list, t, 1.0, Motion::falling } }, t, dressed, wide);
+            return out;
+        };
+        const auto one = [](int key, int velocity) { return Note { 1.0, 1.4, (std::uint8_t) key, (std::uint8_t) velocity, Hand::right }; };
+        bool each = at(Mood::glass, { one(60, 100) }, 1.2).waves.empty(), dies = true, leaps = true;
+        for (int m = 1; m < kMoods; ++m) {
+            const auto mood = (Mood) m;
+            const Frame soft = at(mood, { one(60, 30) }, 1.3), loud = at(mood, { one(60, 120) }, 1.3);
+            each = each && soft.waves.size() == 1 && loud.waves.size() == 1 && loud.waves[0].strength > 2.0f * soft.waves[0].strength && loud.waves[0].radius > 1.25f * soft.waves[0].radius;
+            float radius = 0.0f, last = 0.0f;
+            for (double t = 1.2; t < 5.0; t += 1.0 / 60.0) {
+                const Frame f = at(mood, { one(60, 120) }, t);
+                const float strength = f.waves.empty() ? 0.0f : f.waves[0].strength;
+                dies = dies && (f.waves.empty() || f.waves[0].radius > radius) && last - strength < 0.09f && (t < 4.0 || f.waves.empty());
+                radius = f.waves.empty() ? radius : f.waves[0].radius;
+                last = strength;
+            }
+            // Two keys six apart, one a tenth of a second after the other: what there is of both that neither has alone.
+            const Note a = one(60, 110), b { 1.1, 1.5, 71, 110, Hand::right };
+            const float middle = 0.5f * (keyX(60) + keyX(71));
+            const auto near = [&](const std::vector<Note>& played, double t) {
+                const Frame f = at(mood, played, t);
+                return (int) std::count_if(f.sprites.begin(), f.sprites.end(), [&](const Sprite& s) { return std::fabs(s.position[0] - middle) < 1.0f; });
+            };
+            const auto more = [&](double t) { return near({ a, b }, t) + near({}, t) - near({ a }, t) - near({ b }, t); };
+            int early = 0, most = 0;
+            for (double t = 1.0; t < 3.0; t += 0.05)
+                (t < 1.12 ? early : most) = std::max(t < 1.12 ? early : most, std::abs(more(t)));
+            leaps = leaps && early == 0 && most >= 4;
+            if (early != 0 || most < 4)
+                std::printf("       %s: %d before, %d at the most\n", kMoodNames[(std::size_t) m], early, most);
+        }
+        check(each, "a wave from each strike, the wider and the stronger the louder; none in the sober glass");
+        check(dies, "it grows, and dies out without a jump");
+        check(leaps, "where two of them meet something leaps up, once they do");
+        // Which ones a wave stops against: the first on each side that comes head on and is hard enough. Not one struck where its
+        // front had already been, which it carries on; and a soft one between two loud ones holds neither.
+        const auto struck = [](double when, int key, int velocity) { return Note { when, when + 0.4, (std::uint8_t) key, (std::uint8_t) velocity, Hand::right }; };
+        const auto besides = [&](const std::vector<Note>& played, double t) {
+            std::vector<std::array<int, 2>> ones;
+            for (const Wave& w : at(Mood::cosmos, played, t).waves)
+                ones.push_back({ (int) w.beside[0], (int) w.beside[1] });
+            return ones;
+        };
+        using Beside = std::vector<std::array<int, 2>>;
+        const Beside three { { -1, 1 }, { 0, 2 }, { 1, -1 } }, none { { -1, -1 }, { -1, -1 } }, over { { -1, 2 }, { 0, 2 }, { 0, -1 } };
+        check(besides({ struck(1.0, 48, 100), struck(1.0, 60, 100), struck(1.05, 72, 100) }, 1.6) == three, "each stands against its neighbours, on either side");
+        check(besides({ struck(1.0, 60, 100), struck(1.3, 62, 100) }, 1.6) == none, "one struck in another's wake is carried on by it");
+        check(besides({ struck(1.0, 48, 120), struck(1.0, 60, 25), struck(1.0, 72, 120) }, 1.6) == over, "a soft one between two loud ones holds neither");
+        std::vector<Note> storm; // three notes each 25th of a second, loud and soft, all over the keyboard
+        for (int i = 0; i < 240; ++i)
+            storm.push_back({ 1.0 + 0.04 * (i / 3), 1.1 + 0.04 * (i / 3), (std::uint8_t) (24 + 37 * i % 80), (std::uint8_t) (30 + 41 * i % 97), Hand::right });
+        std::size_t most = 0;
+        float jump = 0.0f;
+        std::vector<Wave> before;
+        for (double t = 2.0; t < 3.5; t += 1.0 / 60.0) {
+            const auto now = at(Mood::cosmos, storm, t).waves;
+            most = std::max(most, now.size());
+            for (const Wave& was : before) { // gone, or much weaker at once (a wave is known by its place, and goes on from there)
+                float left = 0.0f;
+                for (const Wave& w : now)
+                    if (w.x == was.x && w.radius > was.radius && w.radius < was.radius + 1.6f)
+                        left = std::max(left, w.strength);
+                jump = std::max(jump, was.strength - left);
+            }
+            before = now;
+        }
+        check(most == (std::size_t) kMaxWaves && jump < 0.30f, "no more of them than the shaders take, and none that goes out at once for it");
     }
 
     // From a mood to another: in a second and a half, one at a time; by itself when it is played hard, for long enough.

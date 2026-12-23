@@ -5,6 +5,7 @@ layout(location = 0) in vec4 place;   // w: its size
 layout(location = 1) in vec4 way;     // w: its kind
 layout(location = 2) in vec4 tint;    // w: its phase
 uniform sampler2D notesPicture;
+uniform sampler2D air;
 out vec2 q;
 flat out vec4 colour;
 flat out float kind;
@@ -16,12 +17,15 @@ void main()
 	colour = tint;
 	bool room = place.w < 0.0; // in the whole room, over a real piano
 	float large = abs(place.w);
-	vec4 c = viewProjection * vec4(place.xyz, 1.0);
-	vec4 e = viewProjection * vec4(place.xyz + vec3(1.0, 0.0, 0.0), 1.0);
+	vec3 at = place.xyz;
+	if (!room && kind != 1.0 && kind != 3.0 && kind != 12.0 && kind != 17.0 && kind != 18.0) // the waves of the strikes push what flies
+		at.xy += airAt(air, at.xy).xy * 0.9;
+	vec4 c = viewProjection * vec4(at, 1.0);
+	vec4 e = viewProjection * vec4(at + vec3(1.0, 0.0, 0.0), 1.0);
 	float key = length((e.xy / e.w - c.xy / c.w) * misc.yz) * 0.5; // a key's width here, in pixels
 	vec2 across = vec2(1.0, 0.0), along = vec2(0.0, 1.0), size = vec2(large * key) * 3.0;
 	if (kind < 0.5) {
-		vec4 a = viewProjection * vec4(place.xyz - way.xyz, 1.0);
+		vec4 a = viewProjection * vec4(at - way.xyz, 1.0);
 		vec2 d = (c.xy / c.w - a.xy / a.w) * misc.yz * 0.5;
 		float l = length(d);
 		if (l > 0.01) { along = d / l; across = vec2(along.y, -along.x); }
@@ -33,7 +37,7 @@ void main()
 	} else if (kind > 3.5) {
 		size = vec2(large * key);
 		if (kind < 4.5) { // a drop, longer the faster
-			vec4 a = viewProjection * vec4(place.xyz - way.xyz, 1.0);
+			vec4 a = viewProjection * vec4(at - way.xyz, 1.0);
 			vec2 d = (c.xy / c.w - a.xy / a.w) * misc.yz * 0.5;
 			float l = length(d);
 			if (l > 0.01) { along = d / l; across = vec2(along.y, -along.x); }
@@ -51,7 +55,7 @@ void main()
 			along = vec2(cos(way.x), sin(way.x)); across = vec2(along.y, -along.x);
 			size.x *= max(abs(way.y), 0.25);
 		} else if (kind > 11.5) { // lightning, standing on the keys
-			vec4 a = viewProjection * vec4(place.xyz + vec3(0.0, way.y, 0.0), 1.0);
+			vec4 a = viewProjection * vec4(at + vec3(0.0, way.y, 0.0), 1.0);
 			vec2 d = (a.xy / a.w - c.xy / c.w) * misc.yz * 0.5;
 			size.y = max(length(d) * 0.5, 1.0);
 			along = d / (2.0 * size.y); across = vec2(along.y, -along.x);
@@ -59,7 +63,7 @@ void main()
 		}
 		size = max(size, vec2(1.3));
 	} else if (kind > 2.5) {
-		vec4 a = viewProjection * vec4(place.xyz + vec3(0.0, way.y, 0.0), 1.0);
+		vec4 a = viewProjection * vec4(at + vec3(0.0, way.y, 0.0), 1.0);
 		vec2 d = (a.xy / a.w - c.xy / c.w) * misc.yz * 0.5;
 		size = vec2(large * key, length(d) * 0.5);
 		along = d / (2.0 * size.y); across = vec2(along.y, -along.x);
@@ -71,7 +75,7 @@ void main()
 	vec2 pixels = across * q.x * size.x + along * q.y * size.y;
 	gl_Position = c + vec4(pixels / (misc.yz * 0.5) * c.w, 0.0, 0.0);
 	if (((kind > 7.5 && kind < 11.5) || (kind > 16.5 && kind < 18.5)) && !((kind < 8.5 || (kind > 16.5 && kind < 17.5)) && way.x < 0.3)) { // the large ones stand upright: facing the camera, their tops went into the panel
-		vec4 u = viewProjection * vec4(place.xyz + vec3(0.0, q.y * size.y / max(key, 1e-3), 0.0), 1.0);
+		vec4 u = viewProjection * vec4(at + vec3(0.0, q.y * size.y / max(key, 1e-3), 0.0), 1.0);
 		gl_Position.z = u.z / u.w * gl_Position.w;
 	}
 	extra = way.xy;
