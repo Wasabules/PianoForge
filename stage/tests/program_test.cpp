@@ -169,52 +169,35 @@ int main(int argc, char** argv)
     check(coloursOf(pixels, 640, 340, 362).alpha < 8.0, "and under the keyboard, no more than their glow");
     ask.placed = 0;
 
-    // Each mood, through the channel: a whole picture (a pixel that is no number blackens those around it).
-    for (int m = 0; m < pf::stage::kMoods; ++m) {
-        pf::StageLook look;
-        look.smoothing = 1;
-        look.mood = (float) m;
+    // One look, until the stage has wholly come to it: a mood that was never drawn is prepared first (its status says so), then
+    // rises over the last one in a second and a half; the hands come within a moment.
+    const auto arrive = [&](const pf::StageLook& look, std::uint32_t tall, bool otherMood, bool placed = false) {
         channel.setLook(look);
-        const std::uint32_t tall = 364 + 2 * (std::uint32_t) m;
-        demand(640, tall, 1.3 * 48000);
-        while (picture.height != tall && take(8.0)) {}
-        int lit = 0;
-        for (std::uint32_t tile = 0; tile < 48; ++tile) { // eight across, six down
-            int most = 0;
-            for (std::uint32_t y = tile / 8 * 60; y < tile / 8 * 60 + 60; ++y)
-                for (std::uint32_t x = tile % 8 * 80; x < tile % 8 * 80 + 80; ++x) {
-                    const std::size_t k = ((std::size_t) y * 640 + x) * 4;
-                    most = std::max({ most, (int) pixels[k], (int) pixels[k + 1], (int) pixels[k + 2] });
-                }
-            lit += most > 8 ? 1 : 0;
+        const auto asked = std::chrono::steady_clock::now();
+        auto prepared = asked;
+        const auto after = [](auto from) { return std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count(); };
+        for (int i = 0; i < 6 || after(asked) < 0.7 || (otherMood && after(prepared) < 2.2 && after(asked) < 60.0); ++i) {
+            demand(640, tall, (1.3 + std::min(0.64, after(asked))) * 48000, placed);
+            take(8.0);
+            if (float unused = 0; channel.status(unused).find("preparing") != std::string::npos)
+                prepared = std::chrono::steady_clock::now();
+            std::this_thread::sleep_for(14ms);
         }
-        const std::string what = std::string("the mood \"") + pf::stage::kMoodNames[m] + "\", whole (" + std::to_string(lit) + " of 48 parts lit)";
-        check(picture.height == tall && lit == 48, what.c_str());
-    }
+        while (picture.height != tall && take(8.0)) {}
+    };
     // The hands: asked for, they are there over the keys, each in its colour, in glass as in a drawn mood; over a real
     // piano, never.
-    float shown = -1.0f; // the mood last asked for, and since when: one turns into another in a second and a half
-    auto turned = std::chrono::steady_clock::now();
+    float shown = -1.0f; // the mood last asked for
     const auto handsSeen = [&](float mood, float hands, bool placed) {
-        if (mood != shown) {
-            shown = mood;
-            turned = std::chrono::steady_clock::now();
-        }
         pf::StageLook look;
         look.smoothing = 1;
         look.pitch = 42;
         look.mood = mood;
         look.hands = hands;
-        channel.setLook(look);
         ask.placed = placed ? 1 : 0;
         const std::uint32_t tall = 420 + (std::uint32_t) mood * 2 + (hands > 0 ? 40 : 0) + (placed ? 80 : 0);
-        demand(640, tall, 1.3 * 48000, placed);
-        while (picture.height != tall && take(8.0)) {}
-        for (int i = 1; i <= 40 || std::chrono::steady_clock::now() - turned < 1800ms; ++i) { // (they come within a moment)
-            demand(640, tall, (1.3 + std::min(i, 40) * 0.016) * 48000, placed);
-            take(1.0);
-            std::this_thread::sleep_for(14ms);
-        }
+        arrive(look, tall, mood != shown, placed);
+        shown = mood;
         Colours c; // how much of the keys and below is plainly blue, plainly orange, in hundredths
         for (std::size_t i = (std::size_t) (tall * 3 / 4) * 640 * 4; i < pixels.size(); i += 4) {
             c.blue += pixels[i] - pixels[i + 2] > 60 ? 1 : 0;
@@ -243,14 +226,8 @@ int main(int argc, char** argv)
             look.flesh = std::max(0.0f, flesh);
             look.smoothing = smoothing;
             look.lamp = { 1, 50, { { 50, 0, 0, 0, -72, 41, 0, 50, 0 } } }; // (white: under a warm one, the ivory is of that colour too)
-            channel.setLook(look);
-            demand(640, tall, 1.3 * 48000);
-            while (picture.height != tall && take(8.0)) {}
-            for (int i = 1; i <= (mood > 0 ? 130 : 40); ++i) { // (one mood turns into another in a second and a half)
-                demand(640, tall, (1.3 + std::min(i, 40) * 0.016) * 48000);
-                take(1.0);
-                std::this_thread::sleep_for(14ms);
-            }
+            arrive(look, tall, mood != shown);
+            shown = mood;
             int of = 0;
             for (std::size_t i = (std::size_t) (tall * 3 / 4) * 640 * 4; i < pixels.size(); i += 4) {
                 const int b = pixels[i], g = pixels[i + 1], r = pixels[i + 2];
@@ -272,12 +249,7 @@ int main(int argc, char** argv)
     { // Back to the glass, wholly, before the lamps: a slow card was still turning from the tide when their light was read.
         pf::StageLook look;
         look.smoothing = 1;
-        channel.setLook(look);
-        for (const auto from = std::chrono::steady_clock::now(); std::chrono::steady_clock::now() - from < 2500ms;) {
-            demand(640, 516, 1.3 * 48000);
-            take(1.0);
-            std::this_thread::sleep_for(14ms);
-        }
+        arrive(look, 516, true);
     }
 
     // The lamps, through the channel, nothing else of the look changed: the ivory takes their colour, is dark without them, and
@@ -361,6 +333,17 @@ int main(int argc, char** argv)
     const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - left).count();
     check(code == 0 && took > 3.0 && took < 12.0, "nobody asking any more, it ends by itself");
     check(!channel.stageIsHere(), "and is no longer there");
+    // Each mood, drawn by the program alone: whole, its shaders right, another picture than the one before (two to four seconds
+    // each where no card does it, so once nobody waits for the service, which ends when nothing is asked of it).
+    if (argc > 2) {
+#if defined(_WIN32)
+        const std::string all = "\"\"" + std::string(argv[1]) + "\" --midi \"" + argv[2] + "\" --size 640x364 --smoothing 1 --from 20 --rising --moods\"";
+#else
+        const std::string all = "\"" + std::string(argv[1]) + "\" --midi \"" + argv[2] + "\" --size 640x364 --smoothing 1 --from 20 --rising --moods";
+#endif
+        std::fflush(stdout);
+        check(std::system(all.c_str()) == 0, "every mood drawn, whole");
+    }
 #if !defined(_WIN32)
     // A file drawn as for a video. At that instant a ray stops right in the middle of a note's glass, where it has no
     // side: the pixel was no number, and the bloom blackened the lower half of the picture with it.

@@ -115,7 +115,7 @@ int serve(const std::string& card)
         if (now - statusNs > 300'000'000ull) {
             if (!channel.wanted(kIdleSeconds) || !channel.appAlive(kIdleSeconds))
                 break;
-            channel.setStatus(granted < asked ? name + ", smoothing reduced: it could not follow" : name, ms);
+            channel.setStatus(name + (mood.waits() ? ", preparing the mood" : granted < asked ? ", smoothing reduced: it could not follow" : ""), ms);
             statusNs = now;
         }
         pf::StageChannel::Request request;
@@ -171,7 +171,12 @@ int serve(const std::string& card)
         if (look.hands > 0.0f && !drawn.placed)
             session.handsAt(request.feedFrame, std::min(since, 0.25), left, right);
         const double clock = (double) (request.ns % 3'600'000'000'000ull) * 1e-9;
-        mood.follow(look, look.moodLoud >= -0.5f ? driveOf(layers) : 0.0f, clock);
+        if (look.moodLoud >= -0.5f) { // the one that may take over: made as it is chosen, not once it is played hard
+            Look loud;
+            loud.mood = look.moodLoud;
+            renderer.keepReady(moodOf(loud));
+        }
+        mood.follow(look, look.moodLoud >= -0.5f ? driveOf(layers) : 0.0f, clock, [&](Mood m) { return renderer.ready(m); });
         drawn.mood = (float) (int) mood.mood();
         renderer.draw([&](Frame& f, double, const Look& l) {
             buildFrame(f, layers, clock, l, camera);

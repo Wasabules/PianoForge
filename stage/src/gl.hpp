@@ -35,9 +35,13 @@ inline constexpr GLenum
     GL_CW = 0x900,
     GL_CCW = 0x901,
     GL_CULL_FACE = 0xB44,
+    GL_SCISSOR_TEST = 0xC11,
     GL_DEPTH_TEST = 0xB71,
     GL_BLEND = 0xBE2,
     GL_TEXTURE_2D = 0xDE1,
+    GL_EXTENSIONS = 0x1F03,
+    GL_NUM_EXTENSIONS = 0x821D,
+    GL_COMPLETION_STATUS_KHR = 0x91B1, // GL_KHR_parallel_shader_compile, asked for before it is used
     GL_UNSIGNED_BYTE = 0x1401,
     GL_UNSIGNED_SHORT = 0x1403,
     GL_FLOAT = 0x1406,
@@ -163,6 +167,9 @@ extern void (PF_GLAPI* glGenerateMipmap)(GLenum);
 extern GLenum (PF_GLAPI* glGetError)();
 extern void (PF_GLAPI* glGetIntegerv)(GLenum, GLint*);
 extern void (PF_GLAPI* glGetProgramInfoLog)(GLuint, GLsizei, GLsizei*, GLchar*);
+extern void (PF_GLAPI* glGetAttachedShaders)(GLuint, GLsizei, GLsizei*, GLuint*);
+extern const GLubyte* (PF_GLAPI* glGetStringi)(GLenum, GLuint);
+extern void (PF_GLAPI* glMaxShaderCompilerThreadsKHR)(GLuint); // (null where the driver has it not; the one here that may be)
 extern void (PF_GLAPI* glGetProgramiv)(GLuint, GLenum, GLint*);
 extern void (PF_GLAPI* glGetQueryObjectui64v)(GLuint, GLenum, GLuint64*);
 extern void (PF_GLAPI* glGetShaderInfoLog)(GLuint, GLsizei, GLsizei*, GLchar*);
@@ -177,6 +184,7 @@ extern void (PF_GLAPI* glPixelStorei)(GLenum, GLint);
 extern void (PF_GLAPI* glReadBuffer)(GLenum);
 extern void (PF_GLAPI* glReadPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*);
 extern void (PF_GLAPI* glRenderbufferStorageMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+extern void (PF_GLAPI* glScissor)(GLint, GLint, GLsizei, GLsizei);
 extern void (PF_GLAPI* glShaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*);
 extern void (PF_GLAPI* glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
 extern void (PF_GLAPI* glTexImage2DMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean);

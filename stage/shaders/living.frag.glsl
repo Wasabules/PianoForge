@@ -4,7 +4,7 @@
 // air (flames rise, whatever the note does).
 in vec3 world;
 in vec3 n;
-flat in vec4 boxCentre, boxHalf, boxColour, boxExtra; // extra: since the strike (-1: to come), its phase, how hard, on the line
+flat in vec4 boxCentre, boxHalf, boxColour, boxExtra; // centre.w: its length in all (falling), -1 (rising); extra: since the strike (-1: to come), its phase, how hard, on the line (or minus how long ago it left it)
 uniform sampler2D behind;
 uniform sampler3D cloud;
 uniform sampler2D air;    // the waves of the strikes, that shake it and light it as they pass
@@ -17,10 +17,23 @@ mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
 // A glow around something dies before the walls of its box, or the box would be seen.
 float walls(vec3 p) { return smoothstep(boxHalf.x + kSwell.x, boxHalf.x + 0.05, abs(p.x - boxCentre.x)) * smoothstep(boxHalf.y + kSwell.y, boxHalf.y + 0.2, abs(p.y - boxCentre.y)); }
 float strikeNow() { return boxExtra.x < 0.0 ? 0.0 : exp(-boxExtra.x / 0.30); }
+// What is left of something loose at the end of a note that is behind (above as it falls, below once it rises free): it does
+// not fade, it is torn, and each note comes undone in its own way. Asked once a pixel, in the middle of its depth: at each
+// step through it, it cost 2.3 ms and looked the same.
+float shreds(vec3 p)
+{
+	bool rises = boxCentre.w < 0.0;
+	float phase = boxExtra.y, whole = 2.0 * boxHalf.y, loose = !rises ? 1.0 : boxExtra.w > 0.5 ? 0.0 : smoothstep(0.0, 0.5, -boxExtra.w);
+	float left = (rises ? p.y - boxCentre.y + boxHalf.y : boxCentre.y + boxHalf.y - p.y) + 0.25, reach = min(0.9 + 2.4 * fract(phase * 13.7), whole * 0.8);
+	if (loose <= 0.0 || left > reach * 1.6) return 1.0;
+	float n = noise(vec3(p.x * 0.42 + phase * 5.0, p.y * 0.17 + time() * (rises ? 0.10 : -0.10), p.z * 0.42 + phase)).g * 0.6 + noise(vec3(p.x * 1.1 + phase, p.y * 0.42, p.z * 1.1 + time() * 0.05)).a * 0.4;
+	return mix(1.0, smoothstep(-0.18, 0.25, left / reach - (n - 0.18) * 1.7 * smoothstep(1.6, 0.4, left / reach)), loose);
+}
 
 // --- Fire: gas that glows the brighter the denser, its cloud carried upward and torn on the way.
 vec4 fire(vec3 o, vec3 d, float far, float step_, float t0)
 {
+	float torn = shreds(o + d * 0.5 * (t0 + far));
 	float low = boxCentre.y - boxHalf.y, high = boxCentre.y + boxHalf.y, w = boxHalf.x, phase = boxExtra.y;
 	vec3 sum = vec3(0.0);
 	float veil = 1.0, strike = strikeNow();
@@ -37,7 +50,7 @@ vec4 fire(vec3 o, vec3 d, float far, float step_, float t0)
 		float wide = w * (1.38 + 0.30 * strike) * smoothstep(-0.22, 0.10, u) * max(1.0 - over / (1.25 + 0.5 * a.g), 0.0);
 		if (wide < 0.05) continue;
 		float r = length(vec2(x, z * 1.25));
-		float dense = (1.0 - r / max(wide, 0.02)) + (b - 0.52) * 2.3;
+		float dense = (1.0 - r / max(wide, 0.02)) + (b - 0.52) * 2.3 - 0.9 * (1.0 - torn);
 		dense = clamp(dense * 1.25, 0.0, 1.0);
 		if (dense <= 0.0) continue;
 		float hot = dense * dense * (0.55 + 0.75 * a.g) * (1.0 - 0.35 * clamp(over, 0.0, 1.0));
@@ -53,13 +66,14 @@ vec4 fire(vec3 o, vec3 d, float far, float step_, float t0)
 // --- Cosmos: a nebula wound on itself, a thread of lightning in it, stars that come and go.
 vec4 cosmos(vec3 o, vec3 d, float far, float step_, float t0)
 {
+	float torn = shreds(o + d * 0.5 * (t0 + far));
 	float low = boxCentre.y - boxHalf.y, high = boxCentre.y + boxHalf.y, w = boxHalf.x, phase = boxExtra.y, strike = strikeNow();
 	vec3 tint = boxColour.rgb, other = mix(tint, vec3(tint.b * 0.8 + 0.12, tint.r * 0.25 + 0.05, tint.g * 0.6 + 0.65), 0.55);
 	vec3 sum = vec3(0.0);
 	float veil = 1.0;
 	for (float t = t0; t < far; t += step_) {
 		vec3 p = o + d * t;
-		float v = p.y - low, ends = smoothstep(-0.30, 0.12, v) * smoothstep(0.55, -0.15, p.y - high);
+		float v = p.y - low, ends = smoothstep(-0.30, 0.12, v) * smoothstep(0.55, -0.15, p.y - high) * torn;
 		vec3 q = vec3(p.x - boxCentre.x, v, p.z - boxCentre.z);
 		vec2 q0 = q.xz;
 		q.xz *= turn(v * 1.5 - time() * 1.1 + phase * 6.28);
@@ -251,6 +265,7 @@ float bolt(float v, float seed) // how far aside the lightning passes at a heigh
 }
 vec4 storm(vec3 o, vec3 d, float far, float step_, float t0)
 {
+	float torn = shreds(o + d * 0.5 * (t0 + far));
 	float low = boxCentre.y - boxHalf.y, high = boxCentre.y + boxHalf.y, w = boxHalf.x, phase = boxExtra.y, strike = strikeNow();
 	vec3 tint = boxColour.rgb, sum = vec3(0.0);
 	float veil = 1.0;
@@ -264,7 +279,7 @@ vec4 storm(vec3 o, vec3 d, float far, float step_, float t0)
 	for (float t = t0; t < far; t += step_) {
 		vec3 p = o + d * t;
 		float v = p.y - low, x = p.x - boxCentre.x, z = p.z - boxCentre.z;
-		float ends = smoothstep(-0.45, 0.10, v) * smoothstep(0.65, -0.05, p.y - high);
+		float ends = smoothstep(-0.45, 0.10, v) * smoothstep(0.65, -0.05, p.y - high) * torn;
 		vec3 s = vec3(p.x * 0.30 + phase * 5.0, p.y * 0.24 - time() * 0.045, z * 0.30 + time() * 0.05);
 		vec4 a = noise(s * 0.9), b = noise(s * 2.3 + (a.rga - 0.5) * 0.35);
 		float r = length(vec2(x, z * 1.2)) / (w * 1.42);

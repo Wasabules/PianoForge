@@ -37,7 +37,63 @@ void main()
 			light = vec4((c + dot(c, vec3(0.33)) * min(l * 0.25, 2.0)) * l * smoothstep(1.0, 0.75, abs(q.x)) * smoothstep(1.0, 0.92, up), 0.0);
 			return;
 		}
-		if (r > 1.0) discard;
+		if (r > 1.0 && kind < 19.5) discard;
+		if (kind > 19.5) {
+			float soft = max(fwidth(q.y), 0.004) * 1.2;
+			if (kind < 20.5) { // a bird: two wings that beat, its body between
+				float x = abs(q.x), bend = extra.x, wing = 0.34 * bend * sin(min(x * 2.1, 1.9)) - 0.18 * bend * x * x + 0.16 * smoothstep(0.35, 0.0, x) * (1.0 - abs(bend)), thick = 0.085 * pow(max(1.0 - x, 0.0), 0.7) + 0.03 * smoothstep(0.2, 0.0, x);
+				float d = abs(q.y - wing) - thick, body = length(vec2(q.x, (q.y - 0.02) * 2.6)) - 0.17;
+				a = (1.0 - smoothstep(-soft, soft, min(d, body))) * step(x, 1.0);
+				c *= 1.0 + 0.9 * smoothstep(-0.05, 0.06, q.y - wing);
+			} else if (kind < 21.5) { // a fish: its body, its tail that sweeps, a line of light on its side
+				float sweep = 0.16 * sin(extra.x - q.x * 3.0) * smoothstep(0.55, -1.0, q.x), y = q.y - sweep;
+				float body = abs(y) - 0.30 * sqrt(max(1.0 - sq((q.x - 0.18) / 0.80), 0.0)) * (0.75 + 0.25 * q.x), tail = max(abs(y) - 0.42 * smoothstep(-0.50, -1.0, q.x) - 0.02, q.x + 0.52);
+				tail = max(tail, -(q.x + 1.0 - 0.35 * (1.0 - min(abs(y) * 3.0, 1.0))));
+				float fin_ = max(abs(q.x - 0.05 + y * 0.7) - 0.16, abs(y - 0.30) - 0.14);
+				float d = min(min(body, tail), fin_);
+				a = 1.0 - smoothstep(-soft, soft, d);
+				c *= 0.45 + 0.75 * smoothstep(0.05, 0.25, y) + 1.6 * exp(-sq((y - 0.05) / 0.045)) * smoothstep(-0.7, 0.0, q.x) + 0.9 * smoothstep(-0.05, -0.22, y);
+				c = mix(c, vec3(0.0), (1.0 - smoothstep(0.035, 0.055, length(vec2(q.x - 0.68, y - 0.06)))) * 0.9);
+			} else if (kind < 22.5) { // a paper lantern: one that flies (0), one that floats (1), its light in the water (2)
+				bool flies = extra.y < 0.5;
+				vec2 p = q;
+				if (extra.y > 1.5) p = vec2(q.x + 0.30 * (textureLod(cloud, vec3(q.y * 0.35 + seed, misc.x * 0.16, seed), 0.0).r - 0.5) * (1.4 - q.y), -q.y);
+				float half_ = flies ? mix(0.40, 0.66, smoothstep(-0.8, 0.5, p.y)) * sqrt(max(1.0 - pow(max(p.y - 0.05, 0.0) / 0.95, 4.0), 0.0)) : 0.62 + 0.05 * p.y;
+				float d = max(abs(p.x) - half_, flies ? max(p.y - 0.95, -0.80 - p.y) : abs(p.y) - 0.72);
+				a = 1.0 - smoothstep(-soft, soft, d);
+				vec2 flame = vec2(p.x, p.y + (flies ? 0.62 : 0.30));
+				float lit = 0.40 + 1.5 * exp(-dot(flame, flame) * (flies ? 1.7 : 2.6)), frame = flies ? 0.0 : max(smoothstep(0.07, 0.03, abs(abs(p.x) - half_ + 0.04)), max(smoothstep(0.06, 0.02, abs(abs(p.y) - 0.68)), smoothstep(0.03, 0.01, abs(p.x)) * 0.6));
+				vec3 paper = c * lit + dot(c, vec3(0.3)) * vec3(1.0, 0.75, 0.40) * exp(-dot(flame, flame) * 9.0) * 1.6;
+				paper *= 1.0 - 0.75 * frame;
+				if (flies) paper *= 0.86 + 0.14 * sin(p.x * 9.0);
+				c = extra.y > 1.5 ? paper * a * exp(-(q.y + 1.0) * 0.5) * 0.8 : paper * a + c * 0.10 * exp(-max(d, 0.0) * 4.5) * smoothstep(1.0, 0.6, max(abs(q.x), abs(q.y)));
+				if (extra.y > 1.5) a *= 0.0;
+				light = vec4(c, a * clamp(dot(colour.rgb, vec3(1.5)), 0.0, 1.0));
+				return;
+			} else if (kind < 23.5) { // a jellyfish: its bell that closes and opens, threads behind it
+				float open = 0.62 + 0.16 * sin(extra.x), y = q.y - 0.35, bell = y > 0.0 ? length(vec2(q.x / open, y / 0.55)) - 1.0 : max(abs(q.x) / open - 1.0 + 0.4 * y, -y - 0.10 - 0.05 * cos(q.x * 26.0));
+				float in_ = 1.0 - smoothstep(-0.04, 0.03, bell), rim = exp(-sq(bell / 0.10)), threads = 0.0;
+				for (int i = 0; i < 7; i++) {
+					float f = (float(i) - 3.0) / 3.4 * open, sway = 0.10 * sin(extra.x * 0.7 + q.y * 5.0 + float(i) * 1.9) * (0.4 - q.y);
+					threads += exp(-abs(q.x - f * (0.9 + 0.2 * q.y) - sway) * 60.0) * step(y, 0.0) * smoothstep(-1.0, 0.1 + 0.15 * sin(float(i) * 5.0), q.y);
+				}
+				c *= in_ * (0.35 + 0.35 * abs(sin(q.x / open * 7.0)) * step(0.0, y)) + rim * 1.1 + threads * 0.55 + 0.9 * exp(-dot(vec2(q.x, y - 0.15), vec2(q.x, y - 0.15)) * 14.0);
+				light = vec4(c * smoothstep(1.0, 0.85, abs(q.x)), 0.25 * in_);
+				return;
+			} else { // a balloon: its gores that turn, its basket
+				vec2 p = q - vec2(0.0, 0.22);
+				float down = smoothstep(0.1, -0.85, p.y), wide = 0.76 * mix(1.0, 0.20, down * down), ball = p.y > 0.0 ? length(p) - 0.76 : max(abs(p.x) - wide * sqrt(max(1.0 - sq(p.y / 1.1), 0.0)), -p.y - 0.80);
+				float basket = max(abs(p.x) - 0.085, abs(p.y + 1.02) - 0.075), ropes = max(abs(abs(p.x) - 0.10) - 0.008, abs(p.y + 0.88) - 0.09);
+				float round_ = clamp(p.x / max(wide, 0.05), -1.0, 1.0), gore = fract(asin(round_) / 3.14159 * 6.0 + extra.x), band = abs(p.y - 0.12) < 0.13 ? 1.0 : 0.0;
+				vec3 one = c, two = vec3(0.95, 0.90, 0.80) * max(max(c.r, c.g), c.b), k = mix(gore < 0.5 ? one : two, gore < 0.5 ? two : one, band);
+				float sun = 0.55 + 0.45 * smoothstep(-0.25, 0.10, -round_ * 0.6 + p.y * 0.7 + 0.1);
+				float cover = 1.0 - smoothstep(-soft, soft, ball), low = 1.0 - smoothstep(-soft, soft, min(basket, ropes));
+				light = vec4(k * sun * cover + vec3(0.10, 0.05, 0.025) * low * (1.0 - cover), max(cover, low));
+				return;
+			}
+			light = vec4(c * a, a);
+			return;
+		}
 		if (kind < 4.5) { // a drop of water: dark in its middle, its rim bright, the lamp in it
 			c = c * (0.18 + 1.1 * smoothstep(0.45, 0.95, r)) + (c + 0.35 * dot(c, vec3(0.33))) * 2.2 * exp(-dot(q - vec2(-0.25, 0.35), q - vec2(-0.25, 0.35)) * 16.0);
 			c *= smoothstep(1.0, 0.85, r);

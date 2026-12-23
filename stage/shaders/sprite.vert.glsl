@@ -36,7 +36,11 @@ void main()
 		size = vec2(large * key) * vec2(3.4, 1.7);
 	} else if (kind > 3.5) {
 		size = vec2(large * key);
-		if (kind < 4.5) { // a drop, longer the faster
+		if (kind > 19.5) { // what lives in the places: upright, but for a fish, which goes its way
+			if (kind < 20.5) { along = vec2(-sin(way.y), cos(way.y)); across = vec2(along.y, -along.x); }
+			else if (kind < 21.5) { along = vec2(-sin(way.y), cos(way.y)); across = vec2(along.y, -along.x) * way.z; }
+			else if (kind < 23.5) { along = vec2(sin(way.x * (kind < 22.5 ? 1.0 : 0.0)), 1.0); across = vec2(along.y, -along.x); }
+		} else if (kind < 4.5) { // a drop, longer the faster
 			vec4 a = viewProjection * vec4(at - way.xyz, 1.0);
 			vec2 d = (c.xy / c.w - a.xy / a.w) * misc.yz * 0.5;
 			float l = length(d);

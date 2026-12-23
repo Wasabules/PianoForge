@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace pf::stage {
@@ -24,6 +25,8 @@ struct FrameBlock {
     float viewProjection[16], mirrorProjection[16];
     float eye[4], area[4], misc[4], look[4], mood[4], pulse[4], place[4], skin[4], palm[4], lampAt[pf::StageLight::kLamps][4], lampLight[pf::StageLight::kLamps][4], roomLight[4];
 };
+
+struct PlaceBlock { float standing[4], facing[4], framing[4], flash[4], spread[4], happening[16][4]; };
 
 /// Numbers between 0 and 1 spread evenly, whatever their count (Halton's sequence).
 float spread(int i, int base)
@@ -43,10 +46,16 @@ Renderer::~Renderer()
     if (pKeys == 0)
         return;
     dropSized();
-    for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pDrawn, pDrawnPanel, pTurn, pHand, pHandShade, pSkin, pAir, pWaves })
+    for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pDrawn, pTurn, pHand, pHandShade, pSkin, pAir, pWaves, pWindow, pOutline })
         glDeleteProgram(p);
-    const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock, handBlock, skinBuffer, skinIndex, skinBlock, waveBlock };
-    glDeleteBuffers(11, buffers);
+    for (PlaceShaders& p : pPlaces) {
+        glDeleteProgram(p.near_);
+        glDeleteProgram(p.far_);
+        glDeleteProgram(p.draws);
+        drop(p.ground);
+    }
+    const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock, handBlock, skinBuffer, skinIndex, skinBlock, waveBlock, placeBlock };
+    glDeleteBuffers(12, buffers);
     const GLuint arrays[] = { meshVao, spriteVao, emptyVao, skinVao };
     glDeleteVertexArrays(4, arrays);
     glDeleteFramebuffers(1, &keyLightFbo);
@@ -59,69 +68,80 @@ Renderer::~Renderer()
     glDeleteQueries(4, queries);
 }
 
-GLuint Renderer::program(const char* vertex, const char* fragment, bool, std::string& error)
+/// Asks for a program, without waiting for it: the driver may compile several at once (GL_KHR_parallel_shader_compile).
+GLuint Renderer::program(const char* vertex, const char* fragment)
 {
-    if (!error.empty())
-        return 0;
     const GLuint p = glCreateProgram();
     for (const auto& [kind, body] : { std::pair { GL_VERTEX_SHADER, vertex }, std::pair { GL_FRAGMENT_SHADER, fragment } }) {
         const GLuint s = glCreateShader(kind);
         const char* parts[3] = { "#version 410 core\n", shaders::common, body };
         glShaderSource(s, 3, parts, nullptr);
         glCompileShader(s);
-        GLint ok = 0;
-        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-        if (ok == 0) {
-            char log[2048] {};
-            glGetShaderInfoLog(s, sizeof log, nullptr, log);
-            error = std::string("a shader does not compile: ") + std::string(body).substr(0, 60) + "...\n" + log;
-        }
         glAttachShader(p, s);
-        glDeleteShader(s);
+        glDeleteShader(s); // (once the program is)
     }
     glLinkProgram(p);
+    return p;
+}
+
+/// Waits for a program that was asked for; says what is wrong with it, if anything is and nothing was before.
+void Renderer::settle(GLuint p, std::string& error)
+{
     GLint ok = 0;
     glGetProgramiv(p, GL_LINK_STATUS, &ok);
     if (ok == 0 && error.empty()) {
         char log[2048] {};
         glGetProgramInfoLog(p, sizeof log, nullptr, log);
         error = std::string("the shaders do not link: ") + log;
+        GLuint parts[2] {};
+        GLsizei count = 0;
+        glGetAttachedShaders(p, 2, &count, parts);
+        for (GLsizei i = 0; i < count; ++i) {
+            glGetShaderiv(parts[i], GL_COMPILE_STATUS, &ok);
+            if (ok == 0) {
+                glGetShaderInfoLog(parts[i], sizeof log, nullptr, log);
+                error = std::string("a shader does not compile: ") + log;
+            }
+        }
     }
-    if (const GLuint b = glGetUniformBlockIndex(p, "FrameBlock"); b != ~0u)
-        glUniformBlockBinding(p, b, 0);
-    if (const GLuint b = glGetUniformBlockIndex(p, "LightBlock"); b != ~0u)
-        glUniformBlockBinding(p, b, 1);
-    if (const GLuint b = glGetUniformBlockIndex(p, "HandBlock"); b != ~0u)
-        glUniformBlockBinding(p, b, 2);
-    if (const GLuint b = glGetUniformBlockIndex(p, "SkinBlock"); b != ~0u)
-        glUniformBlockBinding(p, b, 3);
-    if (const GLuint b = glGetUniformBlockIndex(p, "WaveBlock"); b != ~0u)
-        glUniformBlockBinding(p, b, 4);
-    return p;
+    const char* const blocks[] = { "FrameBlock", "LightBlock", "HandBlock", "SkinBlock", "WaveBlock", "PlaceBlock" };
+    for (GLuint i = 0; i < std::size(blocks); ++i)
+        if (const GLuint b = glGetUniformBlockIndex(p, blocks[i]); b != ~0u)
+            glUniformBlockBinding(p, b, i);
 }
 
 bool Renderer::start(std::string& error)
 {
     using namespace shaders;
-    pKeys = program(box_vert, (std::string(hands_common) + keys_frag).c_str(), true, error);
-    pPanel = program(panel_vert, panel_frag, true, error);
-    pNote = program(box_vert, note_frag, true, error);
-    pLiving = program(box_vert, living_frag, true, error);
-    pDrawn = program(box_vert, drawn_frag, true, error);
-    pDrawnPanel = program(panel_vert, drawn_panel_frag, true, error);
-    pFlat = program(flat_vert, flat_frag, true, error);
-    pKeyLight = program(screen_vert, (std::string(hands_common) + keylight_frag).c_str(), true, error);
-    pSprite = program(sprite_vert, sprite_frag, true, error);
-    pResolve = program(screen_vert, resolve_frag, false, error);
-    pDown = program(screen_vert, down_frag, false, error);
-    pUp = program(screen_vert, up_frag, false, error);
-    pFinal = program(screen_vert, final_frag, true, error);
-    pTurn = program(screen_vert, turn_frag, true, error);
-    pHandShade = program(screen_vert, (std::string(hands_common) + handshade_frag).c_str(), true, error);
-    pHand = program(hand_vert, (std::string(hands_common) + hand_frag).c_str(), true, error);
-    pSkin = program((std::string(hands_common) + skin_vert).c_str(), (std::string(hands_common) + skin_frag).c_str(), true, error);
-    pAir = program(screen_vert, air_frag, true, error);
-    pWaves = program(waves_vert, waves_frag, true, error);
+    GLint many = 0;
+    glGetIntegerv(GL_NUM_EXTENSIONS, &many);
+    for (GLint e = 0; e < many; ++e)
+        if (const auto* name = (const char*) glGetStringi(GL_EXTENSIONS, (GLuint) e); name != nullptr && std::strstr(name, "parallel_shader_compile") != nullptr)
+            compilesAside = glMaxShaderCompilerThreadsKHR != nullptr;
+    if (compilesAside) // NVIDIA's does nothing aside until it is told to: 3.7 s then for all of these the first time, 6.1 before
+        glMaxShaderCompilerThreadsKHR(4);
+    pKeys = program(box_vert, (std::string(hands_common) + keys_frag).c_str());
+    pPanel = program(panel_vert, panel_frag);
+    pNote = program(box_vert, note_frag);
+    pLiving = program(box_vert, living_frag);
+    pDrawn = program(box_vert, drawn_frag);
+    pFlat = program(flat_vert, flat_frag);
+    pKeyLight = program(screen_vert, (std::string(hands_common) + keylight_frag).c_str());
+    pSprite = program(sprite_vert, sprite_frag);
+    pResolve = program(screen_vert, resolve_frag);
+    pDown = program(screen_vert, down_frag);
+    pUp = program(screen_vert, up_frag);
+    pFinal = program(screen_vert, final_frag);
+    pTurn = program(screen_vert, turn_frag);
+    pHandShade = program(screen_vert, (std::string(hands_common) + handshade_frag).c_str());
+    pHand = program(hand_vert, (std::string(hands_common) + hand_frag).c_str());
+    pSkin = program((std::string(hands_common) + skin_vert).c_str(), (std::string(hands_common) + skin_frag).c_str());
+    pAir = program(screen_vert, air_frag);
+    pWaves = program(waves_vert, waves_frag);
+    pWindow = program(panel_vert, window_frag);
+    pOutline = program(screen_vert, outline_frag);
+    for (const GLuint p : { pKeys, pPanel, pNote, pLiving, pDrawn, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pTurn, pHandShade, pHand, pSkin, pAir, pWaves, pWindow, pOutline })
+        settle(p, error); // (asked for all together, then waited for)
     if (error.empty() && !scan.read(kHandScan, kHandScanBytes))
         error = "the hand's scan is not whole";
     if (!error.empty())
@@ -163,7 +183,7 @@ bool Renderer::start(std::string& error)
     glGenVertexArrays(1, &meshVao);
     glGenVertexArrays(1, &spriteVao);
     glGenVertexArrays(1, &emptyVao);
-    for (GLuint* b : { &meshBuffer, &meshIndex, &instances, &spriteBuffer, &frameBlock, &lightBlock, &handBlock, &waveBlock })
+    for (GLuint* b : { &meshBuffer, &meshIndex, &instances, &spriteBuffer, &frameBlock, &lightBlock, &handBlock, &waveBlock, &placeBlock })
         glGenBuffers(1, b);
     glBindVertexArray(meshVao);
     glBindBuffer(GL_ARRAY_BUFFER, meshBuffer);
@@ -196,6 +216,8 @@ bool Renderer::start(std::string& error)
     static_assert(sizeof(Wave) == 48);
     glBindBuffer(GL_UNIFORM_BUFFER, waveBlock);
     glBufferData(GL_UNIFORM_BUFFER, kMaxWaves * sizeof(Wave), nullptr, GL_DYNAMIC_DRAW);
+    glBindBuffer(GL_UNIFORM_BUFFER, placeBlock);
+    glBufferData(GL_UNIFORM_BUFFER, sizeof(PlaceBlock), nullptr, GL_DYNAMIC_DRAW);
 
     // The scan the hands of flesh are made from, and where its bones go.
     glGenVertexArrays(1, &skinVao);
@@ -287,8 +309,10 @@ void Renderer::drop(Target& t)
 
 void Renderer::dropSized()
 {
-    for (Target* t : { &flat, &mirrorKeys, &opaque, &picture, &sum, &output, &before, &turned })
+    for (Target* t : { &flat, &mirrorKeys, &opaque, &picture, &sum, &output, &before, &turned, &place, &placeOnce, &distant, &far_[0].seen, &far_[0].next, &far_[1].seen, &far_[1].next })
         drop(*t);
+    for (FarAway& f : far_)
+        f = {};
     for (Target& t : bloom)
         drop(t);
     bloom.clear();
@@ -327,6 +351,7 @@ bool Renderer::resize(int width, int height, float smoothing, std::string& error
     const bool tall = h > w;
     if (!target(flat, tall ? 1024 : 2048, tall ? 2048 : 1024, GL_RGBA16F, true, error) || !target(mirrorKeys, hw, hh, GL_RGBA16F, true, error) || !target(opaque, w, h, GL_RGBA16F, false, error)
         || !target(picture, w, h, GL_RGBA16F, false, error) || !target(sum, w, h, GL_RGBA32F, false, error) || !target(output, w, h, GL_RGBA8, false, error)
+        || !target(place, w, h, GL_RGBA16F, false, error) || !target(placeOnce, w, h, GL_RGBA16F, false, error) || !target(distant, w, h, GL_RGBA16F, false, error)
         || !target(before, w, h, GL_RGBA16F, false, error) || !target(turned, w, h, GL_RGBA16F, false, error))
         return false;
     glGenRenderbuffers(1, &mirrorDepth);
@@ -449,6 +474,251 @@ void Renderer::shareAir(const Frame& f, Mood mood, const Camera& camera)
     glUniform4f(glGetUniformLocation(pAir, "part"), (float) x0 / kAirWidth, 0.0f, (float) (x1 - x0) / kAirWidth, (float) y1 / kAirHeight);
     glBindVertexArray(emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+namespace {
+const char* textOf(Mood mood)
+{
+    using namespace shaders;
+    switch (mood) {
+    case Mood::water: return place_water_frag;
+    case Mood::fire: return place_fire_frag;
+    case Mood::nature: return place_nature_frag;
+    case Mood::cosmos: return place_cosmos_frag;
+    case Mood::storm: return place_storm_frag;
+    case Mood::ice: return place_ice_frag;
+    case Mood::gold: return place_gold_frag;
+    case Mood::neon: return place_neon_frag;
+    case Mood::blossom: return place_blossom_frag;
+    case Mood::summer: return place_summer_frag;
+    case Mood::festival: return place_festival_frag;
+    case Mood::comet: return place_comet_frag;
+    case Mood::magic: return place_magic_frag;
+    case Mood::aura: return place_aura_frag;
+    case Mood::concert: return place_concert_frag;
+    default: return place_tide_frag;
+    }
+}
+} // namespace
+
+/// Asks for the shaders of a mood's place, which are not made before it is wanted (sixteen of them would be a long start).
+/// One text gives them all: `place()` what is near, `beyond()` what is far, `mapped()` the ground.
+void Renderer::prepare(Mood mood)
+{
+    using namespace shaders;
+    PlaceShaders& p = pPlaces[(std::size_t) mood];
+    if (p.asked || mood == Mood::glass)
+        return;
+    p.asked = true;
+    const std::string body = std::string(place_common) + textOf(mood);
+    p.near_ = program(panel_vert, body.c_str());
+    if (body.find("vec4 beyond(vec3 d)\n{") != std::string::npos)
+        p.far_ = program(screen_vert, ("#define FAR\n" + body).c_str());
+    if (body.find("vec4 mapped(vec2 at)\n{") != std::string::npos)
+        p.draws = program(screen_vert, ("#define GROUND\n" + body).c_str());
+}
+
+/// Whether a mood can be shown without making anybody wait: its shaders take one to three seconds the first time ever (the
+/// driver keeps them afterwards). Most of it is done aside; what is left, a quarter to half a second, is `placeShaders`'s. A driver
+/// that cannot compile aside does it all at once.
+bool Renderer::ready(Mood mood)
+{
+    prepare(mood);
+    const PlaceShaders& p = pPlaces[(std::size_t) mood];
+    if (mood == Mood::glass || p.made || !compilesAside)
+        return true;
+    for (const GLuint one : { p.near_, p.far_, p.draws }) {
+        GLint done = 1;
+        if (one != 0)
+            glGetProgramiv(one, GL_COMPLETION_STATUS_KHR, &done);
+        if (done == 0)
+            return false;
+    }
+    return true;
+}
+
+/// The shaders of a mood's place, waited for if they must be; its ground, drawn here once and for all.
+Renderer::PlaceShaders& Renderer::placeShaders(Mood mood)
+{
+    prepare(mood);
+    PlaceShaders& p = pPlaces[(std::size_t) mood];
+    if (p.made)
+        return p;
+    p.made = true;
+    std::string error;
+    for (const GLuint one : { p.near_, p.far_, p.draws })
+        if (one != 0)
+            settle(one, error);
+    if (!error.empty()) {
+        wrong = std::string(kMoodNames[(std::size_t) mood]) + ": " + error;
+        std::fprintf(stderr, "%s\n", wrong.c_str());
+    }
+    if (p.draws != 0) {
+        if (target(p.ground, 1024, 1024, GL_RGBA32F, false, error)) {
+            glBindFramebuffer(GL_FRAMEBUFFER, p.ground.fbo);
+            glViewport(0, 0, p.ground.w, p.ground.h);
+            use(p.draws);
+            image(p.draws, "cloud", 0, cloud, GL_TEXTURE_3D);
+            glBindVertexArray(emptyVao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+        glDeleteProgram(p.draws);
+        p.draws = 0;
+    }
+    return p;
+}
+
+/// What is far away in a place, as it is now or was a moment ago.
+Renderer::FarAway& Renderer::farAway(Mood mood, double now, PlaceShaders& with, const void* frame, std::size_t frameSize, const void* placed, std::size_t placeSize, std::array<float, 4> range)
+{
+    constexpr int kStrips = 48;
+    FarAway* found = nullptr;
+    for (FarAway& f : far_)
+        if (f.mood == (int) mood)
+            found = &f;
+    if (found == nullptr)
+        found = far_[0].used <= far_[1].used ? &far_[0] : &far_[1];
+    FarAway& f = *found;
+    f.used = placesDrawn;
+    const int fw = std::min(w + w / 3, 4096), fh = std::clamp((int) ((float) fw * (range[2] - range[1]) / (2.0f * range[0])), 64, 4096);
+    const bool anew = f.mood != (int) mood || f.range != range || f.seen.w != fw || f.seen.h != fh || std::fabs(now - f.from) > 2.0;
+    std::string error;
+    if (f.seen.w != fw || f.seen.h != fh) {
+        target(f.seen, fw, fh, GL_RGBA16F, false, error);
+        target(f.next, fw, fh, GL_RGBA16F, false, error);
+    }
+    f.mood = (int) mood;
+    f.range = range;
+    if (anew)
+        f.strips = 0;
+    if (f.strips == 0) {
+        f.from = now;
+        f.frame.assign((const unsigned char*) frame, (const unsigned char*) frame + frameSize);
+        f.place.assign((const unsigned char*) placed, (const unsigned char*) placed + placeSize);
+        FrameBlock b;
+        std::memcpy(&b, f.frame.data(), sizeof b);
+        b.misc[1] = (float) fw;
+        b.misc[2] = (float) fh;
+        std::memcpy(f.frame.data(), &b, sizeof b);
+    }
+    const auto share = [&](const void* a, const void* b) {
+        glBindBuffer(GL_UNIFORM_BUFFER, frameBlock);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, (GLsizeiptr) frameSize, a);
+        glBindBuffer(GL_UNIFORM_BUFFER, placeBlock);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, (GLsizeiptr) placeSize, b);
+    };
+    share(f.frame.data(), f.place.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, f.next.fbo);
+    glViewport(0, 0, fw, fh);
+    use(with.far_);
+    image(with.far_, "cloud", 0, cloud, GL_TEXTURE_3D);
+    image(with.far_, "map", 1, with.ground.tex);
+    glBindVertexArray(emptyVao);
+    glEnable(GL_SCISSOR_TEST);
+    const int upTo = anew ? kStrips : f.strips + 1, left = fw * f.strips / kStrips;
+    glScissor(left, 0, fw * upTo / kStrips - left, fh);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDisable(GL_SCISSOR_TEST);
+    f.strips = upTo;
+    if (f.strips == kStrips) {
+        std::swap(f.seen, f.next);
+        f.strips = 0;
+    }
+    share(frame, placed);
+    return f;
+}
+
+/// The place behind the piano, in a picture of its own: what flies far away in it, the place, what flies nearer.
+void Renderer::drawPlace(const Frame& f, Mood mood, const Camera& camera, const void* shared, std::size_t size)
+{
+    FrameBlock b {};
+    std::memcpy(&b, shared, std::min(size, sizeof b));
+    b.misc[1] = (float) place.w;
+    b.misc[2] = (float) place.h;
+    // The window's foot in the picture: over the ledge that the notes stand on.
+    const auto& vp = b.viewProjection;
+    const float deep = vp[3] * camera.eye.x + vp[7] * 0.2f + vp[11] * -0.1f + vp[15], high = vp[1] * camera.eye.x + vp[5] * 0.2f + vp[9] * -0.1f + vp[13];
+    const float foot = std::clamp(0.5f + 0.5f * high / std::max(deep, 1e-3f), 0.0f, 0.8f), shape = (float) w / (float) h;
+    const Scenery& from = f.scenery;
+    PlaceBlock p { { from.eye.x, from.eye.y, from.eye.z, from.tall }, { std::cos(from.turn), std::sin(from.turn), from.level, from.energy }, { foot, shape, 0.0f, 0.0f },
+                   { from.flash.x, from.flash.y, from.flash.z, from.shown }, {}, {} };
+    // What the far away covers: the window and what it may come to show as one sways and turns. How far down goes by steps of
+    // the eye's height: following its sway, it would be another picture each time, and drawn whole (some 20 ms).
+    std::array<float, 4> range { 0.5f * from.tall * shape / (1.0f - foot) * 1.05f + 0.16f, from.abyss ? -1.06f * from.tall * from.level - 0.03f : -(std::floor(from.eye.y / 76.0f) + 1.0f) / 30.0f - 0.03f, from.tall * (1.0f - from.level) * 1.05f + 0.05f, 0.0f };
+    for (const FarAway& known : far_) { // the camera breathes: what is drawn already does, unless it is really another view
+        float apart = 0.0f;
+        for (std::size_t i = 0; i < range.size(); ++i)
+            apart = std::max(apart, std::fabs(known.range[i] - range[i]));
+        if (known.mood == (int) mood && apart < 0.01f)
+            range = known.range;
+    }
+    std::copy(range.begin(), range.end(), p.spread);
+    static_assert(sizeof p.happening == sizeof from.happening);
+    std::memcpy(p.happening, from.happening.data(), sizeof p.happening);
+    glBindBuffer(GL_UNIFORM_BUFFER, placeBlock);
+    glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof p, &p);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 5, placeBlock);
+
+    FrameBlock flying = b; // what flies there is already where it is seen, in the window's measure
+    std::fill(std::begin(flying.viewProjection), std::end(flying.viewProjection), 0.0f);
+    flying.viewProjection[0] = 2.0f * (1.0f - foot) / shape;
+    flying.viewProjection[5] = 2.0f * (1.0f - foot);
+    flying.viewProjection[13] = 2.0f * foot - 1.0f;
+    flying.viewProjection[15] = 1.0f;
+    const auto share = [&](const FrameBlock& block) {
+        glBindBuffer(GL_UNIFORM_BUFFER, frameBlock);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof block, &block);
+    };
+    const auto fly = [&](const std::vector<Sprite>& list) {
+        if (list.empty())
+            return;
+        share(flying);
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        use(pSprite);
+        image(pSprite, "notesPicture", 0, flat.tex);
+        image(pSprite, "cloud", 1, cloud, GL_TEXTURE_3D);
+        image(pSprite, "air", 2, air[0]);
+        glBindVertexArray(spriteVao);
+        glBindBuffer(GL_ARRAY_BUFFER, spriteBuffer);
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr) (list.size() * sizeof(Sprite)), list.data(), GL_STREAM_DRAW);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei) list.size());
+        glDisable(GL_BLEND);
+    };
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    placesDrawn++;
+    PlaceShaders& with = placeShaders(mood);
+    const GLuint farther = with.far_ != 0 ? farAway(mood, b.misc[0], with, &b, sizeof b, &p, sizeof p, range).seen.tex : 0;
+    glBindFramebuffer(GL_FRAMEBUFFER, distant.fbo);
+    glViewport(0, 0, distant.w, distant.h);
+    glClear(GL_COLOR_BUFFER_BIT);
+    fly(from.distant);
+
+    const bool smooth = whole && samples > 1;
+    glBindFramebuffer(GL_FRAMEBUFFER, smooth ? placeOnce.fbo : place.fbo);
+    glViewport(0, 0, place.w, place.h);
+    glClear(GL_COLOR_BUFFER_BIT);
+    share(b);
+    const GLuint shader = with.near_;
+    use(shader);
+    image(shader, "cloud", 0, cloud, GL_TEXTURE_3D);
+    image(shader, "air", 1, air[0]);
+    image(shader, "airLit", 2, air[1]);
+    image(shader, "distant", 3, distant.tex);
+    image(shader, "map", 4, with.ground.tex);
+    image(shader, "farAway", 5, farther);
+    glBindVertexArray(emptyVao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (smooth) { // its outlines
+        glBindFramebuffer(GL_FRAMEBUFFER, place.fbo);
+        use(pOutline);
+        image(pOutline, "once", 0, placeOnce.tex);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    fly(from.nearby);
+    std::memcpy(&b, shared, sizeof b);
+    share(b);
 }
 
 void Renderer::scene(const Frame& f, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly)
@@ -581,6 +851,9 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glUniform1i(glGetUniformLocation(pKeys, "keys"), 1);
         boxes(f.boxes, false);
     };
+    const bool window = mood != Mood::glass && !look.transparent;
+    if (window)
+        drawPlace(f, mood, camera, &b, sizeof b);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(1);
     glEnable(GL_CULL_FACE);
@@ -612,13 +885,16 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     glDisable(GL_BLEND);
     if (!look.transparent) {
         glDisable(GL_CULL_FACE);
-        const GLuint p = drawn(mood) ? pDrawnPanel : pPanel;
+        const GLuint p = window ? pWindow : pPanel;
         use(p);
+        if (window) {
+            image(p, "placePicture", 5, place.tex);
+            glUniform1f(glGetUniformLocation(p, "bends"), mood == Mood::tide ? 0.25f : mood == Mood::aura ? 1.3f : drawn(mood) ? 0.6f : 1.0f);
+            glUniform1f(glGetUniformLocation(p, "dims"), mood == Mood::fire ? 0.92f : mood == Mood::tide || mood == Mood::water ? 0.25f : drawn(mood) ? 0.45f : 0.72f);
+        }
         image(p, "notesPicture", 0, flat.tex);
         image(p, "keysMirrored", 1, mirrorKeys.tex);
-        image(p, "cloud", 2, cloud, GL_TEXTURE_3D);
         image(p, "air", 3, air[0]);
-        image(p, "airLit", 4, air[1]);
         glBindVertexArray(emptyVao);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         glEnable(GL_CULL_FACE);
@@ -650,6 +926,9 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         image(pWaves, "air", 0, air[0]);
         image(pWaves, "airLit", 1, air[1]);
         image(pWaves, "cloud", 2, cloud, GL_TEXTURE_3D);
+        // Over a place that is bright of itself (lava, a lit street, the evening sky): each as measured on two strikes that meet.
+        constexpr float kOver[kMoods] = { 1.0f, 1.4f, 2.5f, 1.6f, 1.25f, 2.2f, 1.6f, 1.6f, 2.2f, 2.0f, 1.8f, 2.0f, 1.4f, 1.3f, 2.2f, 1.6f, 1.5f };
+        glUniform1f(glGetUniformLocation(pWaves, "over"), look.transparent ? 1.0f : kOver[(std::size_t) mood]);
         constexpr float kTorn = 1.4f; // (by how much what they are made of is blown about: waves.frag.glsl)
         glUniform4f(glGetUniformLocation(pWaves, "reach"), std::max(camera.left, airReach[0] - kTorn), std::min(camera.right_, airReach[1] + kTorn), airReach[2], std::min(kAirHigh, airReach[3] + kTorn));
         glBindVertexArray(emptyVao);

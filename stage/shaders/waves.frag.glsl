@@ -7,6 +7,7 @@ in vec3 world;
 uniform sampler2D air;    // moved, pressed, where fronts run into each other
 uniform sampler2D airLit; // the fronts' colours, and their sum
 uniform sampler3D cloud;
+uniform float over;       // how much more light they need to be seen over the mood's place (1 over anything else)
 out vec4 colour;
 
 float time() { return misc.x; }
@@ -187,7 +188,7 @@ vec3 wake(vec2 p)
 	float tones = 0.5 * cut(0.22, l.a, 0.03) + 0.5 * cut(0.55, l.a, 0.04);
 	return c + mix(tint, vec3(0.95, 0.45, 0.62), 0.35) * tones * 0.16 + (tint * 0.6 + 0.4) * cut(0.62, f.w, 0.04) * 0.20;
 }
-// Tide: the rings are the sea's (drawn_panel.frag.glsl); over it, no more than their light, and a spark where they cross.
+// Tide: the rings are the sea's (place_tide.frag.glsl); over it, no more than their light, and a spark where they cross.
 vec3 stillness(vec2 p)
 {
 	vec4 f = airAt(air, p), l = airAt(airLit, p);
@@ -237,5 +238,5 @@ void main()
 	vec3 c = kind == 1 ? ripples(p) : kind == 2 ? flames(p) : kind == 3 ? pollen(p) : kind == 4 ? nebula(p) : kind == 5 ? squall(p) : kind == 6 ? frost(p) : kind == 7 ? gilding(p)
 	       : kind == 8 ? tubes(p) : kind == 9 ? breath(p) : kind == 10 ? strokes(p) : kind == 11 ? smoke(p) : kind == 12 ? wake(p) : kind == 13 ? stillness(p) : kind == 14 ? figure(p)
 	       : kind == 15 ? blow(p) : sound(p);
-	colour = vec4(max(c, vec3(0.0)) * smoothstep(kAirHigh, kAirHigh - 3.0, p.y) * look.w * appearing(p.y), 0.0);
+	colour = vec4(max(c, vec3(0.0)) * smoothstep(kAirHigh, kAirHigh - 3.0, p.y) * look.w * appearing(p.y) * over, 0.0);
 }

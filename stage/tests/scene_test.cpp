@@ -210,6 +210,90 @@ int main()
         check(std::size(kMoodNames) == (std::size_t) kMoods, "a name for each");
     }
 
+    // The places behind the piano: each mood but the sober glass has one, the same at the same instant however it was reached;
+    // one stands still enough in it, everything there is somewhere, a hard chord does something in it that a soft note does
+    // not, and what happens there by itself is not what happened a while ago.
+    {
+        const Camera wide = makeCamera({}, 26, 1920, 1080);
+        const auto at = [&](Mood mood, const std::vector<Note>& played, double t, Frame& out) {
+            NoteList list;
+            list.set(played);
+            Look dressed;
+            dressed.mood = (float) mood;
+            buildFrame(out, { { &list, t, 1.0, Motion::rising } }, t, dressed, wide);
+        };
+        const auto bytes = [](const std::vector<Sprite>& a, const std::vector<Sprite>& b) { return a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof a[0]) == 0); };
+        const std::vector<Note> hard { { 20.0, 21.0, 40, 122, Hand::left }, { 20.0, 21.0, 47, 122, Hand::left }, { 20.0, 21.0, 52, 122, Hand::left } }, soft { { 20.0, 21.0, 40, 24, Hand::left } };
+        Frame none;
+        at(Mood::glass, hard, 20.3, none);
+        check(none.scenery.nearby.empty() && none.scenery.distant.empty(), "no place behind the sober glass");
+        bool same = true, numbers = true, still = true, hears = true, anew = true;
+        for (int m = 1; m < kMoods; ++m) {
+            const auto mood = (Mood) m;
+            Frame first, again, quiet;
+            at(mood, hard, 20.45, first);
+            at(mood, soft, 3.0, again);
+            at(mood, hard, 20.45, again);
+            at(mood, soft, 20.45, quiet);
+            const Scenery& a = first.scenery;
+            const Scenery& b = again.scenery;
+            const Scenery& c = quiet.scenery;
+            same = same && bytes(a.distant, b.distant) && bytes(a.nearby, b.nearby) && a.happening == b.happening && std::memcmp(&a.eye, &b.eye, sizeof a.eye) == 0;
+            const bool more = !bytes(a.distant, c.distant) || !bytes(a.nearby, c.nearby) || a.happening != c.happening;
+            hears = hears && more && a.energy > c.energy + 0.1f;
+            if (!more)
+                std::printf("       %s: a hard chord changes nothing there\n", kMoodNames[(std::size_t) m]);
+            Frame step, later;
+            at(mood, {}, 0.0, step);
+            Vec3 eye = step.scenery.eye;
+            for (int i = 1; i < 1200; ++i) { // twenty seconds, every sixtieth
+                at(mood, {}, i / 60.0, step);
+                const Scenery& s = step.scenery;
+                const float away = std::sqrt((s.eye.x - eye.x) * (s.eye.x - eye.x) + (s.eye.y - eye.y) * (s.eye.y - eye.y) + (s.eye.z - eye.z) * (s.eye.z - eye.z));
+                still = still && away < 0.004f * std::max(20.0f, std::fabs(s.eye.y)) && s.tall > 0.3f && s.level > 0.0f && s.level < 1.0f;
+                eye = s.eye;
+                for (const auto* list : { &s.distant, &s.nearby })
+                    for (const Sprite& p : *list)
+                        numbers = numbers && std::isfinite(p.position[0] + p.position[1] + p.size + p.way[0] + p.way[1] + p.colour[0] + p.colour[1] + p.colour[2]) && p.size < 0.0f;
+                for (const auto& h : s.happening)
+                    numbers = numbers && std::isfinite(h[0] + h[1] + h[2] + h[3]);
+            }
+            bool other = mood == Mood::concert; // (which waits for the music)
+            for (double t = 7.0; t < 27.0 && !other; t += 0.5) { // (two rounds of the comet, whose sky comes back the slowest)
+                at(mood, {}, t, step);
+                at(mood, {}, t + 166.0, later);
+                other = !bytes(step.scenery.distant, later.scenery.distant) || !bytes(step.scenery.nearby, later.scenery.nearby) || step.scenery.happening != later.scenery.happening;
+            }
+            anew = anew && other;
+            if (!other)
+                std::printf("       %s: the same again\n", kMoodNames[(std::size_t) m]);
+        }
+        check(same, "every place the same at the same instant");
+        check(numbers, "everything that flies there somewhere, for twenty seconds");
+        check(still, "one moves in it without a jump");
+        check(hears, "a hard chord does something there");
+        check(anew, "and what happens by itself does not come back the same");
+        // A note held for long: what is drawn along it is measured from what does not move, or it would slide as it is played.
+        const std::vector<Note> held { { 1.0, 7.0, 60, 90, Hand::right } };
+        NoteList list;
+        list.set(held);
+        Look dressed;
+        dressed.mood = (float) Mood::festival;
+        bool falls = true, rises = true;
+        float whole = 0.0f;
+        for (double t = 1.2; t < 6.5; t += 0.31) {
+            Frame f;
+            buildFrame(f, { { &list, t, 1.0, Motion::falling } }, t, dressed, wide);
+            const Box* b = noteAt(f, keyX(60));
+            falls = falls && b != nullptr && b->kind > 5.0f && (whole == 0.0f || std::fabs(b->kind - whole) < 1e-3f);
+            whole = b != nullptr ? b->kind : whole;
+            buildFrame(f, { { &list, t, 1.0, Motion::rising } }, t, dressed, wide);
+            const Box* r = noteAt(f, keyX(60));
+            rises = rises && r != nullptr && r->kind < 0.0f;
+        }
+        check(falls && rises, "a held note keeps its whole length, and knows which way it goes");
+    }
+
     // The waves of the strikes: one from each, as strong as it; they grow and die out without a jump, however many there are;
     // and where two meet, something leaps up between them, at that instant and not before.
     {
@@ -373,6 +457,19 @@ int main()
     for (int i = 0; i < 300; ++i)
         s.at(0.0, 0.016, layers, view);
     check(view.count < 40 && view.first <= 11 && view.first + view.count >= 33, "the view goes to the keys to come");
+
+    // A mood whose shaders are not there yet: the one that is shown stays until they are.
+    {
+        MoodTurn turn;
+        pf::StageLook l;
+        l.mood = (float) Mood::water;
+        turn.follow(l, 0.0f, 0.0);
+        l.mood = (float) Mood::gold;
+        turn.follow(l, 0.0f, 1.0, [](Mood) { return false; });
+        const bool waits = turn.mood() == Mood::water && turn.progress() == 1.0f;
+        turn.follow(l, 0.0f, 1.5, [](Mood) { return true; });
+        check(waits && turn.mood() == Mood::gold && turn.progress() < 0.1f, "a mood that is not ready yet is waited for");
+    }
 
     // The light of the place: written and read again, those that have a name are still themselves, and each mood has its own.
     {

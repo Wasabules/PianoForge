@@ -105,18 +105,22 @@ Camera leaning(const Camera& c);
 
 /// A rounded box, as the shaders take it.
 struct Box {
-    float centre[3], kind;   // kind: 0 a white key, 1 a black one, 2 lacquer, 3 felt; a note: 0
+    float centre[3], kind;   // kind: 0 a white key, 1 a black one, 2 lacquer, 3 felt; a note: how long it is in all as it falls, -1 as it rises (it still grows)
     float half[3], radius;
     float colour[3], lit;    // a key: how much it glows; a note: its light
-    float extra[4];          // a key: its fall (at its front); a note: seconds since its strike (-1: to come), its phase
+    float extra[4];          // a key: its fall (at its front); a note: seconds since its strike (-1: to come), its phase, how hard it is
+                             // struck, 1 while it stands on its key (then how long ago it left it, below 0)
 };
 /// A line of light: a note, as what surrounds it sees it.
 struct Light { float x, y0, y1, width; float colour[3], pad; };
 /// What flies: a spark (drawn out along its way), a strike's flare, a mote, a shaft of light, a drop, a bubble, a petal
 /// or a leaf (way: which way it points, how much it faces us), a ring (way: how flat, how thick), smoke, a star, a glow, a stroke of
 /// lightning (standing on the keys, as a shaft), a splinter of ice (as a petal), a snowflake, a heart, a seed on its
-/// parachute, a magic circle (as a ring), a blow as it is drawn (a jagged star), a piece of coloured paper.
-enum class SpriteKind { spark, flare, mote, shaft, drop, bubble, petal, leaf, ring, puff, star, glow, bolt, shard, flake, heart, seed, seal, impact, paper };
+/// parachute, a magic circle (as a ring), a blow as it is drawn (a jagged star), a piece of coloured paper; and in the places
+/// (way: how far its wings, its tail or its bell have gone, which way it goes): a bird, a fish, a paper lantern, a jellyfish,
+/// a balloon.
+enum class SpriteKind { spark, flare, mote, shaft, drop, bubble, petal, leaf, ring, puff, star, glow, bolt, shard, flake, heart, seed, seal, impact, paper,
+                        bird, fish, lantern, jelly, balloon };
 struct Sprite { float position[3], size; float way[3], kind; float colour[3], seed; };
 
 /// What a strike sends through the air and over the keys: a front that goes out from the line the notes play on, and its
@@ -127,6 +131,27 @@ struct Wave { float x, y, radius, strength; float colour[3], thick; float beside
 inline constexpr int kMaxWaves = 32;
 /// Where one came from: its strike's place, seconds since, how hard, its colour.
 struct WaveSource { float x, y, age, hard; Vec3 colour; std::uint32_t seed; };
+
+/// What was struck lately, as the place behind hears it: where, how long ago, how hard (its chord with it), and whether it is
+/// the one of its chord that speaks for all.
+struct Struck { float x, age, hard; Vec3 colour; std::uint32_t seed; double at; bool lowest; };
+
+/// The place behind the piano: a world of its own, with a depth of its own (place.cpp, place_*.frag.glsl), seen as through a
+/// window. Its measures are about metres: x to the right, y up, z away. One stands at `eye`, looks along z turned by `turn`,
+/// and sees `tall` of it (a tangent) from the foot of the window to its top; what is as high as the eye is at `level` of
+/// that height (0 to 1).
+struct Scenery {
+    Vec3 eye { 0, 2, 0 };
+    float tall = 0.8f, turn = 0.0f, level = 0.25f;
+    float energy = 0.0f; // how much is being played, 0 to 1: it rises in a quarter of a second, falls in a few
+    Vec3 flash;          // what bursts there, as one light on all of it
+    float shown = 0.0f;  // how much of that light there is, 0 to 1
+    bool abyss = false;  // it has no ground: what is far goes on under the horizon
+    std::array<std::array<float, 4>, 16> happening {}; // what goes on in it now, each place's own (its shader says which)
+    std::vector<Sprite> distant, nearby; // what flies there, behind all that is solid or in front: in the window's own measure
+                                         // (its height is 1, x from its middle), their sizes below 0 (sprite.vert.glsl)
+    void clear();
+};
 
 /// A hand of glass, as the shaders take it (hands.hpp): points and, with each, the flesh's radius there.
 struct HandShape {
@@ -147,6 +172,8 @@ struct Frame {
     std::vector<Sprite> sprites;
     std::vector<Wave> waves; // at most kMaxWaves
     std::vector<WaveSource> sources; // of all of them (not drawn: what happens where two meet is made from them)
+    std::vector<Struck> struck;       // nor these
+    Scenery scenery;
     Vec3 pulse;        // what was just struck, as one light on the whole place: its colour...
     float shock = 0;   // ...and its force, about 1 for a loud chord
     void clear();

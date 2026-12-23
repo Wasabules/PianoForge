@@ -256,6 +256,16 @@ Camera leaning(const Camera& c)
     return l;
 }
 
+void Scenery::clear()
+{
+    auto a = std::move(distant), b = std::move(nearby); // (their room is kept)
+    a.clear();
+    b.clear();
+    *this = {};
+    distant = std::move(a);
+    nearby = std::move(b);
+}
+
 void Frame::clear()
 {
     hands = {};
@@ -265,6 +275,8 @@ void Frame::clear()
     sprites.clear();
     waves.clear();
     sources.clear();
+    struck.clear();
+    scenery.clear();
     pulse = {};
     shock = 0.0f;
 }
@@ -303,14 +315,14 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
         const Motion motion = layer.motion;
         const double now = layer.now, rate = std::max(0.05, layer.rate);
         const double ahead = (motion == Motion::falling ? look.secondsAhead + 0.3 : 0.05) * rate;
-        const double behind = (3.0 + (motion == Motion::rising ? look.secondsAhead : 0.0)) * rate;
-        const auto from = std::lower_bound(list.begin(), list.end(), now - behind - layer.notes->longest(), [](const Note& n, double t) { return n.start < t; });
+        const double since = (5.0 + (motion == Motion::rising ? look.secondsAhead : 0.0)) * rate; // (a firework lasts as long)
+        const auto from = std::lower_bound(list.begin(), list.end(), now - since - layer.notes->longest(), [](const Note& n, double t) { return n.start < t; });
         for (auto it = from; it != list.end() && it->start <= now + ahead; ++it) {
             const Note& n = *it;
             if (n.key < 21 || n.key > 108)
                 continue;
             const double end = n.end < n.start ? now + 1000.0 : n.end;
-            if (end < now - behind)
+            if (end < now - since)
                 continue;
             const float age = (float) ((now - n.start) / rate), over = (float) ((now - end) / rate); // real seconds since its strike, its release
             const float length = (float) std::min((end - n.start) / rate, 1000.0);
@@ -337,13 +349,14 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                 y0 = held ? kStrikeLine : kStrikeLine + over * speed;
                 y1 = kStrikeLine + age * speed;
             }
-            const float body = held ? 1.0f + 1.5f * std::exp(-age / 0.22f) + 0.35f * std::exp(-age / 1.2f) : age < 0.0f ? 0.62f : 0.5f;
+            const float played = 1.0f + 1.5f * std::exp(-age / 0.22f) + 0.35f * std::exp(-age / 1.2f); // (let go, its light leaves it: it is not cut)
+            const float body = held ? played : age < 0.0f ? 0.62f : 0.5f + (played - 0.5f) * std::exp(-over / 0.28f);
             const float light = power * body * (0.55f + 0.75f * strength) * waver(mood, clock, seedOf(n));
             if (motion != Motion::keysOnly && y1 > y0 + 0.03f && y0 < camera.reach) {
                 const float w = black ? 0.27f : 0.39f, h = 0.5f * (y1 - y0);
-                Random r(seedOf(n));
-                out.notes.push_back({ { x, 0.5f * (y0 + y1), kNotePlane }, 0.0f, { w, h, 0.26f }, std::min({ 0.19f, h * 0.98f, w * 0.7f }),
-                                      { colour.x, colour.y, colour.z }, light, { held ? age : -1.0f, r.uniform(), strength, y0 <= kStrikeLine ? 1.0f : 0.0f } });
+                const float whole = motion == Motion::falling ? length * speed - 0.10f : -1.0f;
+                out.notes.push_back({ { x, 0.5f * (y0 + y1), kNotePlane }, whole, { w, h, 0.26f }, std::min({ 0.19f, h * 0.98f, w * 0.7f }),
+                                      { colour.x, colour.y, colour.z }, light, { age < 0.0f ? -1.0f : age, (float) ((seedOf(n) * 2654435761u) >> 8) / 16777216.0f, strength, y0 <= kStrikeLine ? 1.0f : std::min(0.0f, -over) * (age >= 0.0f ? 1.0f : 0.0f) } });
                 if (y0 < camera.top + 1.0f)
                     out.lights.push_back({ x, y0, std::min(y1, camera.top + 1.0f), w, { colour.x * light, colour.y * light, colour.z * light }, 0.0f });
             }
@@ -356,7 +369,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                 // Struck with others, it strikes harder: the chord's force, and which of its notes speaks for it.
                 float chord = 0.0f;
                 bool lowest = true;
-                if (age > -0.02f && age < 3.5f)
+                if (age > -0.02f && age < 5.0f)
                     for (int way : { -1, 1 })
                         for (auto o = it; way > 0 ? o != list.end() : true; o += way) {
                             if (std::fabs(o->start - n.start) > 0.035 * rate)
@@ -368,6 +381,8 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                             if (way < 0 && o == list.begin())
                                 break;
                         }
+                if (age >= 0.0f && age < 5.0f)
+                    out.struck.push_back({ x, age, strength * (1.0f + 0.12f * std::min(chord, 5.0f)), colour, seedOf(n), n.start, lowest });
                 throwUp(out, mood, { x, y0, y1, speed, age, over, length, strength, black, motion == Motion::falling, motion != Motion::keysOnly, colour, seedOf(n), chord, lowest },
                         power, amount, camera);
             }
@@ -429,6 +444,8 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
 
     meetings(out, mood, power, amount);
     settle(out.waves, mood);
+    if (mood != Mood::glass && !look.transparent && !camera.placed)
+        behind(out, mood, clock, power, amount, camera);
 
     // The nearest lights to the keys are the ones that count when there are too many.
     if ((int) out.lights.size() > kMaxLights) {

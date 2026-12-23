@@ -215,6 +215,40 @@ int main(int argc, char** argv)
         if (l.hands > 0.0f)
             placeHands(f, hands[0], hands[1], l, t);
     };
+    if (options.count("moods") != 0) { // --moods: one picture of each, what is wrong with it if anything is, and how light it is
+        std::vector<std::uint8_t> bytes((std::size_t) width * (std::size_t) height * 4);
+        int bad = 0;
+        double before = -1.0;
+        for (int m = 0; m < kMoods; ++m)
+            renderer.ready((Mood) m); // (asked for together)
+        for (int m = 0; m < kMoods; ++m) {
+            const auto start = std::chrono::steady_clock::now();
+            Look one = look;
+            one.mood = (float) m;
+            renderer.draw(build, number("from", 0), one, camera, {});
+            renderer.request();
+            renderer.fetch(bytes.data(), true);
+            double light = 0.0;
+            int dark = 0;
+            for (std::size_t tile = 0; tile < 48; ++tile) { // eight across, six down: a pixel that is no number blackens those around it
+                int most = 0;
+                for (std::size_t y = tile / 8 * (std::size_t) height / 6; y < (tile / 8 + 1) * (std::size_t) height / 6; ++y)
+                    for (std::size_t x = tile % 8 * (std::size_t) width / 8; x < (tile % 8 + 1) * (std::size_t) width / 8; ++x) {
+                        const std::uint8_t* p = &bytes[(y * (std::size_t) width + x) * 4];
+                        most = std::max({ most, (int) p[0], (int) p[1], (int) p[2] });
+                        light += p[0] + p[1] + p[2];
+                    }
+                dark += most > 8 ? 0 : 1;
+            }
+            light /= 3.0 * width * height;
+            const bool right = dark == 0 && std::fabs(light - before) > 1e-6 && renderer.trouble().empty() && glGetError() == 0;
+            before = light;
+            bad += right ? 0 : 1;
+            std::fprintf(stderr, "%s %-9s %.0f ms, light %.1f, %d dark parts of 48\n", right ? "right" : "WRONG", kMoodNames[m],
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), light, dark);
+        }
+        return bad;
+    }
     MoodTurn mood;
 
     const bool bench = options.count("bench") != 0;
@@ -236,7 +270,8 @@ int main(int argc, char** argv)
         for (const auto& [at, to] : changes)
             if (t >= at)
                 look.mood = to;
-        mood.follow(look, look.moodLoud >= -0.5f ? driveOf({ { &notes, t, 1.0, motion } }) : 0.0f, t);
+        mood.follow(look, look.moodLoud >= -0.5f ? driveOf({ { &notes, t, 1.0, motion } }) : 0.0f, t,
+                    played ? [&](Mood m) { return renderer.ready(m); } : std::function<bool(Mood)> {}); // (a video waits for it)
         if (played)
             play(t);
         else if (elsewhere)

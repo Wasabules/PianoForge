@@ -33,6 +33,8 @@ inline constexpr float kBurstLate = 0.16f;
 void settle(std::vector<Wave>& waves, Mood mood);
 /// What drifts through the picture by itself.
 void drift(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera);
+/// What goes on in the place behind (place.cpp): where one stands in it, what flies there, what the music sets off.
+void behind(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera);
 /// How a note's light wavers: a flame's, or the sun through water.
 float waver(Mood mood, double clock, std::uint32_t seed) noexcept;
 

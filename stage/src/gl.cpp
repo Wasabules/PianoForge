@@ -66,6 +66,9 @@ void (PF_GLAPI* glGenerateMipmap)(GLenum) = nullptr;
 GLenum (PF_GLAPI* glGetError)() = nullptr;
 void (PF_GLAPI* glGetIntegerv)(GLenum, GLint*) = nullptr;
 void (PF_GLAPI* glGetProgramInfoLog)(GLuint, GLsizei, GLsizei*, GLchar*) = nullptr;
+void (PF_GLAPI* glGetAttachedShaders)(GLuint, GLsizei, GLsizei*, GLuint*) = nullptr;
+const GLubyte* (PF_GLAPI* glGetStringi)(GLenum, GLuint) = nullptr;
+void (PF_GLAPI* glMaxShaderCompilerThreadsKHR)(GLuint) = nullptr;
 void (PF_GLAPI* glGetProgramiv)(GLuint, GLenum, GLint*) = nullptr;
 void (PF_GLAPI* glGetQueryObjectui64v)(GLuint, GLenum, GLuint64*) = nullptr;
 void (PF_GLAPI* glGetShaderInfoLog)(GLuint, GLsizei, GLsizei*, GLchar*) = nullptr;
@@ -80,6 +83,7 @@ void (PF_GLAPI* glPixelStorei)(GLenum, GLint) = nullptr;
 void (PF_GLAPI* glReadBuffer)(GLenum) = nullptr;
 void (PF_GLAPI* glReadPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*) = nullptr;
 void (PF_GLAPI* glRenderbufferStorageMultisample)(GLenum, GLsizei, GLenum, GLsizei, GLsizei) = nullptr;
+void (PF_GLAPI* glScissor)(GLint, GLint, GLsizei, GLsizei) = nullptr;
 void (PF_GLAPI* glShaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*) = nullptr;
 void (PF_GLAPI* glTexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*) = nullptr;
 void (PF_GLAPI* glTexImage3D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*) = nullptr;
@@ -107,6 +111,7 @@ bool loadGL(void* (*get)(const char* name))
             all = false;
         }
     };
+    glMaxShaderCompilerThreadsKHR = reinterpret_cast<void (PF_GLAPI*)(GLuint)>(get("glMaxShaderCompilerThreadsKHR"));
     load(glActiveTexture, "glActiveTexture");
     load(glAttachShader, "glAttachShader");
     load(glBeginQuery, "glBeginQuery");
@@ -166,6 +171,8 @@ bool loadGL(void* (*get)(const char* name))
     load(glGetError, "glGetError");
     load(glGetIntegerv, "glGetIntegerv");
     load(glGetProgramInfoLog, "glGetProgramInfoLog");
+    load(glGetAttachedShaders, "glGetAttachedShaders");
+    load(glGetStringi, "glGetStringi");
     load(glGetProgramiv, "glGetProgramiv");
     load(glGetQueryObjectui64v, "glGetQueryObjectui64v");
     load(glGetShaderInfoLog, "glGetShaderInfoLog");
@@ -180,6 +187,7 @@ bool loadGL(void* (*get)(const char* name))
     load(glReadBuffer, "glReadBuffer");
     load(glReadPixels, "glReadPixels");
     load(glRenderbufferStorageMultisample, "glRenderbufferStorageMultisample");
+    load(glScissor, "glScissor");
     load(glShaderSource, "glShaderSource");
     load(glTexImage2D, "glTexImage2D");
     load(glTexImage3D, "glTexImage3D");

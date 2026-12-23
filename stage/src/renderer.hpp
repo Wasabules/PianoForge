@@ -38,6 +38,11 @@ public:
         double shutter = 0.0;    // seconds the shutter stays open
         float aperture = 0.0f;   // the lens's radius, in keys
     };
+    /// Whether a mood can come without a wait (its shaders are asked for if they were not); and one that must be able to at any
+    /// time, made as soon as it is ready.
+    bool ready(Mood mood);
+    void keepReady(Mood mood) { if (ready(mood) && mood != Mood::glass) placeShaders(mood); }
+
     /// Draws the picture at `now`; `build` fills the scene at an instant in a look (called once a sample). On the way from
     /// another mood (`progress` under 1), both are drawn, and the new one rises over the old one: twice the work, for the
     /// time it takes.
@@ -51,6 +56,8 @@ public:
 
     /// Milliseconds of the graphics card for the last picture measured (0: none yet).
     double cardMs() const noexcept { return lastMs; }
+    /// What was wrong with a place's shaders, if anything ever was (it is then not drawn).
+    const std::string& trouble() const noexcept { return wrong; }
     int width() const noexcept { return w; }
     int height() const noexcept { return h; }
 
@@ -60,21 +67,44 @@ private:
     bool target(Target& t, int width, int height, GLenum format, bool mips, std::string& error);
     void drop(Target& t);
     void dropSized();
-    GLuint program(const char* vertex, const char* fragment, bool scene, std::string& error);
+    GLuint program(const char* vertex, const char* fragment);
+    void settle(GLuint p, std::string& error);
     void use(GLuint p);
     void image(GLuint p, const char* name, int unit, GLuint texture, GLenum kind = GL_TEXTURE_2D);
     void boxes(const std::vector<Box>& list, bool flat);
     void flesh(const Frame& frame, int mirror);
     void shareAir(const Frame& frame, Mood mood, const Camera& camera);
+    /// What draws a mood's place: itself; what is far away in it, seen all around (kept for a while); its ground, once.
+    struct PlaceShaders { bool asked = false, made = false; GLuint near_ = 0, far_ = 0, draws = 0; Target ground; };
+    bool compilesAside = false;
+    std::string wrong;
+    void prepare(Mood mood);
+    PlaceShaders& placeShaders(Mood mood);
+    /// The far away of a place, in a picture that covers more than the window: drawn again strip by strip behind the one that is
+    /// seen, since clouds and mountains hardly move in half a second.
+    struct FarAway {
+        int mood = -1;
+        Target seen, next;
+        double from = -1e9; ///< the instant that `next` is drawn at
+        int strips = 0;     ///< how many of them are drawn
+        std::array<float, 4> range {};
+        std::vector<unsigned char> frame, place; ///< the frame and the place as they were then
+        std::uint64_t used = 0;
+    };
+    FarAway& farAway(Mood mood, double now, PlaceShaders& with, const void* frame, std::size_t frameSize, const void* place, std::size_t placeSize, std::array<float, 4> range);
+    void drawPlace(const Frame& frame, Mood mood, const Camera& camera, const void* shared, std::size_t size);
     void scene(const Frame& frame, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly);
 
     int w = 0, h = 0;
-    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pDrawnPanel = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0, pHand = 0, pHandShade = 0, pSkin = 0, pAir = 0, pWaves = 0;
-    GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0, handBlock = 0, skinVao = 0, skinBuffer = 0, skinIndex = 0, skinBlock = 0, waveBlock = 0;
+    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0, pHand = 0, pHandShade = 0, pSkin = 0, pAir = 0, pWaves = 0, pWindow = 0, pOutline = 0;
+    std::array<PlaceShaders, (std::size_t) kMoods> pPlaces {}; // each mood's, made when it is first seen
+    std::array<FarAway, 2> far_ {}; // two: a mood turns into another
+    std::uint64_t placesDrawn = 0;
+    GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0, handBlock = 0, skinVao = 0, skinBuffer = 0, skinIndex = 0, skinBlock = 0, waveBlock = 0, placeBlock = 0;
     HandScan scan;
     int meshCount = 0;
     GLuint msFbo = 0, msColour = 0, msDepth = 0, mirrorDepth = 0;
-    Target flat, mirrorKeys, opaque, picture, sum, output, before, turned;
+    Target flat, mirrorKeys, opaque, picture, sum, output, before, turned, place, placeOnce, distant; // place: what is behind the piano; placeOnce: the same before its outlines are smoothed
     GLuint keyLightFbo = 0, keyLight[2] {}, handShadeFbo = 0, handShade[2] {}, airFbo = 0, air[2] {}, cloud = 0;
     std::array<float, 4> airReach {}; // where there is any wave: from left to right, from low to high
     std::vector<Target> bloom;

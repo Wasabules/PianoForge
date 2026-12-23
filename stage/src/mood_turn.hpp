@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <vector>
 
 namespace pf::stage {
@@ -39,8 +40,9 @@ class MoodTurn {
 public:
     static constexpr double kSeconds = 1.5, kHardFor = 0.6, kCalmFor = 5.0;
 
-    /// The mood to show at an instant (`clock`, seconds, going forward).
-    void follow(const pf::StageLook& look, float drive, double clock)
+    /// The mood to show at an instant (`clock`, seconds, going forward). `ready`: whether one can be drawn already; until it
+    /// can, the one that is there stays.
+    void follow(const pf::StageLook& look, float drive, double clock, const std::function<bool(Mood)>& ready = {})
     {
         Look l;
         static_cast<pf::StageLook&>(l) = look;
@@ -69,7 +71,8 @@ public:
         }
         if (clock < start) // the clock began again
             start = clock - kSeconds;
-        if (wanted != now && clock - start >= kSeconds) { // one change at a time
+        waiting = wanted != now && clock - start >= kSeconds && ready && !ready(wanted);
+        if (wanted != now && clock - start >= kSeconds && !waiting) { // one change at a time
             before = now;
             now = wanted;
             start = clock;
@@ -78,6 +81,8 @@ public:
     }
     Mood mood() const noexcept { return now; }
     Mood from() const noexcept { return before; }
+    /// Whether another mood is wanted that cannot be drawn yet.
+    bool waits() const noexcept { return waiting; }
     float progress() const noexcept { return now == before ? 1.0f : at; } // 1: there
     bool isLoud() const noexcept { return loud; }
 
@@ -85,7 +90,7 @@ private:
     Mood now = Mood::glass, before = Mood::glass;
     double start = 0.0, since = -1.0, last = 0.0;
     float at = 1.0f;
-    bool begun = false, loud = false;
+    bool begun = false, loud = false, waiting = false;
 };
 
 } // namespace pf::stage
