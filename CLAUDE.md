@@ -130,10 +130,17 @@ setting usually has to be mirrored in several places:
   (`moods.cpp`, `living.frag.glsl` the notes, `panel.frag.glsl` the places, `keys.frag.glsl` the keys) are numbered
   by `Mood` in `scene.hpp`, whose order the application's list (`Stage::moodNames`) and the settings follow; from `summer`
   on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`, `drawn_panel.frag.glsl`). `mood_turn.hpp`: the change from
-  one to another, and the mood that comes when it is played hard. The virtual hands (`--hands 40`): `hands.cpp` chooses the fingers (Parncutt's spans, a beam search; one step at a time for
-  a player) and puts the bones in place; `hand_gesture.cpp` is the movement (known music: the smoothest curve through the
-  whole piece, solved in advance; a player's: `LiveHand`'s springs) and which hand takes a note. `stage_hands_test` prints
-  how natural it is on any MIDI file given;
+  one to another, and the mood that comes when it is played hard. The virtual hands (`--hands 40`), in the order
+  they are made: `hand_share.cpp` which hand plays what (the least costly sequence for two hands, by the costs of
+  `obs/src/hand_share.hpp`, which the OBS keyboard uses too, one chord at a time; two staves are two hands unless
+  `twoHandsIn` finds that no two hands would play them so, and a hand does not go over the other for a few notes),
+  `hand_fingers.cpp` which finger (a beam search; its prices are set on what the methods teach; a player's notes get theirs one
+  by one, each with what may come after it, `guesses`), `hand_gesture.cpp` the movement (known music: the smoothest curve
+  through the whole piece, solved in advance, then again side by side, once each hand knows where the other is, `makeWay`; a
+  player's: where the hand should be now, `HandPlan::reach`, which `LiveHand` goes to), `hands.cpp` the bones and how far each
+  joint goes (`posture`). `stage_hands_test` says what looks broken (`faultsOf`: a finger away from where the hand points, over
+  its neighbour or folded in two, a wrist bent...) and how natural it is on any MIDI file given, known in advance and as a
+  player's; to look at them, `--eye x,y,z --toward x,y,z --lens degrees --beside left|right`, and `--live`;
   `hands_common.glsl` is their solid (its `Hand` is `HandShape`, field for field), `hand.frag.glsl` their glass and what each
   mood makes of it, `handshade.frag.glsl` their shadow on the keys. Of flesh (`--skin 25`): a scan (`stage/assets/hand.mesh`, made by
   `tools/hand/make_hand.py` from a CC0 one, with Blender's Python module) that `hand_skin.cpp` moves with those same bones,
