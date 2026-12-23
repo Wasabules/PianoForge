@@ -147,7 +147,7 @@ int main(int argc, char** argv)
     check(coloursOf(pixels, 640, 180, 190).alpha > 0 && pixels.size() == 640u * 360 * 4, "a picture of the size asked for");
 
     demand(360, 640, 1.3 * 48000, true);
-    while (picture.width != 360 && take(2.0)) {}
+    while (picture.width != 360 && take(8.0)) {}
     check(picture.width == 360 && picture.height == 640, "another size, upright");
     check(coloursOf(pixels, 360, 0, 200).alpha < 200, "transparent where nothing is, when asked");
 
@@ -156,7 +156,7 @@ int main(int argc, char** argv)
     std::array<double, 9> map {};
     pf::placementMap(ask.piano, map);
     demand(640, 362, 1.3 * 48000, true);
-    while (picture.height != 362 && take(2.0)) {}
+    while (picture.height != 362 && take(8.0)) {}
     const auto light = [&](int key) { // on a white key, near its front: orange less blue
         const auto at = pf::placed(map, pf::stage::keyX(key) / 52.0, 0.85);
         const std::size_t k = ((std::size_t) (at[1] * 362.0f) * 640 + (std::size_t) (at[0] * 640.0f)) * 4;
@@ -175,7 +175,7 @@ int main(int argc, char** argv)
         channel.setLook(look);
         const std::uint32_t tall = 364 + 2 * (std::uint32_t) m;
         demand(640, tall, 1.3 * 48000);
-        while (picture.height != tall && take(2.0)) {}
+        while (picture.height != tall && take(8.0)) {}
         int lit = 0;
         for (std::uint32_t tile = 0; tile < 48; ++tile) { // eight across, six down
             int most = 0;
@@ -207,7 +207,7 @@ int main(int argc, char** argv)
         ask.placed = placed ? 1 : 0;
         const std::uint32_t tall = 420 + (std::uint32_t) mood * 2 + (hands > 0 ? 40 : 0) + (placed ? 80 : 0);
         demand(640, tall, 1.3 * 48000, placed);
-        while (picture.height != tall && take(2.0)) {}
+        while (picture.height != tall && take(8.0)) {}
         for (int i = 1; i <= 40 || std::chrono::steady_clock::now() - turned < 1800ms; ++i) { // (they come within a moment)
             demand(640, tall, (1.3 + std::min(i, 40) * 0.016) * 48000, placed);
             take(1.0);
@@ -243,7 +243,7 @@ int main(int argc, char** argv)
             look.lamp = { 1, 50, { { 50, 0, 0, 0, -72, 41, 0, 50, 0 } } }; // (white: under a warm one, the ivory is of that colour too)
             channel.setLook(look);
             demand(640, tall, 1.3 * 48000);
-            while (picture.height != tall && take(2.0)) {}
+            while (picture.height != tall && take(8.0)) {}
             for (int i = 1; i <= (mood > 0 ? 130 : 40); ++i) { // (one mood turns into another in a second and a half)
                 demand(640, tall, (1.3 + std::min(i, 40) * 0.016) * 48000);
                 take(1.0);
@@ -267,10 +267,15 @@ int main(int argc, char** argv)
         std::printf("       in the mood \"%s\": %.1f %% (without hands %.1f)\n", pf::stage::kMoodNames[kTide], skin, bare);
         check(skin > bare + 5.0, "and in a drawn mood");
     }
-    {
+    { // Back to the glass, wholly, before the lamps: a slow card was still turning from the tide when their light was read.
         pf::StageLook look;
         look.smoothing = 1;
         channel.setLook(look);
+        for (const auto from = std::chrono::steady_clock::now(); std::chrono::steady_clock::now() - from < 2500ms;) {
+            demand(640, 516, 1.3 * 48000);
+            take(1.0);
+            std::this_thread::sleep_for(14ms);
+        }
     }
 
     // The lamps, through the channel, nothing else of the look changed: the ivory takes their colour, is dark without them, and
@@ -285,7 +290,7 @@ int main(int argc, char** argv)
             look.lamp = lamp;
             channel.setLook(look);
             demand(640, tall, 1.3 * 48000);
-            while (picture.height != tall && take(2.0)) {}
+            while (picture.height != tall && take(8.0)) {}
             for (int i = 1; i <= (hands ? 40 : 3); ++i) {
                 demand(640, tall, (1.3 + i * 0.016) * 48000);
                 take(1.0);
@@ -333,7 +338,7 @@ int main(int argc, char** argv)
     // OBS's pace: a demand each 60th of a second, each answered before the next.
     int answered = 0, exact = 0;
     demand(1280, 720, 0.0);
-    while (picture.width != 1280 && take(2.0)) {}
+    while (picture.width != 1280 && take(8.0)) {}
     auto next = std::chrono::steady_clock::now();
     for (int i = 1; i <= 120; ++i) {
         next += 16667us;
