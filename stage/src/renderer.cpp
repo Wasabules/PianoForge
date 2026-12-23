@@ -17,9 +17,11 @@ namespace pf::stage {
 
 namespace {
 
+constexpr int kMaxShining = 24; // (keys at once: ten fingers', and those that fade)
+
 struct FrameBlock {
     float viewProjection[16], mirrorProjection[16];
-    float eye[4], area[4], misc[4], look[4], mood[4], pulse[4], place[4], skin[4], palm[4];
+    float eye[4], area[4], misc[4], look[4], mood[4], pulse[4], place[4], skin[4], palm[4], lampAt[pf::StageLight::kLamps][4], lampLight[pf::StageLight::kLamps][4], roomLight[4];
 };
 
 /// Numbers between 0 and 1 spread evenly, whatever their count (Halton's sequence).
@@ -103,7 +105,7 @@ bool Renderer::start(std::string& error)
     pDrawn = program(box_vert, drawn_frag, true, error);
     pDrawnPanel = program(panel_vert, drawn_panel_frag, true, error);
     pFlat = program(flat_vert, flat_frag, true, error);
-    pKeyLight = program(screen_vert, keylight_frag, true, error);
+    pKeyLight = program(screen_vert, (std::string(hands_common) + keylight_frag).c_str(), true, error);
     pSprite = program(sprite_vert, sprite_frag, true, error);
     pResolve = program(screen_vert, resolve_frag, false, error);
     pDown = program(screen_vert, down_frag, false, error);
@@ -180,7 +182,7 @@ bool Renderer::start(std::string& error)
     glBindBuffer(GL_UNIFORM_BUFFER, frameBlock);
     glBufferData(GL_UNIFORM_BUFFER, sizeof(FrameBlock), nullptr, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, lightBlock);
-    glBufferData(GL_UNIFORM_BUFFER, 2 * kMaxLights * 16, nullptr, GL_DYNAMIC_DRAW);
+    glBufferData(GL_UNIFORM_BUFFER, 2 * (kMaxLights + kMaxShining) * 16, nullptr, GL_DYNAMIC_DRAW);
     static_assert(sizeof(HandShape) == 41 * 16);
     glBindBuffer(GL_UNIFORM_BUFFER, handBlock);
     glBufferData(GL_UNIFORM_BUFFER, 2 * sizeof(HandShape), nullptr, GL_DYNAMIC_DRAW);
@@ -380,6 +382,8 @@ void Renderer::flesh(const Frame& f, int mirror)
     use(pSkin);
     image(pSkin, "notesPicture", 0, flat.tex);
     image(pSkin, "cloud", 1, cloud, GL_TEXTURE_3D);
+    image(pSkin, "lightWhite", 2, keyLight[0]);
+    image(pSkin, "handsWhite", 3, handShade[0]);
     glUniform1i(glGetUniformLocation(pSkin, "mirror"), mirror);
     glBindVertexArray(skinVao);
     glEnable(GL_DEPTH_TEST);
@@ -452,12 +456,26 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     const pf::SkinColour skin = pf::skinColour(look.skin, look.undertone), palm = pf::skinColour(look.skin * 0.55f, look.undertone * 0.6f - 12.0f); // (paler, and pinker)
     std::copy_n(std::array { skin.r, skin.g, skin.b, 0.0f }.data(), 4, b.skin);
     std::copy_n(std::array { palm.r, palm.g, palm.b, 0.0f }.data(), 4, b.palm);
+    const pf::LitBy light = pf::litBy(look.lamp.own > 0.5f ? look.lamp : pf::moodLight((int) mood), now);
+    for (int i = 0; i < light.count; ++i) {
+        const pf::LitBy::Lamp& l = light.lamps[i];
+        std::copy_n(l.at, 4, b.lampAt[i]);
+        std::copy_n(std::array { l.light.r, l.light.g, l.light.b, l.wide }.data(), 4, b.lampLight[i]);
+    }
+    std::copy_n(std::array { light.rest.r, light.rest.g, light.rest.b, (float) light.count }.data(), 4, b.roomLight);
+    std::vector<std::array<float, 8>> shining; // the keys that shine, for the hands over them
+    for (const Box& k : f.boxes)
+        if (k.kind < 1.5f && k.lit > 0.01f && (int) shining.size() < kMaxShining)
+            shining.push_back({ k.centre[0], k.centre[1] + k.half[1] - 0.7f * k.extra[0], k.half[0], 2.0f * k.half[2], k.colour[0] * k.lit, k.colour[1] * k.lit, k.colour[2] * k.lit, 0.0f });
+    b.palm[3] = (float) shining.size();
     glBindBuffer(GL_UNIFORM_BUFFER, frameBlock);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof b, &b);
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, frameBlock);
     glBindBuffer(GL_UNIFORM_BUFFER, lightBlock);
     if (!f.lights.empty())
         glBufferSubData(GL_UNIFORM_BUFFER, 0, (GLsizeiptr) (f.lights.size() * sizeof(Light)), f.lights.data());
+    if (!shining.empty())
+        glBufferSubData(GL_UNIFORM_BUFFER, 2 * kMaxLights * 16, (GLsizeiptr) (shining.size() * 32), shining.data());
     glBindBufferBase(GL_UNIFORM_BUFFER, 1, lightBlock);
     glBindBuffer(GL_UNIFORM_BUFFER, handBlock);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof f.hands, f.hands.data());
@@ -489,7 +507,9 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     const bool handsThere = f.hands[0].colour[3] > 0.0f || f.hands[1].colour[3] > 0.0f;
     glBindFramebuffer(GL_FRAMEBUFFER, handShadeFbo);
     glViewport(0, 0, kShadeWidth, kShadeDepth);
+    glClearColor(1, 1, 1, look.flesh > 0.5f ? 1.0f : 0.0f); // (no hand there: all the light, and no glow)
     glClear(GL_COLOR_BUFFER_BIT);
+    glClearColor(0, 0, 0, 0);
     if (handsThere) {
         use(pHandShade);
         glDrawArrays(GL_TRIANGLES, 0, 3);

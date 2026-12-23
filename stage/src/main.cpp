@@ -51,6 +51,7 @@ int main(int argc, char** argv)
                              "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
                              "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
                              "                 [--hands 40 [--skin amber, or 50,45]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
+                             "                 [--light 60 (the notes')] [--lamp candles, or shadows/power,warmth,hue,tint,side,height,nearness,softness,flicker/... (each mood's own)]\n"
                              "                 [--eye x,y,z --toward x,y,z [--lens degrees] [--beside left|right (that hand followed)]]\n"
                              "                 --raw - | --bench\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
         return 2;
@@ -83,6 +84,7 @@ int main(int argc, char** argv)
     look.moodForce = (float) number("force", look.moodForce);
     look.room = (float) number("room", 1.0);
     look.smoothing = (float) number("smoothing", look.smoothing);
+    look.light = (float) number("light", look.light);
     look.flesh = options.count("skin") != 0 ? 1.0f : 0.0f; // --skin amber, or 50,45: hands of flesh, of that colour
     if (const std::string of = text("skin", ""); !of.empty() && std::sscanf(of.c_str(), "%f,%f", &look.skin, &look.undertone) < 1) {
         const auto named = std::find_if(std::begin(pf::kSkinTints), std::end(pf::kSkinTints), [&of](const pf::SkinTint& t) {
@@ -97,6 +99,19 @@ int main(int argc, char** argv)
         }
         look.skin = named->depth;
         look.undertone = named->undertone;
+    }
+    // --lamp candles, or the shades then up to three lamps (stage_lights.hpp, textOf).
+    if (const std::string of = text("lamp", ""); !of.empty() && !pf::lightFrom(of.c_str(), look.lamp)) {
+        const auto letters = [](const std::string& s) { std::string o; for (char c : s) if (c != ' ' && c != '-') o += (char) (c | 0x20); return o; };
+        const auto named = std::find_if(std::begin(pf::kStageLights), std::end(pf::kStageLights), [&](const pf::NamedLight& n) { return letters(n.name) == letters(of); });
+        if (named == std::end(pf::kStageLights)) {
+            std::fprintf(stderr, "no light called \"%s\"; there are:", of.c_str());
+            for (const pf::NamedLight& n : pf::kStageLights)
+                std::fprintf(stderr, " %s,", n.name);
+            std::fprintf(stderr, " or numbers, as the piano lamp's: %s\n", pf::textOf(pf::kStageLights[0].light).c_str());
+            return 1;
+        }
+        look.lamp = named->light;
     }
     std::vector<std::pair<double, float>> changes; // --then fire@20,blossom@28.5: another mood from a second of the piece on
     for (std::string all = text("then", ""); !all.empty();) {

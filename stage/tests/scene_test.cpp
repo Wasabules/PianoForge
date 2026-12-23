@@ -292,6 +292,57 @@ int main()
         s.at(0.0, 0.016, layers, view);
     check(view.count < 40 && view.first <= 11 && view.first + view.count >= 33, "the view goes to the keys to come");
 
+    // The light of the place: written and read again, those that have a name are still themselves, and each mood has its own.
+    {
+        bool same = std::size(pf::kMoodLights) == (std::size_t) kMoods;
+        pf::StageLight l;
+        for (const pf::NamedLight& n : pf::kStageLights)
+            same = same && pf::lightFrom(pf::textOf(n.light).c_str(), l) && l == n.light && pf::stageLightOf(l) == &n;
+        for (pf::StageLight of : pf::kMoodLights) {
+            same = same && of.own == 0.0f && pf::lightFrom(pf::textOf(of).c_str(), l) && l.own == 1.0f;
+            of.own = 1.0f;
+            same = same && l == of;
+        }
+        check(same, "a light for each mood, and those with a name, whole in writing");
+        bool none = true;
+        for (const char* text : { "", "candles", "50/", "50/40,x", "50/40,", "50 40", "50/40/40/40/40", "50/40,1,1,1,1,1,1,1,1,1" })
+            none = none && !pf::lightFrom(text, l);
+        check(none, "what is no light is not taken for one");
+        check(pf::lightFrom("30/40,-10/20", l) && l.shadows == 30 && l.lamps[0].warmth == -10 && l.lamps[0].softness == pf::StageLamp {}.softness && l.lamps[1].power == 20 && l.lamps[2].power == 0,
+              "and one half told is, the rest as a lamp is by itself");
+
+        // As bright whatever its colour, but for the deepest; blue at one end and orange at the other.
+        const auto bright = [](pf::LampColour c) { return 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b; };
+        float least = 9, most = 0;
+        for (int w = -100; w <= 100; w += 5)
+            for (int h = 0; h < 200; h += 20) { // (from red to the blues: past them, a screen's own are dark)
+                const float b = bright(pf::lampColour((float) w, (float) h, 40));
+                least = std::min(least, b);
+                most = std::max(most, b);
+            }
+        const pf::LampColour sky = pf::lampColour(-100), white = pf::lampColour(0), candle = pf::lampColour(100);
+        std::printf("       lamps: brightness %.2f to %.2f; red over blue %.2f, %.2f, %.1f\n", least, most, sky.r / sky.b, white.r / white.b, candle.r / std::max(candle.b, 1e-3f));
+        check(least > 0.85f && most < 1.1f && sky.r < 0.7f * sky.b && std::fabs(white.r / white.b - 1) < 0.06f && candle.r > 5 * candle.b, "a lamp as bright whatever its warmth and its colour");
+
+        // Far, the same on every key; near, on those about it. None when it is out; and one that flickers is never the same.
+        const auto on = [](const pf::LitBy::Lamp& s, float x) {
+            const float to[3] { s.at[0] - x * s.at[3], s.at[1] - 0.3f * s.at[3], s.at[2] - 3.5f * s.at[3] };
+            return 1.0f / (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+        };
+        pf::StageLight one { 1, 50, { { 50, 0, 0, 0, -70, 40, 0, 50, 0 } } };
+        const pf::LitBy far = pf::litBy(one);
+        one.lamps[0].nearness = 100;
+        const pf::LitBy near = pf::litBy(one);
+        check(far.count == 1 && std::fabs(on(far.lamps[0], 2) - on(far.lamps[0], 50)) < 1e-4f && std::fabs(on(near.lamps[0], 26) - 1) < 1e-3f && on(near.lamps[0], 2) > 3 * on(near.lamps[0], 50),
+              "a lamp far away is the same on every key, a near one is not");
+        one.lamps[0].power = 100;
+        const float thrice = pf::litBy(one).lamps[0].light.g / near.lamps[0].light.g;
+        one.lamps[0].flicker = 100;
+        const bool trembles = pf::litBy(one, 1.0).lamps[0].light.g != pf::litBy(one, 1.1).lamps[0].light.g;
+        one.lamps[0].power = 0;
+        check(std::fabs(thrice - 3) < 0.02f && trembles && pf::litBy(one).count == 0 && pf::litBy(one).rest.g == 0, "its strength, its flicker, and nothing once it is out");
+    }
+
     std::printf("%d failure(s)\n", failures);
     return failures;
 }

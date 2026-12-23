@@ -75,12 +75,10 @@ vec3 dress(int kind, inout vec3 albedo, inout vec3 m, inout float varnish, float
 			albedo = mix(albedo, mix(vec3(0.80, 0.33, 0.45), vec3(0.88, 0.62, 0.68), y), petal);
 			varnish *= 1.0 - 0.85 * petal;
 		}
-	} else if (what == 10) { // the shade of leaves, moving
-		float leaf = smoothstep(0.47, 0.60, noise(vec3(world.x * 0.105 + 0.010 * sin(time_() * 0.9), 0.2, world.z * 0.120 + 0.008 * sin(time_() * 1.3))).b * 0.6 + noise(vec3(world.x * 0.04, 0.6, world.z * 0.05)).g * 0.4);
-		shine = albedo * vec3(0.40, 0.36, 0.25) * leaf * (0.25 + 0.75 * top);
+	} else if (what == 10) { // the light through the leaves
+		shine = albedo * fromPlace(cloud, world) * (0.25 + 0.75 * top);
 	} else if (what == 11) { // the lanterns over it
-		float lamp = exp(-sq((fract(world.x / 6.5 + 0.3) - 0.5) * 3.4)) * (0.92 + 0.08 * sin(time_() * 7.0 + floor(world.x / 6.5) * 9.0));
-		shine = albedo * vec3(0.55, 0.20, 0.055) * lamp * (0.3 + 0.7 * top) + (black ? vec3(0.055, 0.004, 0.003) : vec3(0.0)) * top;
+		shine = albedo * fromPlace(cloud, world) * (0.3 + 0.7 * top) + (black ? vec3(0.055, 0.004, 0.003) : vec3(0.0)) * top;
 	} else if (what == 14) { // mother-of-pearl, and plum with glitter
 		vec3 pearl = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + world.x * 0.045 + world.z * 0.09 + a.r * 0.8 + dot(m, vec3(0.3))));
 		albedo = black ? vec3(0.060, 0.010, 0.045) : mix(albedo, albedo * (0.75 + 0.45 * pearl) * vec3(1.0, 0.88, 0.96), 0.75);
@@ -110,18 +108,31 @@ float beside(vec3 p)
 	return shade;
 }
 
-// The hands over it (handshade.frag.glsl): how much of the lamp they let through, in the colour of their glass, and the
-// light of their bones on what they touch. Flesh lets nothing through but a little red.
-vec3 underHands(vec3 p, out vec3 glow)
+// A lamp's light among the keys, on a white one: the black ones stand in its way (the less of one a ray goes through, the
+// paler its shade), and so does the neighbour of a key that is down.
+float amongKeys(vec3 p, vec3 to, float wide)
+{
+	vec2 way = to.xz / max(to.y, 0.08); // along the keyboard and to the player, by how much it goes up
+	float low = max(-p.y, 0.0), soft = 0.05 + 0.9 * wide, edge = 0.483 + (way.x < 0.0 ? p.x - boxCentre.x : boxCentre.x - p.x);
+	float open = smoothstep(-soft * low, soft * low + 0.02, edge / max(abs(way.x), 0.05) - low);
+	vec2 slide = way * (0.50 - p.y) + 1e-4;
+	float x = p.x + 5.0, octave = floor(x / 7.0) * 7.0; // (C-1's octave starts at a multiple of 7)
+	const float at[9] = float[9](0.88, 2.12, 3.85, 5.0, 6.15, 7.88, 9.12, -0.85, -2.0);
+	for (int i = 0; i < 9; i++) {
+		float c = octave + at[i];
+		if (abs(c - x) > 0.30 + abs(slide.x)) continue;
+		vec2 s = (vec2(c - 0.285, -1.0) - vec2(x, p.z)) / slide, t = (vec2(c + 0.285, 4.04) - vec2(x, p.z)) / slide, lo = min(s, t), hi = max(s, t);
+		float in_ = min(min(hi.x, hi.y), 1.0) - max(max(lo.x, lo.y), 0.0);
+		if (in_ > 0.0) open *= 1.0 - smoothstep(0.0, soft + 0.10, in_ * length(slide));
+	}
+	return open;
+}
+
+// The hands over it (handshade.frag.glsl): what they leave of each lamp, then of the room, or the light of their bones.
+vec4 handsOver(vec3 p)
 {
 	vec2 at = vec2((p.x - area.x) / (area.y - area.x), p.z / 8.0);
-	vec4 u = mix(texture(handsWhite, at), texture(handsBlack, at), clamp(p.y / 0.5, 0.0, 1.0));
-	glow = (hands[0].tint.rgb * u.z + hands[1].tint.rgb * u.w) * 0.16;
-	if (placing.w > 0.5) {
-		glow = vec3(0.0);
-		return (1.0 - vec3(0.80, 0.84, 0.86) * u.x) * (1.0 - vec3(0.80, 0.84, 0.86) * u.y);
-	}
-	return mix(vec3(1.0), 0.30 + 0.30 * hands[0].tint.rgb, u.x) * mix(vec3(1.0), 0.30 + 0.30 * hands[1].tint.rgb, u.y);
+	return mix(texture(handsWhite, at), texture(handsBlack, at), clamp(p.y / 0.5, 0.0, 1.0));
 }
 
 void main()
@@ -132,13 +143,13 @@ void main()
 	vec2 at = vec2((world.x - area.x) / (area.y - area.x), clamp(world.z / kKeyLength, 0.0, 1.0));
 	float top = max(m.y, 0.0), side = 1.0 - top;
 	vec3 albedo, notes;
-	float rough = 0.07, sky = 1.0, polish = 0.04 + 0.11 * look.x; // (varnish mirrors a twentieth of what is before it: more, as asked)
+	float rough = 0.07, sky = 1.0, slit = 1.0, polish = 0.04 + 0.11 * look.x; // (varnish mirrors a twentieth of what is before it: more, as asked)
 	if (kind == 0) {
 		albedo = vec3(0.80, 0.785, 0.75);
 		notes = texture(lightWhite, at).rgb * (top + 0.25 * side * step(m.z, 0.5));
 		sky = mix(1.0, beside(world), top) * smoothstep(-1.1, -0.1, world.y);
 		if (m.z > 0.5) sky *= 0.55; // the front, over the key slip
-		float slit = mix(1.0, max(0.10, exp(min(world.y + boxExtra.x * clamp(world.z / kKeyLength, 0.0, 1.0), 0.0) * 9.0)), smoothstep(0.4, 0.9, abs(m.x)));
+		slit = mix(1.0, max(0.10, exp(min(world.y + boxExtra.x * clamp(world.z / kKeyLength, 0.0, 1.0), 0.0) * 9.0)), smoothstep(0.4, 0.9, abs(m.x)));
 		sky *= slit; // between two keys, hardly any light goes down
 		notes *= slit;
 	} else if (kind == 1) {
@@ -170,10 +181,32 @@ void main()
 	}
 	float varnish = 1.0;
 	vec3 shine = kind < 2 && mood.x > 0.5 ? dress(kind, albedo, m, varnish, top) : vec3(0.0);
-	vec3 light = vec3(0.020, 0.024, 0.034) * (0.4 + 0.6 * top) + vec3(0.95, 1.0, 1.15) * 0.20 * mix(0.62, 1.15, clamp(world.z / kKeyLength, 0.0, 1.0)) * max(dot(m, normalize(vec3(0.0, 1.0, 0.35))), 0.0);
-	vec3 glow, under = kind < 3 && mirror == 0 ? underHands(world, glow) : vec3(1.0);
-	if (mirror == 1 || kind == 3) glow = vec3(0.0);
-	vec3 c = albedo * (light * sky * under + notes * 1.7 * (0.5 + 0.5 * under) + glow * look.w) + shine;
+	vec4 over = vec4(1.0);
+	vec3 glass = vec3(1.0), glow = vec3(0.0); // (a hand of glass lets some of a lamp through, in its colour)
+	float air = 1.0;                          // what is left of the room
+	if (kind < 3 && mirror == 0) {
+		over = handsOver(world);
+		if (placing.w > 0.5) air = over.w;
+		else {
+			vec3 tint = mix(hands[0].tint.rgb, hands[1].tint.rgb, smoothstep(-1.5, 1.5, abs(world.x - hands[0].bounds[5].x) - abs(world.x - hands[1].bounds[5].x)));
+			glass = 0.30 + 0.30 * tint;
+			glow = tint * over.w * 0.16;
+		}
+	}
+	vec3 light = roomLight.rgb * (0.4 + 0.6 * top + 5.0 * max(m.z, 0.0)) * sky * air, gleam = vec3(0.0); // (the player's side is the room's lighter one)
+	for (int i = 0; i < lamps(); i++) {
+		vec4 lamp = lampFrom(i, world);
+		float facing = dot(m, lamp.xyz), wide = wideFrom(i, lamp);
+		if (facing <= 0.0) continue;
+		vec3 comes = lampLight[i].rgb * lamp.w * (placing.w > 0.5 ? vec3(over[i]) : mix(glass, vec3(1.0), over[i]));
+		if (kind == 0) comes *= slit * amongKeys(world, lamp.xyz, wide);
+		light += comes * facing;
+		if (kind != 3) { // in the varnish: on the edges that turn to it
+			vec3 h = normalize(lamp.xyz - v);
+			gleam += comes * varnish * 3.0 * fresnel(dot(lamp.xyz, h), 0.045) * gloss(max(dot(m, h), 0.0), facing, max(-dot(v, m), 0.02), 0.24 + 0.5 * wide);
+		}
+	}
+	vec3 c = albedo * (light + notes * 1.7 * (0.7 + 0.3 * air) + glow * look.w) + shine + gleam;
 	if (kind < 2 && boxColour.w > 0.0) { // a key that plays: tinted, and lit from its back
 		float back = 1.0 - clamp(world.z / kKeyLength, 0.0, 1.0);
 		float lit = boxColour.w * look.w;
@@ -184,8 +217,14 @@ void main()
 		float f = fresnel(-dot(v, m), polish);
 		vec3 r = reflect(v, m);
 		vec3 seen = mirrored(notesPicture, world, r, rough);
+		if (kind < 2 && mirror == 0 && placing.w > 0.5) // the fingers over it are seen in the varnish too, dark: they hide what is behind them
+			for (int h = 0; h < 2; h++) {
+				vec3 to = hands[h].bounds[5].xyz - world;
+				if (hands[h].tint.w <= 0.0 || abs(to.x) > 7.0) continue;
+				seen = mix(seen, skinColour.rgb * (roomLight.rgb * 1.5 + lampLight[0].rgb * 0.22 + notes * 0.5), hands[h].tint.w * handHides(h, world, r, 1e3, 0.05, 63));
+			}
 		if (kind == 0) seen *= sky * mix(1.0, sky, 0.4);
-		c += seen * f * varnish * (0.35 + 0.65 * under) * (mirror == 1 ? 0.5 : 1.0) * (kind == 2 ? 1.6 : 1.0);
+		c += seen * f * varnish * (placing.w > 0.5 ? 0.35 + 0.65 * air : 1.0) * (mirror == 1 ? 0.5 : 1.0) * (kind == 2 ? 1.6 : 1.0);
 	}
 	colour = vec4(c, 1.0);
 }

@@ -6,7 +6,7 @@
 in vec3 world, n, own;
 in vec4 on;
 in vec3 near, through;
-in vec3 open;
+in vec4 open;
 in float bent;
 flat in vec4 raised;
 uniform sampler2D notesPicture;
@@ -24,16 +24,10 @@ const vec4 kVeins[14] = vec4[14](
 	vec4(-0.18, 1.80, -0.34, 2.75), vec4(-0.34, 2.75, -0.10, 3.80), vec4(-0.10, 3.80, -0.40, 5.60), vec4(-0.40, 5.60, -0.30, 8.50),
 	vec4(1.00, 1.85, 1.16, 2.80), vec4(1.16, 2.80, 0.92, 4.40));
 
+const vec3 kRound = vec3(0.27, 0.13, 0.09); // how far the light goes round in flesh, the red the furthest
 float fold(float x, float wide) { return exp(-sq(x / wide)); }
 // The same as a pixel sees it that is not small beside it: wider, and as much fainter (a line thinner than a pixel is a dotted one).
 float thin(float x, float wide, float pixel) { float seen = sqrt(wide * wide + pixel * pixel); return wide / seen * exp(-sq(x / seen)); }
-
-// What a film of oil sends back of a light, by how rough it is (GGX).
-float shine(float nh, float nl, float nv, float rough)
-{
-	float a = rough * rough, d = nh * nh * (a * a - 1.0) + 1.0;
-	return nl * a * a / (3.1416 * d * d) * 0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 0.05);
-}
 
 void main()
 {
@@ -120,32 +114,31 @@ void main()
 		albedo = mix(albedo, bed * (0.99 + 0.015 * sin(at.x * 34.0)), nail);
 	}
 
-	// The light: the keys' own lamp, a little warmer, gone round and red at the edge of the shade; a long window behind the
-	// piano, high, that the back of a hand sends to whoever looks down on it; the room; the keys' white from below; the notes.
-	vec3 lampWay = normalize(vec3(-0.30, 1.0, 0.42)), windowWay = normalize(vec3(0.30, 0.80, -0.62)), reach_ = mix(vec3(0.32, 0.13, 0.07), vec3(0.05), nail);
+	// The light: the lamps, gone round and red at the edge of the shade; the room; the keys and the notes.
+	vec3 fillWay = normalize(vec3(-sign(lampAt[0].x - 26.0 * lampAt[0].w + 1e-3) * 0.60, 0.65, 0.55)), reach_ = mix(kRound, vec3(0.05), nail);
 	mat3 seen_ = mat3(mix(m, smooth_, 0.80), mix(m, smooth_, 0.45), mix(m, smooth_, 0.25)); // (the red goes the furthest: it sees the least of the relief)
-	vec3 lamp = max((lampWay * seen_ + reach_) / (1.0 + reach_), 0.0), window_ = max((windowWay * seen_ + reach_) / (1.0 + reach_), 0.0);
-	float dark = open.y;
-	vec3 shaded = vec3(pow(dark, 0.70), dark, pow(dark, 1.12));
-	vec3 light = vec3(1.10, 1.0, 0.92) * 0.32 * lamp * shaded + vec3(0.92, 0.98, 1.08) * 0.13 * window_ * open.x;
-	light += (vec3(0.050, 0.055, 0.068) * (0.55 + 0.45 * m.y) + vec3(0.070, 0.060, 0.055) * max(-m.y, 0.0)) * open.x;
-	light *= mix(vec3(1.0), vec3(1.34, 0.86, 0.72), 1.0 - open.x); // (what comes from the skin before it is its colour)
-	light += near * 1.5;
-	vec3 tint = hands[which].tint.rgb;
-	light += pulse.rgb * 0.10 * max(-m.z, 0.0) + tint * open.z * (0.25 + 0.55 * max(-m.y, 0.0)) * look.w;
-	vec3 c_ = albedo * light;
-	c_ += through * vec3(0.75, 0.16, 0.07) * smoothstep(0.4, 2.6, on.x) * 0.55 * (0.35 + 0.65 * fair); // a finger before a note, lit red
-	c_ += tint * vec3(1.0, 0.45, 0.35) * open.z * 0.05 * look.w;
-
 	float nv = max(-dot(v, m), 0.02), wet = mix(0.70 + 0.50 * a.b, 1.0, nail) * (1.0 - 0.5 * clamp(folds, 0.0, 1.0));
-	c_ += mirrored(notesPicture, world, reflect(v, m), mix(0.45, 0.16, nail)) * min(fresnel(nv, mix(0.028, 0.045, nail)), 0.30) * wet * (0.25 + 0.75 * open.x);
-	float dull = mix(0.50, 0.24, nail), oily = mix(0.31, 0.12, nail), some = mix(0.13, 0.45, nail);
-	for (int i = 0; i < 2; i++) {
-		vec3 to = i == 0 ? lampWay : windowWay, h = normalize(to - v);
-		float nl = max(dot(m, to), 0.0), nh = max(dot(m, h), 0.0), f = fresnel(max(dot(to, h), 0.0), mix(0.028, 0.045, nail));
-		vec3 of = i == 0 ? vec3(1.10, 1.0, 0.92) * 1.0 * dark : vec3(0.92, 0.98, 1.08) * 0.62 * open.x;
-		c_ += of * f * wet * ((1.0 - some) * shine(nh, nl, nv, dull) + some * shine(nh, nl, nv, oily));
+	float dull = mix(0.50, 0.24, nail), oily = mix(0.31, 0.12, nail), some = mix(0.13, 0.45, nail), film_ = mix(0.028, 0.045, nail);
+	vec3 light = roomLight.rgb * (1.5 * (0.60 + 0.40 * m.y) + 2.2 * max(0.25 + 0.75 * dot(m, fillWay), 0.0)) * open.w;
+	light *= mix(vec3(1.0), vec3(1.18, 0.95, 0.88), 1.0 - open.w); // (what comes from the skin before it is its colour)
+	vec3 down = roomLight.rgb * 1.5 + near * 0.3, sheen = vec3(0.0); // (the down on it, seen edgewise)
+	for (int i = -1; i < lamps(); i++) { // (first the room's lighter side, for its shine alone)
+		vec4 lamp = i < 0 ? vec4(fillWay, 1.0) : lampFrom(i, world);
+		vec3 of = roomLight.rgb * 14.0 * open.w;
+		if (i >= 0) {
+			float dark = open[i];
+			vec3 comes = lampLight[i].rgb * lamp.w;
+			light += comes * 1.95 * max((lamp.xyz * seen_ + reach_) / (1.0 + reach_), 0.0) * vec3(pow(dark, 0.82), dark, pow(dark, 1.06));
+			down += comes * 0.22 * (0.3 + 0.7 * dark);
+			of = comes * 3.5 * dark;
+		}
+		vec3 h = normalize(lamp.xyz - v);
+		float nl = max(dot(m, lamp.xyz), 0.0), nh = max(dot(m, h), 0.0);
+		sheen += of * fresnel(max(dot(lamp.xyz, h), 0.0), film_) * wet * ((1.0 - some) * gloss(nh, nl, nv, dull) + some * gloss(nh, nl, nv, oily));
 	}
-	c_ += albedo * vec3(1.0, 0.92, 0.88) * pow(1.0 - nv, 3.0) * 0.10 * open.x; // the down on it, seen edgewise
+	light += near * 2.4 + pulse.rgb * 0.10 * max(-m.z, 0.0) + fromPlace(cloud, world) * max(m.y, 0.0) * open.w * 0.8;
+	vec3 c_ = albedo * (light + down * pow(1.0 - nv, 3.0) * open.w) + sheen;
+	c_ += through * vec3(0.75, 0.16, 0.07) * smoothstep(0.4, 2.6, on.x) * 0.55 * (0.35 + 0.65 * fair); // a finger before a note, lit red
+	c_ += mirrored(notesPicture, world, reflect(v, m), mix(0.45, 0.16, nail)) * min(fresnel(nv, film_), 0.30) * wet * (0.25 + 0.75 * open.w);
 	colour = vec4(c_ * there, there);
 }

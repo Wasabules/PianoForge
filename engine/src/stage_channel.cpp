@@ -7,7 +7,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstring>
+#include <type_traits>
 
 namespace pf {
 
@@ -47,6 +49,11 @@ struct Guarded {
     }
 };
 
+/// The look as the channel has always had it: all of it but the lamp, which came later and has a place of its own.
+struct LookButLamp {
+    unsigned char bytes[offsetof(StageLook, lamp)];
+};
+
 struct Status {
     char text[256];
     float ms;
@@ -70,7 +77,7 @@ bool since(std::uint64_t ns, double seconds) noexcept
 
 struct StageChannelHeader {
     char magic[8]; // "PFSTAGE5" (a zeroed channel is a valid empty one)
-    Guarded<StageLook> look;
+    Guarded<LookButLamp> look;
     Guarded<StageTransport> transport;
     Guarded<StageChannel::Request> requests[2]; // obs, window
     Guarded<Status> status;
@@ -79,14 +86,14 @@ struct StageChannelHeader {
     std::uint32_t scoreCount;
     std::atomic<std::uint64_t> pictures; // published so far: the newest is in slot (pictures - 1) % kSlots
     Slot slots[StageChannel::kSlots];
+    Guarded<StageLight> lamp; // (after all the rest, where nothing was: an OBS plugin older than it still finds its pictures)
 };
 
 namespace {
 
 constexpr char kMagic[8] = { 'P', 'F', 'S', 'T', 'A', 'G', 'E', '5' };
-// (the look's last number, the skin's undertone, came after the others, where nothing was: all that follows is where it was, and
-// an OBS plugin older than it still finds its pictures)
-static_assert(sizeof(Guarded<StageLook>) == 120);
+// (what an OBS plugin already installed reads must stay where it is)
+static_assert(std::is_standard_layout_v<StageLook> && sizeof(LookButLamp) == 116 && sizeof(Guarded<LookButLamp>) == 120 && offsetof(StageChannelHeader, transport) == 128 && sizeof(StageChannelHeader) <= 4096);
 constexpr std::size_t page(std::size_t n) { return (n + 4095) & ~(std::size_t) 4095; }
 constexpr std::size_t kScoreOffset = page(sizeof(StageChannelHeader));
 constexpr std::size_t kPixelsOffset = kScoreOffset + page((std::size_t) StageChannel::kMaxNotes * sizeof(StageNote));
@@ -125,8 +132,12 @@ void StageChannel::close()
 
 void StageChannel::setLook(const StageLook& l) noexcept
 {
-    if (header != nullptr)
-        header->look.write(l);
+    if (header == nullptr)
+        return;
+    header->lamp.write(l.lamp);
+    LookButLamp rest;
+    std::memcpy(rest.bytes, &l, sizeof rest);
+    header->look.write(rest);
 }
 
 void StageChannel::setScore(const std::vector<StageNote>& notes) noexcept
@@ -230,12 +241,18 @@ bool StageChannel::stillWhole(const Picture& p) const noexcept
 
 bool StageChannel::look(std::uint32_t& serial, StageLook& out) const noexcept
 {
-    if (header == nullptr || header->look.sequence.load(std::memory_order_acquire) == serial)
+    // Both counters only go up: their sum tells a change of either.
+    if (header == nullptr || header->look.sequence.load(std::memory_order_acquire) + header->lamp.sequence.load(std::memory_order_acquire) == serial)
         return false;
-    const std::uint32_t s = header->look.read(out);
-    if (s == 0)
+    LookButLamp rest;
+    StageLight lamp;
+    const std::uint32_t s = header->look.read(rest), l = header->lamp.read(lamp);
+    if (s == 0 || (l == 0 && header->lamp.sequence.load(std::memory_order_acquire) != 0)) // nothing yet, or being written: next time
         return false;
-    serial = s;
+    out = {};
+    std::memcpy(static_cast<void*>(&out), rest.bytes, sizeof rest);
+    out.lamp = lamp;
+    serial = s + l;
     return true;
 }
 

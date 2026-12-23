@@ -3,7 +3,7 @@
 // points, the black keys casting their shadows on the white ones: the less of a key a ray goes through, the paler, as a
 // light with some width has it (points drawn at random on it left specks on the ivory).
 in vec2 uv;
-layout(std140) uniform LightBlock { vec4 lights[128]; }; // two a light: x, y0, y1, width; colour
+layout(std140) uniform LightBlock { vec4 lights[176]; }; // two a light: x, y0, y1, width; colour
 layout(location = 0) out vec4 onWhite;
 layout(location = 1) out vec4 onBlack;
 
@@ -36,14 +36,23 @@ void main()
 		vec3 c = lights[2 * i + 1].rgb;
 		float dx = low.x - l.x, tall = min(l.z - l.y, 6.0);
 		if (dx * dx + l.y * l.y > 150.0 || l.y > 9.0) continue;
+		vec2 left_ = vec2(1.0); // what the hands leave of it, there and at the black keys' height: from its middle, as tall as it is
+		for (int h = 0; h < 2; h++) {
+			if (hands[h].tint.w <= 0.0 || abs(hands[h].bounds[5].x - low.x) > 14.0) continue;
+			vec3 to = vec3(l.x, l.y + 0.5 * tall, kNotes) - low;
+			float d = length(to), solid = hands[h].tint.w * (placing.w > 0.5 ? 1.0 : 0.6);
+			left_.x *= 1.0 - solid * handHides(h, low, to / d, d, 0.10 + 0.25 * tall / d, 63);
+			to = vec3(l.x, l.y + 0.5 * tall, kNotes) - high; d = length(to);
+			left_.y *= 1.0 - solid * handHides(h, high, to / d, d, 0.10 + 0.25 * tall / d, 63);
+		}
 		for (int k = 0; k < 4; k++) {
 			vec3 s = vec3(l.x, l.y + tall * (float(k) + 0.5) / 4.0, kNotes);
 			vec3 to = s - low;
 			float d2 = dot(to, to), d = sqrt(d2);
 			float power = l.w * tall * 0.25 * 2.1 * (0.35 + 0.65 * abs(to.z) / d) / (d2 + 0.12);
-			a += c * power * max(to.y / d, 0.0) * shown(low, to);
+			a += c * power * max(to.y / d, 0.0) * shown(low, to) * left_.x;
 			to = s - high; d2 = dot(to, to); d = sqrt(d2);
-			b += c * l.w * tall * 0.25 * 2.1 * (0.35 + 0.65 * abs(to.z) / d) / (d2 + 0.12) * max(to.y / d, 0.05);
+			b += left_.y * c * l.w * tall * 0.25 * 2.1 * (0.35 + 0.65 * abs(to.z) / d) / (d2 + 0.12) * max(to.y / d, 0.05);
 		}
 	}
 	onWhite = vec4(a, 1.0);

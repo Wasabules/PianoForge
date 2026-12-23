@@ -240,6 +240,7 @@ int main(int argc, char** argv)
             look.hands = flesh < 0 ? 0.0f : 60.0f;
             look.flesh = std::max(0.0f, flesh);
             look.smoothing = smoothing;
+            look.lamp = { 1, 50, { { 50, 0, 0, 0, -72, 41, 0, 50, 0 } } }; // (white: under a warm one, the ivory is of that colour too)
             channel.setLook(look);
             demand(640, tall, 1.3 * 48000);
             while (picture.height != tall && take(2.0)) {}
@@ -270,6 +271,63 @@ int main(int argc, char** argv)
         pf::StageLook look;
         look.smoothing = 1;
         channel.setLook(look);
+    }
+
+    // The lamps, through the channel, nothing else of the look changed: the ivory takes their colour, is dark without them, and
+    // the hands throw their shade away from them.
+    {
+        const auto lit = [&](const pf::StageLight& lamp, bool hands, std::uint32_t tall) {
+            pf::StageLook look;
+            look.smoothing = 1;
+            look.pitch = 42;
+            look.hands = hands ? 60.0f : 0.0f;
+            look.flesh = 1;
+            look.lamp = lamp;
+            channel.setLook(look);
+            demand(640, tall, 1.3 * 48000);
+            while (picture.height != tall && take(2.0)) {}
+            for (int i = 1; i <= (hands ? 40 : 3); ++i) {
+                demand(640, tall, (1.3 + i * 0.016) * 48000);
+                take(1.0);
+                std::this_thread::sleep_for(14ms);
+            }
+        };
+        // The front of the white keys, before the black ones, between two of them (0 to 52): blue, green, red.
+        const auto ivory = [&](std::uint32_t tall, float from, float to) {
+            const pf::stage::Camera c = pf::stage::makeCamera({ 0, 52 }, 42, 640, (int) tall);
+            const auto m = c.viewProjection(0, 0, 0, 0);
+            const float up = (m[1] * 26 + m[9] * 5.2f + m[13]) / (m[3] * 26 + m[11] * 5.2f + m[15]);
+            const std::size_t row = (std::size_t) ((0.5f - 0.5f * up) * (float) tall);
+            std::array<double, 3> sum {};
+            for (std::size_t x = (std::size_t) (from / 52 * 640); x < (std::size_t) (to / 52 * 640); ++x)
+                for (std::size_t k = 0; k < 3; ++k)
+                    sum[k] += pixels[(row * 640 + x) * 4 + k] / ((to - from) / 52 * 640);
+            return sum;
+        };
+        const auto named = [](const char* name) { return std::find_if(std::begin(pf::kStageLights), std::end(pf::kStageLights), [&](const auto& n) { return std::string(n.name) == name; })->light; };
+        lit(named("Candles"), false, 520);
+        const auto candles = ivory(520, 20, 26);
+        lit(named("Moonlight"), false, 522);
+        const auto moon = ivory(522, 20, 26);
+        lit({ 1, 50, {} }, false, 524);
+        const auto dark = ivory(524, 20, 26);
+        std::printf("       the ivory: candles %.0f %.0f %.0f, the moon %.0f %.0f %.0f, no lamp %.0f %.0f %.0f (red, green, blue)\n", candles[2], candles[1], candles[0], moon[2], moon[1], moon[0], dark[2], dark[1], dark[0]);
+        check(candles[2] > candles[0] + 40 && moon[0] > moon[2] + 20, "the ivory in the colour of the lamps");
+        check(dark[1] < 0.35 * moon[1] && dark[1] < 0.25 * candles[1], "and dark once they are out");
+        lit(named("Neon signs"), false, 526);
+        const auto pink = ivory(526, 1, 6), blue = ivory(526, 46, 51);
+        std::printf("       two signs: at the left %.0f %.0f %.0f, at the right %.0f %.0f %.0f\n", pink[2], pink[1], pink[0], blue[2], blue[1], blue[0]);
+        check(pink[2] > pink[1] + 25 && blue[1] > blue[2] + 10, "two lamps, each on its side");
+        const float hand = pf::stage::keyX(76); // on either side of the right one, lit from the left then from the right
+        double darker[2];
+        for (int s = 0; s < 2; ++s) {
+            pf::StageLight l { 1, 60, { { 50, 0, 0, 0, s == 0 ? -75.0f : 75.0f, 38, 0, 30, 0 } } };
+            lit(l, true, 530 + 4 * (std::uint32_t) s);
+            darker[s] = ivory(530 + 4 * (std::uint32_t) s, hand + 3.2f, hand + 6.2f)[1] - ivory(530 + 4 * (std::uint32_t) s, hand - 7.2f, hand - 4.2f)[1];
+        }
+        std::printf("       the hand's right side against its left: %.0f with a lamp at the left, %.0f with one at the right\n", darker[0], darker[1]);
+        check(darker[0] < darker[1] - 20, "the hands' shade falls away from the lamp");
+        channel.setLook([] { pf::StageLook l; l.smoothing = 1; return l; }());
     }
 
     // OBS's pace: a demand each 60th of a second, each answered before the next.

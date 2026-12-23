@@ -1,23 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The hand of flesh: the scan bent on its bones (hand_skin.cpp), and what light comes to each of its points: the notes'
-// own, the lamp's, and how open it is, that the solid of the glass hands tells (hands_common.glsl).
+// own, the lamps', and how open it is, that the solid of the glass hands tells (hands_common.glsl).
 layout(location = 0) in vec4 place;    // / 2048
 layout(location = 1) in vec4 normal;   // / 127
 layout(location = 2) in vec4 bones;
 layout(location = 3) in vec4 weights;  // / 255
 layout(location = 4) in vec4 skin;     // / 4096: along the finger, on its back, on its nail
-layout(std140) uniform LightBlock { vec4 lights[128]; }; // two a light: x, y0, y1, width; colour
+layout(std140) uniform LightBlock { vec4 lights[176]; }; // two a light: x, y0, y1, width; colour; from 128 on, two a key that shines: x, top, half its width, length; colour
 layout(std140) uniform SkinBlock { vec4 rows[138]; };    // 23 bones of three rows, the left hand's then the right one's
 uniform int which;
 uniform int mirror;
+uniform sampler2D lightWhite; // the notes' light on the keys (keylight.frag.glsl)
+uniform sampler2D handsWhite; // what the hands leave there of each lamp and of the room (handshade.frag.glsl)
 out vec3 world, n, own;        // own: where it is on the hand itself, open
 out float bent;                // how far the nearest joint of its finger is bent: 0 straight, 1 by a right angle
 flat out vec4 raised;          // how far each long finger is up from the palm: its tendon stands out
 out vec4 on;                   // skin
-out vec3 near, through;        // the notes' light on it, and what of it comes through the flesh
-out vec3 open;                 // to the room, to the lamp; how near it is to a tip that plays
+out vec3 near, through;        // the light of the notes and of the keys on it, and what of the notes' comes through the flesh
+out vec4 open;                 // to each lamp, and to the room
 
-vec3 lit(vec3 p, vec3 m, vec3 v, out vec3 behind)
+const vec3 kRound = vec3(0.42, 0.20, 0.13); // in flesh the light goes round, the red the furthest
+vec3 round_(float facing) { return max((facing + kRound) / (1.0 + kRound), 0.0); }
+
+// The notes' light on a point of skin, the other fingers' shade in it; and what of it comes through a finger before one.
+vec3 fromNotes(vec3 p, vec3 m, vec3 v, out vec3 behind)
 {
 	vec3 sum = vec3(0.0);
 	behind = vec3(0.0);
@@ -30,9 +36,29 @@ vec3 lit(vec3 p, vec3 m, vec3 v, out vec3 behind)
 		for (int k = 0; k < 2; k++) {
 			vec3 to = vec3(l.x, l.y + tall * (0.25 + 0.5 * float(k)), kNotes) - p;
 			float d2 = dot(to, to), d = sqrt(d2), power = l.w * tall * 0.5 * 2.1 / (d2 + 0.6), facing = dot(m, to) / d;
-			// flesh: the light goes round, the red the furthest
-			sum += c * power * max((facing + vec3(0.42, 0.20, 0.13)) / (1.0 + vec3(0.42, 0.20, 0.13)), 0.0);
+			if (facing > -0.42 && power * max(c.r, max(c.g, c.b)) > 0.004)
+				sum += c * power * round_(facing) * (1.0 - handHides(which, p + m * 0.06, to / d, d, 0.10 + 0.20 * tall / d, 63));
 			behind += c * power * max(-facing, 0.0) * pow(max(dot(v, to) / d, 0.0), 2.0);
+		}
+	}
+	return sum;
+}
+
+// The light of the keys that shine, from below: each seen from three of its places.
+vec3 fromKeys(vec3 p, vec3 m)
+{
+	vec3 sum = vec3(0.0);
+	int count = int(palmColour.w + 0.5);
+	for (int i = 0; i < count; i++) {
+		vec4 key = lights[128 + 2 * i];
+		vec3 c = lights[129 + 2 * i].rgb;
+		if (abs(p.x - key.x) > 5.0) continue;
+		for (int k = 0; k < 3; k++) {
+			float z = key.w * (float(k) + 0.5) / 3.0, back = 1.0 - z / kKeyLength, area_ = key.z * 2.0 * key.w / 3.0;
+			vec3 to = vec3(clamp(p.x, key.x - key.z, key.x + key.z), key.y, z) - p;
+			float d2 = dot(to, to), d = sqrt(d2), facing = dot(m, to) / d;
+			if (to.y > 0.0 || facing < -0.42) continue;
+			sum += c * (key.z > 0.4 ? 0.15 + 0.85 * back * back : 0.05 + 0.30 * back * back) * area_ * (-to.y / d) / (3.1416 * d2 + area_) * round_(facing) * (1.0 - handHides(which, p + m * 0.06, to / d, d, 0.30, 31));
 		}
 	}
 	return sum;
@@ -59,22 +85,36 @@ void main()
 	n = normalize(vec3(dot(x.xyz, m), dot(y.xyz, m), dot(z.xyz, m)));
 	gl_Position = (mirror == 1 ? mirrorProjection : viewProjection) * vec4(world, 1.0);
 
-	// The solid is a little thinner than the scan: looked at from outside both.
-	vec3 up = normalize(vec3(-0.35, 1.0, 0.30));
-	float air = clamp(handAt(which, world + n * 0.42, 127).x / 0.36, 0.0, 1.0) * 0.6 + clamp(handAt(which, world + n * 0.95, 127).x / 0.85, 0.0, 1.0) * 0.4, lamp = 1.0;
-	for (int i = 0; i < 3; i++) {
-		float s = 0.45 + 0.55 * float(i);
-		lamp = min(lamp, clamp(0.25 + handAt(which, world + n * 0.12 + up * s, 127).x / (0.35 * s), 0.0, 1.0));
+	// (The solid is a little thinner than the scan: looked at from outside both.)
+	vec3 from = world + n * 0.06;
+	vec2 taken = handCovers(which, from, n);
+	int other = 1 - which;
+	float there = abs(hands[other].bounds[5].x - world.x) < 9.0 ? hands[other].tint.w : 0.0;
+	if (there > 0.0) taken += there * handCovers(other, from, n);
+	vec4 shades = vec4(1.0);
+	for (int i = 0; i < lamps(); i++) {
+		vec4 lamp = lampFrom(i, from);
+		float wide = wideFrom(i, lamp);
+		if (dot(n, lamp.xyz) < -0.45) continue; // (its other side: nothing comes there)
+		shades[i] = 1.0 - handHides(which, from, lamp.xyz, 1e3, wide, 127);
+		if (there > 0.0) shades[i] *= 1.0 - there * handHides(other, from, lamp.xyz, 1e3, wide, 127);
 	}
-	// In a fold, the skin lights the skin before it: never black there, but red (skin.frag.glsl).
-	air = 0.26 + 0.74 * air;
-	lamp = 0.14 + 0.86 * lamp;
-	// The keys under it hide the room below, and send back some of the lamp (skin.frag.glsl).
-	float below = max(-n.y, 0.0) * step(world.z, kKeyLength);
-	open = vec3(air * mix(1.0, smoothstep(-0.1, 1.6, world.y), below), lamp, 0.0);
-	near = lit(world, n, normalize(world - eye.xyz), through) * (0.35 + 0.65 * air);
-	for (int f = 0; f < 5; f++) {
-		vec3 d = world - hands[which].fingers[4 * f + 3].xyz;
-		open.z += hands[which].light[f].x * exp(-dot(d, d) * 5.0);
+	// Of the half of the world it faces, how much is still the room above, and the keys below.
+	vec2 half_ = 0.5 + vec2(0.5, -0.5) * n.y, left_ = max(half_ - taken, 0.10 * half_);
+	open = vec4(shades.xyz, left_.x / max(half_.x, 0.01));
+	// The keys below send back what they get: as much of the lamps as the hands leave there, the notes' light.
+	vec2 at = world.xz + n.xz * clamp(world.y, 0.0, 2.0), wide = vec2(1.0 / (area.y - area.x), 1.0 / 8.0), blur = vec2(0.2 + 0.4 * clamp(world.y, 0.0, 3.0));
+	vec3 sent = vec3(0.0);
+	for (int i = 0; i < 4; i++) {
+		vec2 q = at + blur * (vec2(i & 1, i >> 1) * 2.0 - 1.0);
+		vec4 leaves = textureLod(handsWhite, (q - vec2(area.x, 0.0)) * wide, 0.0);
+		vec3 gets = roomLight.rgb * leaves.w;
+		for (int k = 0; k < lamps(); k++) {
+			vec4 lamp = lampFrom(k, vec3(q.x, 0.0, q.y));
+			gets += lampLight[k].rgb * max(lamp.y, 0.0) * lamp.w * leaves[k];
+		}
+		sent += (gets + textureLod(lightWhite, vec2((q.x - area.x) * wide.x, q.y / kKeyLength), 0.0).rgb * 1.7) * step(q.y, kKeyLength) * 0.25;
 	}
+	near = sent * 0.70 * left_.y;
+	near += fromNotes(world, n, normalize(world - eye.xyz), through) + fromKeys(world, n) * 2.0 * look.w;
 }

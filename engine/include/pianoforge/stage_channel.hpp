@@ -3,6 +3,7 @@
 #pragma once
 
 #include "piano_placement.hpp"
+#include "stage_lights.hpp"
 
 #include <cstdint>
 #include <string>
@@ -42,6 +43,7 @@ struct StageLook {
     float smoothing = 3;   // the edges: 0 as they come, 1 and 2 their outlines (4 and 8 points a pixel), 3 and 4 all that is drawn (the same)
     float offsetMs = 0;    // the pictures later (positive) than the sound
     float undertone = 0;   // the skin's: leaning to the rose (to -100) or to the gold (to 100)
+    StageLight lamp;       // the light of the place (stage_lights.hpp)
     bool operator==(const StageLook&) const = default;
 };
 
