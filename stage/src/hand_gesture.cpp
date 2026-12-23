@@ -27,7 +27,6 @@ constexpr double kStep = 1.0 / 60.0; // between two moments of a gesture
 constexpr double kChord = 0.035;     // struck within, live: one gesture (as in hand_fingers.cpp)
 constexpr float kBlackTop = 0.52f;
 constexpr float kOverBlack = 0.60f;  // how much higher the hand is that plays black keys: their height, and the fingers' room between them
-constexpr float kContact = 0.020f;   // seconds before the note sounds: a finger is on its key, which begins to go down
 constexpr float kTipFlesh[5] = { 0.28f, 0.235f, 0.24f, 0.23f, 0.20f };
 
 float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
@@ -37,6 +36,17 @@ float mix(float a, float b, float t) noexcept { return a + (b - a) * t; }
 // A stroke is no glide: what strikes goes faster and faster until the key stops it, and what leaves a key springs off it.
 float struck(float t) noexcept { t = clamp01(t); return t * t * std::sqrt(t); }
 float sprung(float t) noexcept { t = 1.0f - clamp01(t); return 1.0f - t * t * std::sqrt(t); }
+// How hard a key is struck is seen in all that a hand does. Soft, a finger hardly leaves the keys, comes down slowly on its own
+// and presses it; loud, it goes up high, falls the faster, and the arm with it, the hand gives under the blow and springs back.
+// (On pianists, a finger goes up the higher the louder the note, r = 0.73, by some 22 to 26 mm at half of what a keyboard
+// tells, and turns down the later, r = -0.47: Dalla Bella and Palmer, "Rate effects on timing, key velocity, and finger
+// kinematics in piano performance", PLoS ONE 2011.) From pp to ff (a velocity of 28, of 120), a finger goes up four times as high.
+float raiseOf(float strength) noexcept { return 0.08f + 1.22f * std::pow(strength, 0.8f); }
+/// How long it takes at the most to come down, seconds; and how it does: laid on its key, or thrown at it.
+float dropOf(float strength) noexcept { return mix(0.120f, 0.058f, std::sqrt(strength)); }
+float strikes(float t, float strength) noexcept { return mix(ease(t), struck(t), std::min(1.0f, 1.6f * strength)); }
+/// How high the free fingers wait, beside what they do at a middling force.
+float nearKeys(float force) noexcept { return 0.45f + 0.85f * clamp01(force); }
 /// How far the forearm rolls toward the finger that strikes (-2 the thumb, 2 the little finger), less toward the thumb, which a
 /// hand leaning on it would fold.
 float leanOf(float finger) noexcept { return (finger < 0.0f ? 0.026f : 0.038f) * finger; }
@@ -775,11 +785,12 @@ void HandPlan::finish(Making& m)
     // what is about it: the curves that the teachers draw over a passage. (A five-finger pattern rolls a hand by some 9 degrees
     // and bends its wrist by 12: Goebl and Palmer, "Temporal control and hand movement efficiency in skilled music performance",
     // PLoS ONE 2013.)
-    Line line(count), bow(count);
-    std::vector<float> bowed, loud(m.chords.size());
+    Line line(count), bow(count), firm(count);
+    std::vector<float> bowed, forces, loud(m.chords.size());
     for (std::size_t i = 0; i < count; ++i) {
         line.pull(i, 0.0, 0.015);
         bow.pull(i, 0.0, 0.015);
+        firm.pull(i, 0.35, 0.002);
     }
     for (std::size_t c = 0; c < m.chords.size(); ++c)
         for (std::size_t k = m.chords[c].from; k < m.chords[c].to; ++k)
@@ -814,17 +825,19 @@ void HandPlan::finish(Making& m)
         for (std::size_t i = m.indexOf(m.chords[c].start - 0.02), last = m.indexOf(m.chords[c].start + 0.03); i <= last; ++i) {
             line.pull(i, to, 1.0);
             bow.pull(i, high, 1.0);
+            firm.pull(i, loud[c], 1.0);
         }
         // Its fingers go up about a note before they strike, the higher the louder and the faster; in a chord it is the hand that does.
         const double since = c > 0 ? m.chords[c].start - m.chords[c - 1].start : 1.0;
         for (std::size_t k = m.chords[c].from; k < m.chords[c].to; ++k) {
             Fingered& n = done[k];
-            n.lead = (float) std::clamp(since, 0.09, 0.24);
-            n.raise = (0.425f + 0.45f * n.strength + 0.16f * clamp01((float) (0.26 - since) / 0.14f)) * (many > 2.0f ? 0.60f : many > 1.0f ? 0.80f : 1.0f) * (1.0f + 0.14f * chance((std::uint32_t) k, 4));
+            n.lead = std::clamp((float) since * (1.20f - 0.45f * n.strength), 0.09f, 0.26f);
+            n.raise = (raiseOf(n.strength) + 0.16f * clamp01((float) (0.26 - since) / 0.14f)) * (many > 2.0f ? 0.60f : many > 1.0f ? 0.80f : 1.0f) * (1.0f + 0.14f * chance((std::uint32_t) k, 4));
         }
     }
     follow(line, 0.022, roll);
     follow(bow, 0.055, bowed);
+    follow(firm, 0.075, forces);
 
     // Where each finger lands, and its way from one key to the next as the hand carries it.
     std::vector<posture::Pose> pose(count);
@@ -938,7 +951,9 @@ void HandPlan::finish(Making& m)
                 before |= 1u << done[k].finger;
             const float far = std::fabs(pose[m.indexOf(start)].x - pose[m.indexOf(left)].x);
             // (a finger that strikes again takes the hand up with it; two that follow each other hardly)
-            const float wish = 0.18f + 0.40f * force + 0.075f * std::min(22.0f, far) + ((fingers & before) != 0 ? 0.20f : 0.0f) + (time > 0.5 ? 0.12f : 0.0f);
+            // (and what is loud comes from the arm, a chord above all)
+            const float many = std::min(3.0f, (float) (m.chords[c].to - m.chords[c].from - 1));
+            const float wish = 0.06f + (0.92f + 0.16f * many) * std::pow(force, 1.15f) + 0.075f * std::min(22.0f, far) + ((fingers & before) != 0 ? 0.08f + 0.28f * force : 0.0f) + (time > 0.5 ? 0.12f : 0.0f);
             const auto most = (float) (90.0 * time * time); // what an arm can do in that time
             flights.push_back({ left, start, (1.0f + 0.16f * chance((std::uint32_t) c, 3)) * wish * most / (wish + most) });
         }
@@ -956,6 +971,7 @@ void HandPlan::finish(Making& m)
         to.level = level[i];
         to.roll = pose[i].roll;
         to.wrist = bowed[i];
+        to.force = clamp01(forces[i]);
         to.elbow = elbow[i];
         to.over = ways.empty() ? 0.0f : ways[i].over;
         to.roof = posture::kNoRoof;
@@ -1086,6 +1102,7 @@ HandPlan::Moment HandPlan::momentAt(double now) const
     m.over = between([](const Moment& k) { return k.over; });
     m.elbow = between([](const Moment& k) { return k.elbow; });
     m.wrist = between([](const Moment& k) { return k.wrist; });
+    m.force = between([](const Moment& k) { return k.force; });
     m.roof = between([](const Moment& k) { return k.roof; });
     for (std::size_t f = 0; f < 5; ++f)
         m.fingers[f] = { between([f](const Moment& k) { return k.fingers[f].aside; }), between([f](const Moment& k) { return k.fingers[f].length; }) };
@@ -1127,7 +1144,7 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
         const float whole = ease((float) (it->to - it->from - 0.12) / 0.35f);
         lift += flying(*it, now);
         wrist += mix(0.25f, 1.15f, whole) * flying(*it, now + 0.055 * whole);
-        landed += std::min(0.20f, 0.26f * it->height) * given((float) ((now - it->to) / rate)); // it lands with its weight
+        landed += std::min(0.30f, 0.26f * it->height) * given((float) ((now - it->to) / rate)); // it lands with its weight
     }
     // And the hand gives with each strike, and springs back; the fingers that do not strike go up a little.
     float give = 0.0f;
@@ -1138,11 +1155,11 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
         for (int k = 0; k < 3 && n != own.begin(); ++k) {
             const Fingered& was = done[*--n];
             const auto since = (float) ((now - was.start) / rate);
-            give += (0.045f + 0.13f * was.strength) * given(since);
-            beat[f] = std::max(beat[f], since < 0.8f ? (0.4f + 0.6f * was.strength) * since / 0.06f * std::exp(1.0f - since / 0.06f) : 0.0f);
+            give += (0.012f + 0.25f * was.strength) * given(since);
+            beat[f] = std::max(beat[f], since < 0.8f ? (0.12f + 1.10f * was.strength) * since / 0.06f * std::exp(1.0f - since / 0.06f) : 0.0f);
         }
     }
-    give = 0.32f * std::tanh(1.3f * give / 0.32f) + landed;
+    give = 0.42f * std::tanh(1.2f * give / 0.42f) + landed;
 
     posture::Pose& p = a.pose;
     p.x = m.x;
@@ -1159,7 +1176,7 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
         constexpr float kHover[5] = { 0.16f, 0.27f, 0.30f, 0.33f, 0.36f }; // the thumb stays by the keys, the outer fingers float
         const auto o = (std::size_t) f;
         const auto& own = byFinger[o];
-        const float hover = kTipFlesh[o] + kHover[o] + 0.35f * std::max(0.0f, m.level) + (f == 0 ? 0.90f : 0.55f) * std::max(0.0f, m.over) + lift + 0.7f * std::max(0.0f, lift - wrist);
+        const float hover = kTipFlesh[o] + kHover[o] * nearKeys(m.force) + 0.35f * std::max(0.0f, m.level) + (f == 0 ? 0.90f : 0.55f) * std::max(0.0f, m.over) + lift + 0.7f * std::max(0.0f, lift - wrist);
         const auto after = std::upper_bound(own.begin(), own.end(), now, [&](double t, std::size_t k) { return t < done[k].start; });
         const auto from = after - own.begin() >= 2 ? after - 2 : own.begin(), until = own.end() - after >= 2 ? after + 2 : own.end();
         const auto roomBefore = [&](auto it) { return it == own.begin() ? 1.0f : (float) ((done[*it].start - done[*(it - 1)].end) / rate); };
@@ -1174,13 +1191,13 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
         if (after != own.begin()) // it springs off the key it lets go
             if (const Fingered& n = done[*(after - 1)]; n.end >= n.start && now > n.end) {
                 const auto over = (float) ((now - n.end) / rate) / 0.055f;
-                up = std::max(up, over < 12.0f ? (0.12f + 0.22f * n.strength) * over * std::exp(1.0f - over) : 0.0f);
+                up = std::max(up, over < 12.0f ? (0.04f + 0.44f * n.strength) * over * std::exp(1.0f - over) : 0.0f);
             }
         // Before it strikes it goes up, waits and sinks a little, then falls: as high as it has the time for.
-        const auto dropOf = [&](auto it) { return std::clamp(0.50f * roomBefore(it), 0.024f, 0.075f); };
+        const auto fallOf = [&](auto it) { return std::clamp(0.50f * roomBefore(it), 0.024f, dropOf(done[*it].strength)); };
         for (auto it = after; it != until; ++it) {
             const Fingered& n = done[*it];
-            const auto age = (float) ((now - n.start) / rate), falls = -kContact - dropOf(it), from = std::max((float) (-n.lead / rate) - 0.11f, -roomBefore(it));
+            const auto age = (float) ((now - n.start) / rate), falls = -pressedFor(n.strength) - fallOf(it), from = std::max((float) (-n.lead / rate) - 0.11f, -roomBefore(it));
             if (age <= from || falls - from < 0.005f)
                 continue;
             const float top = from + std::min(0.11f, 0.7f * (falls - from));
@@ -1196,12 +1213,12 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
         for (auto it = from; it != until; ++it) {
             const Fingered& n = done[*it];
             const auto age = (float) ((now - n.start) / rate), over = n.end < n.start ? -1.0f : (float) ((now - n.end) / rate);
-            const float fall = std::min(ease((age + 0.022f) / 0.034f), 1.0f - ease(over / std::clamp(0.7f * roomAfter(it), 0.03f, 0.09f))); // as the key's (scene.cpp)
+            const float fall = std::min(keyDown(age, n.strength), 1.0f - ease(over / std::clamp(0.7f * roomAfter(it), 0.03f, 0.09f))); // as the key's (scene.cpp)
             const float surface = (n.black ? kBlackTop : 0.0f) - (n.black ? 0.30f : 0.40f) * fall * n.z / kKeyLength + 0.94f * kTipFlesh[o];
-            const float drop = dropOf(it), rise = std::clamp(0.55f * roomAfter(it), 0.030f, 0.10f);
-            const float touch = std::min(struck((age + kContact + drop) / drop), 1.0f - sprung(over / rise));
+            const float drop = fallOf(it), contact = pressedFor(n.strength), rise = std::clamp(0.55f * roomAfter(it), 0.030f, 0.10f);
+            const float touch = std::min(strikes((age + contact + drop) / drop, n.strength), 1.0f - sprung(over / rise));
             // (as soon as it leaves the key, the hand takes it along)
-            const float there = std::min(ease((age + kContact + std::min(drop, 0.045f)) / std::min(drop, 0.045f)), 1.0f - ease(over / std::min(rise, 0.045f)));
+            const float there = std::min(ease((age + contact + std::min(drop, 0.045f)) / std::min(drop, 0.045f)), 1.0f - ease(over / std::min(rise, 0.045f)));
             tip = { mix(tip.x, n.x, there), mix(tip.y, surface, touch), mix(tip.z, n.z, there) };
             touches[o] = std::max(touches[o], touch);
             a.pressed[o] = std::max(a.pressed[o], fall);
@@ -1303,7 +1320,6 @@ HandPlan::Moment HandPlan::reach(double now, const Way& beside) const
     m.yaw = pose.yaw;
     m.open = pose.open;
     m.elbow = posture::elbowOf(pose.x, pose.yaw, side);
-    m.lift = 0.30f * ease((float) (now - left) / 0.22f); // nothing held: it rises, and waits
     // It rolls toward what it has just struck, its wrist up or down with it, as in a gesture known whole; and its fingers wait up,
     // ready: whichever comes next has to be seen to fall.
     float finger = 0.0f, loud = 0.0f, about = 0.0f, near = 0.0f, many = 0.0f;
@@ -1319,8 +1335,11 @@ HandPlan::Moment HandPlan::reach(double now, const Way& beside) const
     finger /= std::max(1.0f, many);
     const float lately = 1.0f - ease((float) (now - newest - 0.5) / 1.0f);
     m.roll = 0.07f + leanOf(finger) * lately;
-    m.wrist = (0.15f * finger - 0.9f * std::clamp(loud - about / std::max(1.0f, near), -0.3f, 0.3f)) * lately;
-    m.ready = 0.30f * lately;
+    about /= std::max(1.0f, near);
+    m.wrist = (0.15f * finger - 0.9f * std::clamp(loud - about, -0.3f, 0.3f)) * lately;
+    m.force = 0.5f * (loud + about); // (the next note will be about as loud as these)
+    m.ready = (0.06f + 0.66f * m.force) * lately;
+    m.lift = (0.10f + 0.62f * m.force) * ease((float) (now - left) / 0.22f); // nothing held: it rises, and waits
     m.next = seemsNext();
     for (int f = 0; f < 5; ++f) {
         const auto o = (std::size_t) f;
@@ -1448,6 +1467,7 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
     spring(moment.wrist, to.wrist, speed[28], 20.0f);
     moment.over += (to.over - moment.over) * (1.0f - std::exp(-12.0f * step));
     moment.next = to.next;
+    moment.force += (to.force - moment.force) * (1.0f - std::exp(-14.0f * step));
     moment.ready += (to.ready - moment.ready) * (1.0f - std::exp(-(to.ready > moment.ready ? 40.0f : 8.0f) * step));
     // (heavy, but no wrist bends for it as far as a hand can go, and in a leap the whole arm goes: then it comes along)
     const float bent = moment.yaw - posture::forearmAt(moment.elbow, moment.x);
@@ -1461,13 +1481,13 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
     moment.roof = std::min(roof, moment.roof + 30.0f * step);
     HandPlan::Aim a = plan.aimOf(moment, now, 1.0);
     const float carried[2] = { a.pose.x - shown.pose.x, a.pose.z - shown.pose.z };
-    for (std::size_t f = 0; f < 5; ++f) { // (nobody told it what was coming: a finger is on its key in two or three pictures)
+    for (std::size_t f = 0; f < 5; ++f) { // (nobody told it what was coming: a finger is on its key in two or three pictures, the sooner the louder)
         const Vec3 goal = a.tips[f];
         Vec3 tip { shown.tips[f].x + carried[0], shown.tips[f].y, shown.tips[f].z + carried[1] };
         const float rate = mix(50.0f, 85.0f, a.holds[f]);
         spring(tip.x, goal.x, speed[16 + 2 * f], rate);
         spring(tip.z, goal.z, speed[17 + 2 * f], rate);
-        tip.y = mix(tip.y, goal.y, 1.0f - std::exp(-step / (goal.y < tip.y ? 0.013f : 0.019f)));
+        tip.y = mix(tip.y, goal.y, 1.0f - std::exp(-step / (goal.y < tip.y ? 0.022f - 0.0125f * std::sqrt(moment.force) : 0.019f)));
         a.tips[f] = tip;
     }
     const float side = hand == Hand::right ? 1.0f : -1.0f;

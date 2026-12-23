@@ -139,10 +139,10 @@ private:
     };
     struct Step { Grip grip; double cost = 0; int parent = -1; std::array<std::int8_t, 12> fingers {}; };
     /// The gesture at one instant: where the hand is and how it is held, each finger from it. `wrist`: how much higher than its
-    /// knuckles ask; `ready`: how high its free fingers wait (0: near the keys), when nobody knows which one comes next, and `next`,
-    /// the one that seems to (-1: none does). `roof`: how high over its knuckles the thumb may go, that passes
-    /// under the others.
-    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0, wrist = 0, ready = 0, roof = posture::kNoRoof; int next = -1; std::array<posture::Reach, 5> fingers {}; };
+    /// knuckles ask; `force`: how loud it is playing (0 to 1), which is seen in how far from the keys it stays; `ready`: how high its
+    /// free fingers wait (0: near the keys), when nobody knows which one comes next, and `next`, the one that seems to (-1: none
+    /// does). `roof`: how high over its knuckles the thumb may go, that passes under the others.
+    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0, wrist = 0, force = 0.4f, ready = 0, roof = posture::kNoRoof; int next = -1; std::array<posture::Reach, 5> fingers {}; };
     /// The hand in the air between two strokes.
     struct Flight { double from = 0, to = 0; float height = 0; };
 

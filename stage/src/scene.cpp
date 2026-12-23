@@ -319,8 +319,8 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
             const float x = keyX(n.key);
             const bool black = isBlack(n.key), held = age >= 0.0f && over < 0.0f;
 
-            // The key: it goes down as the hammer leaves (the sooner the harder), and comes up.
-            const float fall = std::min(ease((age + 0.022f) / 0.034f), 1.0f - ease(over / 0.09f));
+            // The key: it goes down as the hammer leaves (the quicker the harder), and comes up.
+            const float fall = std::min(keyDown(age, strength), 1.0f - ease(over / 0.09f));
             down[n.key] = std::max(down[n.key], fall);
             const float glow = age < 0.0f ? 0.0f : (0.35f + 0.65f * std::exp(-age / 0.9f)) * (over < 0.0f ? 1.0f : std::exp(-over / 0.16f)) * (0.45f + 0.55f * strength);
             if (glow > lit[n.key]) {

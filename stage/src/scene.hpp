@@ -154,6 +154,15 @@ struct Frame {
 
 inline constexpr int kMaxLights = 64;
 
+/// A key under a finger, `age` seconds after its hammer struck (below 0: before), 0 up, 1 down: the hammer leaves as the key comes
+/// to its bottom, some 30 ms after it began to go down if it is struck hard, more than twice that if it is pressed softly.
+inline float pressedFor(float strength) noexcept { return 0.054f - 0.034f * std::sqrt(strength); }
+inline float keyDown(float age, float strength) noexcept
+{
+    const float t = std::clamp((age + pressedFor(strength) + 0.002f) / (0.074f - 0.042f * std::sqrt(strength)), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 /// What is where at an instant: from the notes alone, whatever was drawn before, so that a picture drawn live and
 /// the same one drawn again for a video, slower and finer, show the same thing. `clock`: seconds, for what moves by
 /// itself (the motes, the shimmer).

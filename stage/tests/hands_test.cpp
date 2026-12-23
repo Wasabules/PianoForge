@@ -545,6 +545,53 @@ int main(int argc, char** argv)
         const auto [far, fast] = strokesOf(notes, [&plan](double t) { return plan.at(t); });
         check(far > 27.0f && far < 40.0f && fast > 0.55f, "each finger comes down on its key from " + std::to_string((int) std::lround(far)) + " mm, at " + std::to_string(fast) + " m/s");
     }
+    // How hard a key is struck shows, known in advance or played live: soft, a finger hardly leaves the keys and presses them; loud,
+    // it falls on them from high up, and in chords the whole hand does.
+    {
+        std::string told;
+        bool shows = true;
+        for (const bool chords : { false, true })
+            for (const bool live : { false, true }) {
+                std::array<std::array<float, 2>, 2> s {};
+                std::array<float, 2> high {}; // the hand, at the highest
+                for (std::size_t k = 0; k < 2; ++k) {
+                    auto notes = scaleAt(0.22);
+                    if (chords) {
+                        notes.clear();
+                        for (int i = 0; i < 8; ++i)
+                            for (int key : { 60, 64, 67, 72 })
+                                notes.push_back({ 1.0 + 0.5 * i, 1.3 + 0.5 * i, (std::uint8_t) key, 80, Hand::right });
+                    }
+                    for (Note& n : notes)
+                        n.velocity = k == 0 ? 28 : 120;
+                    HandPlan plan;
+                    LiveHand hand(Hand::right);
+                    std::vector<HandPlan::Aim> all;
+                    if (!live)
+                        plan.set(notes);
+                    for (int i = 0; i / 120.0 < notes.back().end + 0.5; ++i) {
+                        const double t = i / 120.0;
+                        if (live) {
+                            std::vector<Note> now;
+                            for (Note n : notes)
+                                if (n.start <= t) {
+                                    n.end = n.end > t ? n.start - 1.0 : n.end;
+                                    now.push_back(n);
+                                }
+                            hand.follow(now);
+                        }
+                        all.push_back(live ? hand.at(t, 1.0 / 120.0) : plan.at(t));
+                        high[k] = std::max(high[k], t > notes.front().start + 0.4 ? all.back().pose.y * 23.5f : 0.0f);
+                    }
+                    s[k] = strokesOf(notes, [&all](double t) { return all[std::min(all.size() - 1, (std::size_t) std::lround(120.0 * t))]; });
+                }
+                shows = shows && s[1][0] > (live ? 1.6f : 1.9f) * s[0][0] && s[1][1] > (live ? 1.7f : 3.0f) * s[0][1] && (!chords || high[1] > high[0] + (live ? 6.0f : 15.0f));
+                char line[160];
+                std::snprintf(line, sizeof line, "%s%s: %.0f mm at %.2f m/s, %.0f at %.2f (the hand %.0f and %.0f mm high)", chords ? "; chords" : " a scale", live ? " live" : "", (double) s[0][0], (double) s[0][1], (double) s[1][0], (double) s[1][1], (double) high[0], (double) high[1]);
+                told += (told.empty() || chords || !live ? "" : ";") + std::string(line);
+            }
+        check(shows, "pp and ff, a finger comes down from," + told);
+    }
     // The same key again and again: the finger leaves it each time, the hand with it, and each stroke is a little its own.
     {
         std::vector<Note> notes;
