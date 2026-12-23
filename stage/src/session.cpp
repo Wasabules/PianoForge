@@ -44,54 +44,122 @@ pfobs::KeyView rangeOf(const pf::StageLook& l)
     }
 }
 
+/// How firmly a note is its staff's hand's, and its voice's.
+constexpr float kStaff = 25.0f, kVoice = 1.5f;
+
+/// A note of the music, to the hand it was given: its staff's or its voice's, or, unknown, the one on that side of the split.
+Note asGiven(const pf::StageNote& n, const pf::StageLook& look)
+{
+    const bool known = n.hand != pf::StageNote::unknownHand;
+    const bool left = known ? n.hand == pf::StageNote::leftHand || n.hand == pf::StageNote::lowVoice : n.key < (int) std::lround(look.handSplit);
+    return { n.start, n.end, n.key, n.velocity, left ? Hand::left : Hand::right };
+}
+
+/// How firmly it is that hand's: with a fixed split, what is not known is shared at that key.
+float firmnessOf(const pf::StageNote& n, const pf::StageLook& look, float known)
+{
+    return n.hand != pf::StageNote::unknownHand ? known : look.handAdaptive < 0.5f ? 1000.0f : 0.0f;
+}
+
+bool same(const pf::StageNote& a, const Note& b) noexcept { return a.start == b.start && a.key == b.key && a.end == b.end; }
+
 } // namespace
 
 std::vector<Note> withHands(const std::vector<pf::StageNote>& from, const pf::StageLook& look)
 {
+    // Two staves are two hands: a hand keeps what is written for it, but for what it could not reach, or would find in the
+    // middle of the other's chord. Two parts are not always staves, though: those that no two hands would play say as little
+    // as several voices do.
     std::vector<Note> notes;
     notes.reserve(from.size());
-    bool unknown = false;
+    bool staves = !from.empty();
     for (const auto& n : from) {
-        notes.push_back({ n.start, n.end, n.key, n.velocity, n.hand == 1 ? Hand::left : Hand::right });
-        unknown = unknown || n.hand == 0;
+        notes.push_back(asGiven(n, look));
+        staves = staves && (n.hand == pf::StageNote::leftHand || n.hand == pf::StageNote::rightHand);
     }
-    if (!unknown || look.handAdaptive >= 0.5f) { // the piece is known whole: what comes counts as much as what was
-        std::vector<bool> given;
-        for (const auto& n : from)
-            given.push_back(n.hand != 0);
-        shareOut(notes, given);
-        return notes;
-    }
-    pfobs::HandEstimator hands;
-    hands.reset();
-    hands.setFixed(look.handAdaptive < 0.5f, (int) std::lround(look.handSplit));
-    // The keys each hand holds count in the estimate: released in time as the notes go by.
-    std::vector<std::pair<double, int>> ends;
-    for (std::size_t i = 0; i < notes.size();) {
-        for (auto e = ends.begin(); e != ends.end();)
-            if (e->first <= notes[i].start) {
-                hands.release(e->second, e->first);
-                e = ends.erase(e);
-            } else
-                ++e;
-        const std::size_t last = assignChord(hands, i, notes.size(), [&](std::size_t k) { return (int) notes[k].key; },
-                                             [&](std::size_t k) { return notes[k].start; },
-                                             [&](std::size_t k, Hand h) { if (from[k].hand == 0) notes[k].hand = h; });
-        for (; i < last; ++i)
-            ends.emplace_back(notes[i].end, notes[i].key);
-    }
+    const float staff = staves ? kVoice + (kStaff - kVoice) * twoHandsIn(notes) : kVoice;
+    std::vector<float> firmly;
+    firmly.reserve(from.size());
+    for (const auto& n : from)
+        firmly.push_back(firmnessOf(n, look, staff));
+    shareOut(notes, firmly); // the piece is known whole: what comes counts as much as what was
     return notes;
 }
 
 void Session::setLook(const pf::StageLook& l)
 {
+    const bool otherwise = (l.handAdaptive < 0.5f) != (look.handAdaptive < 0.5f) || (l.handAdaptive < 0.5f && l.handSplit != look.handSplit);
     look = l;
     hands.setFixed(l.handAdaptive < 0.5f, (int) std::lround(l.handSplit));
+    if (otherwise && std::any_of(written.begin(), written.end(), [](const pf::StageNote& n) { return n.hand == pf::StageNote::unknownHand; }))
+        share();
 }
 
 void Session::setScore(const std::vector<pf::StageNote>& notes)
 {
-    score.set(withHands(notes, look));
+    const bool more = goesOn(notes);
+    written = notes;
+    if (more) {
+        if (!std::equal(written.begin(), written.end(), score.notes().begin(), score.notes().end(), same))
+            goOn();
+        return;
+    }
+    for (HandPlan& p : plans) // another piece: nothing of the last one's stays
+        p.clear();
+    ++piece;
+    share();
+}
+
+/// Whether these notes are the same music, from what is heard on, as far as it went, and perhaps further: the autopilot
+/// writes a few seconds ahead of what it plays, and what is long over is forgotten.
+bool Session::goesOn(const std::vector<pf::StageNote>& notes) const
+{
+    const auto& before = score.notes();
+    if (before.empty() || notes.empty())
+        return false;
+    const auto in = [](const auto& list, const auto& n) {
+        for (auto it = std::lower_bound(list.begin(), list.end(), n.start, [](const auto& a, double t) { return a.start < t; }); it != list.end() && it->start == n.start; ++it)
+            if (it->key == n.key)
+                return true;
+        return false;
+    };
+    return std::all_of(before.begin(), before.end(), [&](const Note& n) { return n.end < heard - 1.0 || in(notes, n); })
+        && std::all_of(notes.begin(), notes.end(), [&](const pf::StageNote& n) { return n.start > before.back().start - 0.5 || in(before, n); });
+}
+
+void Session::share()
+{
+    score.set(withHands(written, look));
+    planned = false;
+    plannedTo = -1e18;
+}
+
+/// The same music, written further: what is seen already keeps its hand, what was still far is shared again, knowing more.
+void Session::goOn()
+{
+    constexpr double kAround = 3.0; // seconds before now that still tell where the hands are
+    const double seen = heard + std::max(2.0f, look.secondsAhead) * transport.speed;
+    std::vector<Note> notes;
+    notes.reserve(written.size());
+    std::vector<float> firmly;
+    const auto& before = score.notes();
+    std::size_t from = 0;
+    for (const auto& n : written) {
+        Note note = asGiven(n, look);
+        float firm = firmnessOf(n, look, kVoice);
+        for (auto it = std::lower_bound(before.begin(), before.end(), n.start, [](const Note& a, double t) { return a.start < t; }); it != before.end() && it->start == n.start; ++it)
+            if (it->key == n.key) {
+                note.hand = it->hand;
+                firm = n.start < seen ? 1000.0f : firm;
+            }
+        from += n.start < heard - kAround ? 1 : 0;
+        notes.push_back(note);
+        firmly.push_back(firm);
+    }
+    std::vector<Note> lately(notes.begin() + (std::ptrdiff_t) from, notes.end());
+    shareOut(lately, { firmly.begin() + (std::ptrdiff_t) from, firmly.end() });
+    std::copy(lately.begin(), lately.end(), notes.begin() + (std::ptrdiff_t) from);
+    score.set(std::move(notes));
     planned = false;
 }
 
@@ -183,7 +251,7 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
         wasFalling = falls;
     }
     layers.clear();
-    const double song = songAt(feedFrame);
+    const double song = heard = songAt(feedFrame);
     if (falls)
         layers.push_back({ &score, song, transport.speed, Motion::falling });
     layers.push_back({ &live, now, 1.0, falls ? Motion::keysOnly : Motion::rising });
@@ -210,33 +278,45 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
 
 void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan::Aim& right)
 {
-    if (!planned && !planning.valid()) { // (only once hands are wanted)
-        const auto& notes = score.notes();
-        const auto same = [](const Note& a, const Note& b) { return a.start == b.start && a.key == b.key; };
-        if (notes.empty() || !same(notes.front(), first)) // another piece: nothing of the last one's is shown meanwhile
-            for (HandPlan& p : plans)
-                p.clear();
-        first = notes.empty() ? Note {} : notes.front();
-        planned = true;
-        planning = std::async(std::launch::async, [notes] {
+    const bool music = underWay();
+    const double song = songAt(feedFrame), now = feedFrame / rate;
+    // Their movement is reckoned elsewhere, once hands are wanted; a music that goes on, again as it does, once a second, or as
+    // soon as its end is near.
+    if (!planned && !planning.valid() && (plannedTo < song + 2.5 || std::fabs(now - plannedAt) > 1.0)) {
+        std::vector<Note> notes = score.notes();
+        // A long piece takes a second or two, and may be playing already: what is about to come first, in a tenth of that.
+        const bool first = plannedPiece != piece && notes.size() > 500;
+        if (first) {
+            const auto from = [&notes](double t) { return std::lower_bound(notes.begin(), notes.end(), t, [](const Note& n, double s) { return n.start < s; }); };
+            notes = std::vector<Note>(from(song - 5.0), from(std::max(song, notes.front().start) + 20.0 * std::max(1.0, transport.speed)));
+        }
+        planned = !first;
+        plannedAt = now;
+        plannedTo = first ? -1e18 : notes.empty() ? 1e18 : notes.back().start;
+        plannedPiece = piece;
+        planning = std::async(std::launch::async, [notes = std::move(notes)] {
             std::array<HandPlan, 2> made { HandPlan(Hand::left), HandPlan(Hand::right) };
-            for (HandPlan& p : made)
-                p.set(notes);
+            auto other = std::async(std::launch::async, [&] { made[1].set(notes); });
+            made[0].set(notes);
+            other.get();
+            HandPlan::makeWay(made[0], made[1]);
             return made;
         });
     }
     if (planning.valid() && planning.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         auto made = planning.get();
-        for (std::size_t h = 0; h < 2; ++h)
-            plans[h] = std::move(made[h]);
-        fresh = true;
+        if (plannedPiece == piece) {
+            for (std::size_t h = 0; h < 2; ++h)
+                plans[h] = std::move(made[h]);
+            fresh = true;
+        }
     }
     // The music's hands know what comes, whether its notes are seen falling or rising.
-    const bool music = underWay();
-    const double song = songAt(feedFrame);
+    for (LiveHand& p : players)
+        p.follow(own);
+    meeting = LiveHand::meet(players[0], players[1], now, meeting);
     for (std::size_t h = 0; h < 2; ++h) {
-        players[h].follow(own);
-        const HandPlan::Aim live = players[h].at(feedFrame / rate, dt);
+        const HandPlan::Aim live = players[h].at(now, dt, meeting);
         HandPlan::Aim aim = music ? plans[h].at(song, transport.speed) : live;
         const bool its = music && aim.presence > 0.0f;
         if (!its)
@@ -245,15 +325,19 @@ void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan
         // from there is given back in a moment, the way it moves kept.
         Turned& t = turned[h];
         const auto each = [](HandPlan::Aim& to, const HandPlan::Aim& a, const HandPlan::Aim& b, float kb) {
-            to.x = a.x + kb * b.x;
-            to.y = a.y + kb * b.y;
-            to.z = a.z + kb * b.z;
-            to.open = a.open + kb * b.open;
+            for (float posture::Pose::*of : { &posture::Pose::x, &posture::Pose::y, &posture::Pose::z, &posture::Pose::yaw, &posture::Pose::pitch, &posture::Pose::roll, &posture::Pose::open })
+                to.pose.*of = a.pose.*of + kb * b.pose.*of;
+            to.elbow = a.elbow + kb * b.elbow;
+            to.over = a.over + kb * b.over;
             for (std::size_t f = 0; f < 5; ++f)
                 to.tips[f] = { a.tips[f].x + kb * b.tips[f].x, a.tips[f].y + kb * b.tips[f].y, a.tips[f].z + kb * b.tips[f].z };
         };
         const bool elsewhere = its != t.ofTheMusic || (its && (fresh || std::fabs(song - t.song - dt * transport.speed) > 0.25));
-        if (elsewhere && t.begun && t.shown.presence > 0.0f && aim.presence > 0.0f) {
+        if (t.shown.presence > 0.0f && aim.presence <= 0.0f) { // nothing more for it: it leaves from where it is
+            aim = t.shown;
+            aim.presence = 0.0f;
+            t.since = 1.0;
+        } else if (elsewhere && t.begun && t.shown.presence > 0.0f) {
             each(t.off, t.shown, aim, -1.0f);
             t.since = 0.0;
         } else

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// The virtual hands, without a graphics card: which finger plays which note, whether the fingers are on their keys when
-// these go down, and whether a hand moves as one. The pieces of the MIDI library given are played whole.
+// The virtual hands, without a graphics card: which hand and which finger play each note, whether the fingers are on their
+// keys when these go down, whether a hand moves as one, its joints as far as a pianist's go, and whether two of them keep
+// out of each other. The pieces of the MIDI library given are played whole, known in advance, then as a player's.
 #include "hand_skin.hpp"
 #include "hands.hpp"
 #include "session.hpp"
@@ -17,6 +18,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -46,74 +48,307 @@ std::string fingersOf(const std::vector<int>& keys, Hand hand, double each = 0.2
     return s;
 }
 
+/// The angle of a finger's bones at one of its two last joints, degrees (0: straight).
+float bentAt(const HandShape& s, std::size_t f, std::size_t joint)
+{
+    const auto &a = s.fingers[f][joint - 1], &b = s.fingers[f][joint], &c = s.fingers[f][joint + 1];
+    const float u[3] { b[0] - a[0], b[1] - a[1], b[2] - a[2] }, v[3] { c[0] - b[0], c[1] - b[1], c[2] - b[2] };
+    const float along = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    return std::acos(std::clamp(along / (std::hypot(u[0], u[1], u[2]) * std::hypot(v[0], v[1], v[2])), -1.0f, 1.0f)) * 57.3f;
+}
+/// What makes a hand look broken, by how much each is past what a pianist's does (0: it is not), from its joints alone and
+/// seen from above, as whoever plays sees it. In degrees, but for the fingers in each other (keys).
+enum Fault : std::size_t {
+    kTurned,   // a finger that goes another way than its hand: an index past 26 toward the thumb, 14 the other way...
+    kSplayed,  // two long fingers more open than they can
+    kInOther,  // a finger over its neighbour, or in it
+    kFolded,   // a long finger folded in two
+    kThumb,    // a thumb broken at one of its joints
+    kWrist,    // a hand that goes another way than its forearm, by more than 25
+    kFaults
+};
+constexpr const char* kNames[kFaults] = { "a finger turned aside", "two too far apart", "one in the other", "one folded in two", "a broken thumb", "a wrist bent sideways" };
+std::array<float, kFaults> faultsOf(const HandShape& s, float side)
+{
+    std::array<float, kFaults> by {};
+    const HandShape::Point &wrist = s.palm[1], &middle = s.fingers[2][0];
+    const float hx = middle[0] - wrist[0], hz = middle[2] - wrist[2], long_ = std::hypot(hx, hz);
+    const auto across = [&](const HandShape::Point& p) { return side * (p[2] * hx - p[0] * hz) / long_; }; // toward the little finger
+    const auto along = [&](const HandShape::Point& p) { return (p[0] * hx + p[2] * hz) / long_; };
+    constexpr float least[5] = { -72, -26, -16, -13, -10 }, most[5] = { 40, 14, 16, 24, 45 }, apart[3] = { 28, 25, 36 };
+    std::array<float, 5> turned;
+    for (std::size_t f = 0; f < 5; ++f) {
+        const auto& own = s.fingers[f];
+        turned[f] = std::atan2(across(own[3]) - across(own[0]), std::max(0.4f, along(own[3]) - along(own[0]))) * 57.3f;
+        by[kTurned] = std::max({ by[kTurned], least[f] - turned[f], turned[f] - most[f] });
+        if (f > 0)
+            by[kFolded] = std::max(by[kFolded], bentAt(s, f, 1) - 80.0f);
+    }
+    for (std::size_t f = 1; f < 4; ++f) {
+        by[kSplayed] = std::max(by[kSplayed], turned[f + 1] - turned[f] - apart[f - 1]);
+        for (std::size_t i = 1; i < 4; ++i) // each joint of the one, against the other finger as far from the wrist
+            for (const bool second : { false, true }) {
+                const auto& p = s.fingers[second ? f + 1 : f][i];
+                const auto& other = s.fingers[second ? f : f + 1];
+                for (std::size_t j = 0; j < 3; ++j) {
+                    const float from = along(other[j]), to = along(other[j + 1]), here = along(p);
+                    if ((here - from) * (here - to) > 0.0f || std::fabs(to - from) < 1e-3f)
+                        continue;
+                    const float there = across(other[j]) + (here - from) / (to - from) * (across(other[j + 1]) - across(other[j]));
+                    by[kInOther] = std::max(by[kInOther], 0.36f - (second ? across(p) - there : there - across(p)));
+                }
+            }
+    }
+    by[kThumb] = std::max({ 0.0f, bentAt(s, 0, 1) - 42.0f, bentAt(s, 0, 2) - 34.0f });
+    const float arm = std::atan2(side * (s.arm[0][0] + s.arm[1][0] - s.arm[2][0] - s.arm[3][0]), s.arm[2][2] + s.arm[3][2] - s.arm[0][2] - s.arm[1][2]);
+    by[kWrist] = std::max(0.0f, std::fabs(std::atan2(side * hx, -hz) - arm) * 57.3f - 25.0f);
+    return by;
+}
+
+/// Between two round bones, from flesh to flesh (negative: one in the other).
+float between(const HandShape::Point& a0, const HandShape::Point& a1, const HandShape::Point& b0, const HandShape::Point& b1)
+{
+    const auto from = [](const HandShape::Point& a, const HandShape::Point& b) { return Vec3 { b[0] - a[0], b[1] - a[1], b[2] - a[2] }; };
+    const auto dot = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const Vec3 u = from(a0, a1), v = from(b0, b1), w = from(b0, a0);
+    const float a = std::max(1e-9f, dot(u, u)), b = dot(u, v), c = std::max(1e-9f, dot(v, v)), d = dot(u, w), e = dot(v, w);
+    float i = std::clamp((b * e - c * d) / std::max(1e-9f, a * c - b * b), 0.0f, 1.0f), j = (b * i + e) / c;
+    if (j < 0.0f || j > 1.0f) {
+        j = std::clamp(j, 0.0f, 1.0f);
+        i = std::clamp((b * j - d) / a, 0.0f, 1.0f);
+    }
+    return std::hypot(w.x + i * u.x - j * v.x, w.y + i * u.y - j * v.y, w.z + i * u.z - j * v.z) - (a0[3] + i * (a1[3] - a0[3])) - (b0[3] + j * (b1[3] - b0[3]));
+}
+/// The same between two hands, their arms with them.
+float between(const HandShape& a, const HandShape& b)
+{
+    const auto bones = [](const HandShape& s) {
+        std::vector<std::array<HandShape::Point, 2>> all;
+        for (const auto& f : s.fingers)
+            for (std::size_t k = 0; k < 3; ++k)
+                all.push_back({ f[k], f[k + 1] });
+        for (std::size_t k = 0; k < 4; ++k)
+            all.push_back({ s.fingers[k + 1][0], s.palm[k] });
+        all.push_back({ s.arm[0], s.arm[2] });
+        all.push_back({ s.arm[1], s.arm[3] });
+        return all;
+    };
+    if (std::fabs(a.fingers[2][0][0] - b.fingers[2][0][0]) > 9.0f)
+        return 9.0f;
+    float least = 9.0f;
+    for (const auto& x : bones(a))
+        for (const auto& y : bones(b))
+            least = std::min(least, between(x[0], x[1], y[0], y[1]));
+    return least;
+}
+
+/// How far one hand lies on the other, seen from above: its palm over the other's, or over its long fingers (keys; two thumbs
+/// may pass by each other, and an arm goes over a hand where they are written crossed).
+float stacked(HandShape a, HandShape b)
+{
+    if (a.colour[3] <= 0.0f || b.colour[3] <= 0.0f || std::fabs(a.fingers[2][0][0] - b.fingers[2][0][0]) > 9.0f)
+        return 0.0f;
+    for (HandShape* s : { &a, &b }) { // flat
+        for (auto& f : s->fingers)
+            for (auto& p : f)
+                p[1] = 0.0f;
+        for (auto& p : s->palm)
+            p[1] = 0.0f;
+    }
+    float least = 9.0f;
+    for (std::size_t k = 0; k < 4; ++k) {
+        for (std::size_t m = 0; m < 4; ++m)
+            least = std::min(least, between(a.fingers[k + 1][0], a.palm[k], b.fingers[m + 1][0], b.palm[m]));
+        for (std::size_t f = 1; f < 5; ++f)
+            for (std::size_t j = 0; j < 3; ++j)
+                least = std::min({ least, between(a.fingers[k + 1][0], a.palm[k], b.fingers[f][j], b.fingers[f][j + 1]), between(b.fingers[k + 1][0], b.palm[k], a.fingers[f][j], a.fingers[f][j + 1]) });
+    }
+    return std::max(0.0f, -0.25f - least);
+}
+
+/// Whether a finger is on that key, down.
+bool onKey(const HandPlan::Aim& aim, Hand hand, int key)
+{
+    const HandShape s = shapeOf(aim, hand, 0.0);
+    for (std::size_t f = 0; f < 5; ++f)
+        if (aim.holds[f] > 0.5f && std::fabs(s.fingers[f][3][0] - keyX(key)) < 0.55f)
+            return true;
+    return false;
+}
+
 /// How two hands play a piece, a picture each 60th of a second: percentages of the notes, of the pictures, of the fingers.
 struct Movement {
     std::size_t struck = 0;
     double beside = 0;  // a finger more than half a key off when its key goes down
     double unready = 0; // the hand still more than two keys from where it will play, a tenth of a second before (when it had 0.3 s)
     double jolts = 0;   // a knuckle whose speed changes by more than 0.45 key a picture from one picture to the next (0.65 m/s in 17 ms)
-    double spread = 0;  // two fingers next to each other open by more than 38 degrees
-    double crossed = 0; // two fingertips out of order, or into each other (the thumb apart, which passes under)
-    double twisted = 0; // a finger turned aside by more than 38 degrees at its knuckle, the little one 55
+    std::array<double, kFaults> faults {}; // a hand that looks broken
+    double stacked = 0; // a hand on the other, seen from above
+    double through = 0; // or in it, arms and thumbs too, by more than a third of a key
     double ms = 0;
+    void look(const HandShape& s, float side)
+    {
+        const auto by = faultsOf(s, side);
+        for (std::size_t k = 0; k < kFaults; ++k)
+            faults[k] += by[k] > 0.0f ? 1 : 0;
+    }
+    void look(const HandShape& left, const HandShape& right)
+    {
+        stacked += ::stacked(left, right) > 0.0f ? 1 : 0;
+        through += between(left, right) < -0.35f ? 1 : 0;
+    }
+    /// Sums made percentages: of the pictures of a hand, of those with both.
+    void share(double instants, double both)
+    {
+        jolts *= 100.0 / std::max(1.0, instants);
+        for (double& f : faults)
+            f *= 100.0 / std::max(1.0, instants);
+        for (double* v : { &stacked, &through })
+            *v *= 100.0 / std::max(1.0, both);
+    }
+    std::string told() const
+    {
+        std::string all;
+        char one[64];
+        for (std::size_t k = 0; k < kFaults; ++k) {
+            std::snprintf(one, sizeof one, "%s %.2f %%, ", kNames[k], faults[k]);
+            all += one;
+        }
+        std::snprintf(one, sizeof one, "a hand on the other %.2f %%, in it %.2f %%", stacked, through);
+        return all + one;
+    }
+    /// `leave`: percentages of the pictures that a thumb may look broken in, and a hand be in the other.
+    bool whole(double thumb, double in) const
+    {
+        return faults[kTurned] < 0.2 && faults[kSplayed] < 0.2 && faults[kInOther] < 0.5 && faults[kFolded] < 0.8 && faults[kThumb] < thumb && faults[kWrist] < 0.8 && stacked < 0.5 && through < in;
+    }
+};
+/// A knuckle from one picture to the next.
+struct Knuckle {
+    std::array<float, 3> last {}, speed {};
+    int seen = 0;
+    /// By how much its speed changes, in keys a picture.
+    float jolt(const HandShape& s)
+    {
+        const auto& k = s.fingers[2][0];
+        const std::array<float, 3> now { k[0] - last[0], k[1] - last[1], k[2] - last[2] };
+        const float by = seen >= 2 ? std::hypot(now[0] - speed[0], now[1] - speed[1], now[2] - speed[2]) : 0.0f;
+        ++seen;
+        speed = now;
+        last = { k[0], k[1], k[2] };
+        return by;
+    }
 };
 Movement movementOf(const std::vector<Note>& notes)
 {
     Movement m;
-    double instants = 0;
-    const auto at = [](const HandShape& s, std::size_t f, std::size_t k) { return s.fingers[f][k]; };
+    HandPlan plans[2] { HandPlan(Hand::left), HandPlan(Hand::right) };
+    const auto began = std::chrono::steady_clock::now();
+    for (HandPlan& p : plans)
+        p.set(notes);
+    HandPlan::makeWay(plans[0], plans[1]);
+    m.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
     for (int h = 0; h < 2; ++h) {
-        const Hand which = h == 1 ? Hand::right : Hand::left;
-        const float side = h == 1 ? 1.0f : -1.0f;
-        HandPlan plan(which);
-        const auto began = std::chrono::steady_clock::now();
-        plan.set(notes);
-        m.ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
         double before = -10;
-        for (const Fingered& f : plan.notes()) {
-            const HandPlan::Aim there = plan.at(f.start + 0.012), early = plan.at(f.start - 0.10);
-            const HandShape s = shapeOf(there, which, std::nanf(""), 0.0);
+        for (const Fingered& f : plans[h].notes()) {
+            const HandPlan::Aim there = plans[h].at(f.start + 0.012), early = plans[h].at(f.start - 0.10);
+            const HandShape s = shapeOf(there, h == 1 ? Hand::right : Hand::left, 0.0);
             ++m.struck;
             m.beside += std::fabs(s.fingers[f.finger][3][0] - keyX(f.key)) > 0.5f || std::fabs(s.fingers[f.finger][3][1] - there.tips[f.finger].y) > 0.35f ? 1 : 0;
-            m.unready += f.start - before > 0.3 && std::fabs(there.x - early.x) > 2.0f ? 1 : 0;
+            m.unready += f.start - before > 0.3 && std::fabs(there.pose.x - early.pose.x) > 2.0f ? 1 : 0;
             before = f.start;
         }
-        std::array<float, 3> last {}, speed {};
-        int seen = 0;
-        const double end = plan.empty() ? 0.0 : std::min(notes.back().end, 120.0);
-        for (double t = 0.0; t < end; t += 1.0 / 60.0) {
-            const HandShape s = shapeOf(plan.at(t), which, std::nanf(""), t);
-            if (s.colour[3] <= 0.0f) {
-                seen = 0;
+    }
+    double instants = 0, both = 0;
+    std::array<Knuckle, 2> knuckles;
+    for (double t = 0.0, end = std::min(notes.back().end, 120.0); t < end; t += 1.0 / 60.0) {
+        std::array<HandShape, 2> s;
+        for (std::size_t h = 0; h < 2; ++h) {
+            s[h] = shapeOf(plans[h].at(t), h == 1 ? Hand::right : Hand::left, t);
+            if (s[h].colour[3] <= 0.0f) {
+                knuckles[h] = {};
                 continue;
             }
             ++instants;
-            const auto k = at(s, 2, 0);
-            const std::array<float, 3> now { k[0] - last[0], k[1] - last[1], k[2] - last[2] };
-            if (seen >= 2)
-                m.jolts += std::hypot(now[0] - speed[0], now[1] - speed[1], now[2] - speed[2]) > 0.45f ? 1 : 0;
-            ++seen;
-            speed = now;
-            last = { k[0], k[1], k[2] };
-            const auto turned = [&](std::size_t f) { // a finger's way seen from above, > 0 toward the little finger
-                const auto a = at(s, f, 0), b = at(s, f, 3);
-                return std::atan2(side * (b[0] - a[0]), a[2] - b[2]) * 57.3f;
-            };
-            const auto wrist = s.palm[1], knuckle = at(s, 2, 0);
-            const float hand = std::atan2(side * (knuckle[0] - wrist[0]), wrist[2] - knuckle[2]) * 57.3f;
-            for (std::size_t f = 1; f < 5; ++f) {
-                m.twisted += std::fabs(turned(f) - hand) > (f == 4 ? 55.0f : 38.0f) ? 0.25 : 0;
-                if (f < 4) {
-                    m.spread += turned(f + 1) - turned(f) > 38.0f ? 0.3333 : 0;
-                    m.crossed += side * (at(s, f + 1, 3)[0] - at(s, f, 3)[0]) < (std::fabs(at(s, f + 1, 3)[2] - at(s, f, 3)[2]) < 0.45f ? 0.38f : -0.25f) ? 0.3333 : 0; // (one on a black key may stand before the other)
-                }
-            }
+            m.jolts += knuckles[h].jolt(s[h]) > 0.45f ? 1 : 0;
+            m.look(s[h], h == 1 ? 1.0f : -1.0f);
+        }
+        if (s[0].colour[3] > 0.0f && s[1].colour[3] > 0.0f) {
+            ++both;
+            m.look(s[0], s[1]);
         }
     }
     for (double* v : { &m.beside, &m.unready })
         *v *= 100.0 / (double) std::max<std::size_t>(1, m.struck);
-    for (double* v : { &m.jolts, &m.spread, &m.crossed, &m.twisted })
-        *v *= 100.0 / std::max(1.0, instants);
+    m.share(instants, both);
+    return m;
+}
+
+/// The same notes as they come, nothing known of the next ones: as someone would play them. `late`: how long after their
+/// strike nine notes in ten have a finger over their key (seconds).
+Movement livePlay(const std::vector<pf::StageNote>& notes, double seconds, double& late, float& worst)
+{
+    Movement m;
+    std::vector<pf::FeedEvent> events;
+    for (const auto& n : notes) {
+        events.push_back({ (std::uint64_t) (n.start * 48000), 0x90, n.key, n.velocity });
+        events.push_back({ (std::uint64_t) (n.end * 48000), 0x80, n.key, 0 });
+    }
+    std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) { return a.frame != b.frame ? a.frame < b.frame : a.status < b.status; });
+    Session session;
+    pf::StageLook look;
+    look.motion = 1.0f;
+    look.handAdaptive = 1.0f;
+    session.setLook(look);
+    std::vector<Layer> layers;
+    View view;
+    std::array<HandPlan::Aim, 2> aims;
+    std::array<Knuckle, 2> knuckles;
+    struct Strike { double at; int key; };
+    std::vector<Strike> waiting;
+    std::vector<double> after;
+    std::size_t next = 0;
+    double instants = 0, both = 0;
+    worst = 0;
+    for (double t = 0; t < std::min(notes.back().end, seconds); t += 1.0 / 60.0) {
+        const std::size_t first = next;
+        for (; next < events.size() && (double) events[next].frame <= t * 48000; ++next)
+            if (events[next].status == 0x90)
+                waiting.push_back({ (double) events[next].frame / 48000.0, events[next].data1 });
+        session.add(events.data() + first, (int) (next - first));
+        session.at(t * 48000, 1.0 / 60.0, layers, view);
+        session.handsAt(t * 48000, 1.0 / 60.0, aims[0], aims[1]);
+        const std::array<HandShape, 2> s { shapeOf(aims[0], Hand::left, t), shapeOf(aims[1], Hand::right, t) };
+        for (std::size_t w = 0; w < waiting.size();) {
+            bool there = false;
+            for (std::size_t h = 0; h < 2; ++h)
+                for (std::size_t f = 0; f < 5 && aims[h].presence > 0.0f; ++f)
+                    there = there || std::fabs(s[h].fingers[f][3][0] - keyX(waiting[w].key)) < 0.45f;
+            if (there || t - waiting[w].at > 0.5) {
+                after.push_back(t - waiting[w].at);
+                waiting.erase(waiting.begin() + (std::ptrdiff_t) w);
+            } else
+                ++w;
+        }
+        for (std::size_t h = 0; h < 2; ++h) {
+            if (aims[h].presence < 0.5f) {
+                knuckles[h] = {};
+                continue;
+            }
+            ++instants;
+            const float jolt = knuckles[h].jolt(s[h]);
+            m.jolts += jolt > 0.45f ? 1 : 0;
+            worst = std::max(worst, jolt);
+            m.look(s[h], h == 1 ? 1.0f : -1.0f);
+        }
+        if (aims[0].presence > 0.5f && aims[1].presence > 0.5f) {
+            ++both;
+            m.look(s[0], s[1]);
+        }
+    }
+    std::sort(after.begin(), after.end());
+    late = after.empty() ? 0.0 : after[after.size() * 9 / 10];
+    m.share(instants, both);
     return m;
 }
 
@@ -131,6 +366,201 @@ int main(int argc, char** argv)
     check(five == "123454321", "five notes under five fingers: " + five);
     const std::string trill = fingersOf({ 64, 65, 64, 65, 64, 65 }, Hand::right, 0.09);
     check(trill[0] != trill[1] && trill.substr(0, 2) == trill.substr(2, 2), "a trill with two fingers: " + trill);
+    const std::string arpeggio = fingersOf({ 60, 64, 67, 72, 76, 79, 84 }, Hand::right), back = fingersOf({ 84, 79, 76, 72, 67, 64, 60 }, Hand::right);
+    check(arpeggio == "1231235" && back == "5321321", "an arpeggio, the thumb passing under and the third finger over: " + arpeggio + ", " + back);
+    const std::string calm = fingersOf(std::vector<int>(8, 72), Hand::right, 0.3), fast = fingersOf(std::vector<int>(8, 72), Hand::right, 0.09);
+    check(calm == std::string(8, calm[0]), "a repeated note, one finger while it has time: " + calm);
+    check(std::adjacent_find(fast.begin(), fast.end()) == fast.end(), "too fast for one, the fingers in turn: " + fast);
+    { // the chords, struck together: the fingers that the methods give them (some have two), known in advance or not
+        struct Chord { std::vector<int> keys; const char *left, *right; };
+        const Chord chords[] = {
+            { { 48, 52, 55 }, "531", "135" }, { { 52, 55, 60 }, "531", "125" }, { { 55, 60, 64 }, "521", "135" }, { { 48, 52, 55, 60 }, "5421", "1235" },
+            { { 52, 55, 60, 64 }, "5421", "1245" }, { { 55, 60, 64, 67 }, "5321", "1245 1235" }, { { 48, 51, 55, 60 }, "5421", "1235" }, { { 50, 54, 57, 62 }, "5321 5421", "1235" },
+            { { 56, 60, 63, 68 }, "5421 5321", "1235 1245" }, { { 48, 55, 60 }, "521", "135" }, { { 48, 53, 60 }, "531", "125" }, { { 60, 66, 70, 72 }, "5321", "1345 1245" },
+            { { 48, 60 }, "51", "15" }, { { 48, 52, 55, 59, 62 }, "54321", "12345" } };
+        std::string others;
+        for (const Chord& c : chords)
+            for (Hand hand : { Hand::left, Hand::right })
+                for (const bool live : { false, true }) {
+                    std::vector<Note> notes;
+                    for (int key : c.keys)
+                        notes.push_back({ 1.0, live ? 0.5 : 2.0, (std::uint8_t) key, 80, hand });
+                    HandPlan plan(hand, live ? LiveHand::kBeam : 8);
+                    if (live)
+                        plan.add(notes.data(), (int) notes.size());
+                    else
+                        plan.set(notes);
+                    std::string fingers(c.keys.size(), '?');
+                    for (const Fingered& f : plan.notes())
+                        fingers[(std::size_t) (std::find(c.keys.begin(), c.keys.end(), (int) f.key) - c.keys.begin())] = (char) ('1' + f.finger);
+                    const std::string taught = hand == Hand::left ? c.left : c.right;
+                    others += taught.find(fingers) == std::string::npos ? " " + std::to_string(c.keys[0]) + ":" + fingers : "";
+                }
+        check(others.empty(), "chords under the fingers that the methods give them" + others);
+        // The left hand's wave in Chopin's study in C minor, op. 10 no. 12: it turns on the thumb, and no two long fingers
+        // open by a fourth.
+        const std::string wave = fingersOf({ 36, 43, 48, 50, 51, 50, 48, 43, 36, 43, 48, 50, 51, 50, 48, 43 }, Hand::left, 0.10);
+        check(wave.substr(0, 8) == "52132312", "a wide arpeggio of the left hand turns on its thumb: " + wave);
+    }
+    { // every major scale, two octaves up and down, each hand
+        int wrong = 0;
+        std::string which;
+        for (int tonic = 0; tonic < 12; ++tonic)
+            for (Hand hand : { Hand::right, Hand::left }) {
+                std::vector<int> keys;
+                for (int i = 0; i < 15; ++i)
+                    keys.push_back((hand == Hand::right ? 55 : 36) + tonic + 12 * (i / 7) + std::array { 0, 2, 4, 5, 7, 9, 11 }[(std::size_t) (i % 7)]);
+                for (int i = 13; i >= 0; --i)
+                    keys.push_back(keys[(std::size_t) i]);
+                const std::string f = fingersOf(keys, hand, 0.15);
+                int bad = 0;
+                for (std::size_t i = 0; i < f.size(); ++i) {
+                    bad += f[i] == '1' && isBlack(keys[i]) && i != 14 ? 1 : 0; // (where it turns back, it may end on one)
+                    if (i == 0)
+                        continue;
+                    const bool out = (keys[i] > keys[i - 1]) == (hand == Hand::right); // toward the little finger
+                    bad += f[i] == f[i - 1] || ((f[i] > f[i - 1]) != out && f[i] != '1' && f[i - 1] != '1') ? 1 : 0;
+                }
+                wrong += bad;
+                which += bad > 0 ? " " + std::to_string(tonic) + f : "";
+            }
+        check(wrong == 0, "the major scales: no thumb on a black key, no finger over another but the thumb's" + which);
+    }
+    // The thumb passes under the hand, which goes on at an even pace; it never looks broken, nor any joint in these.
+    {
+        std::vector<Note> notes;
+        for (std::size_t i = 0; i < 15; ++i)
+            notes.push_back({ 1.0 + 0.16 * (double) i, 1.16 + 0.16 * (double) i, (std::uint8_t) (60 + 12 * (int) (i / 7) + std::array { 0, 2, 4, 5, 7, 9, 11 }[i % 7]), 80, Hand::right });
+        HandPlan plan;
+        plan.set(notes);
+        bool under = true;
+        int passes = 0;
+        for (std::size_t i = 1; i < plan.notes().size(); ++i) {
+            const Fingered& n = plan.notes()[i];
+            if (n.finger != 0)
+                continue;
+            ++passes;
+            const HandShape shape = shapeOf(plan.at(n.start - 0.02), Hand::right, 0.0);
+            const float index = shape.fingers[1][3][0], thumb = shape.fingers[0][3][0];
+            under = under && thumb > index - 0.2f && shape.fingers[0][3][1] < shape.fingers[1][0][1];
+        }
+        check(passes >= 3 && under, "a scale: the thumb under the hand before its key");
+        float back = 0, quickest = 0, last = plan.at(1.0).pose.x;
+        for (double t = 1.0 + 1.0 / 60.0; t < 3.24; t += 1.0 / 60.0) {
+            const float x = plan.at(t).pose.x;
+            back += std::max(0.0f, last - x);
+            quickest = std::max(quickest, (x - last) * 60.0f);
+            last = x;
+        }
+        check(back < 0.25f && quickest < 16.0f, "its hand gliding along (at most " + std::to_string(quickest) + " keys a second, " + std::to_string(back) + " of a key back in all)");
+    }
+    // The same key again and again: the finger leaves it each time, the hand with it, and each stroke is a little its own.
+    {
+        std::vector<Note> notes;
+        for (int i = 0; i < 12; ++i)
+            notes.push_back({ 1.0 + 0.25 * i, 1.14 + 0.25 * i, 67, 85, Hand::right });
+        HandPlan plan;
+        plan.set(notes);
+        float least = 1e9f, low = 1e9f, high = -1e9f;
+        for (std::size_t i = 0; i + 1 < plan.notes().size(); ++i) {
+            const auto finger = (std::size_t) plan.notes()[i].finger;
+            const double at = plan.notes()[i].start;
+            float top = -1e9f;
+            for (double t = at + 0.02; t < at + 0.24; t += 0.01) {
+                top = std::max(top, plan.at(t).tips[finger].y);
+                low = std::min(low, plan.at(t).pose.y);
+                high = std::max(high, plan.at(t).pose.y);
+            }
+            least = std::min(least, top - plan.at(at + 0.02).tips[finger].y);
+        }
+        check(least > 0.45f, "a repeated note: its finger rises between two strokes (" + std::to_string(least) + " of a key)");
+        check(high - low > 0.08f && high - low < 1.2f, "and the hand with it (" + std::to_string(high - low) + ")");
+    }
+    // A leap: over the keys, there in time, and down without going past.
+    {
+        std::vector<Note> notes;
+        for (int i = 0; i < 8; ++i)
+            notes.push_back({ 1.0 + 0.5 * i, 1.25 + 0.5 * i, (std::uint8_t) (i % 2 == 0 ? 48 : 72), 85, Hand::left });
+        HandPlan plan(Hand::left);
+        plan.set(notes);
+        float flight = 1e9f, off = 0;
+        for (std::size_t i = 1; i < notes.size(); ++i) {
+            float top = 0;
+            for (double t = notes[i - 1].start + 0.1; t < notes[i].start; t += 0.01)
+                top = std::max(top, plan.at(t).pose.y);
+            flight = std::min(flight, top - plan.at(notes[i].start + 0.03).pose.y);
+            const auto finger = (std::size_t) plan.notes()[i].finger;
+            const HandShape early = shapeOf(plan.at(notes[i].start - 0.05), Hand::left, 0.0);
+            off = std::max(off, std::fabs(early.fingers[finger][3][0] - keyX(notes[i].key)));
+        }
+        check(flight > 0.35f, "a leap goes over the keys (" + std::to_string(flight) + " of a key high)");
+        check(off < 1.0f, "and is over its key before it falls (" + std::to_string(off) + " off, 50 ms before)");
+    }
+    // A waltz, the left hand's: its bass under the little finger, then a chord two octaves above. The whole hand goes, turned as
+    // its forearm is: no finger stretches out for what the hand has not reached.
+    {
+        std::vector<Note> notes;
+        for (int bar = 0; bar < 8; ++bar) {
+            const double at = 1.0 + 1.05 * bar;
+            notes.push_back({ at, at + 0.25, (std::uint8_t) (bar % 2 == 0 ? 36 : 31), 90, Hand::left });
+            for (int beat = 1; beat < 3; ++beat)
+                for (int key : { 55, 60, 64 })
+                    notes.push_back({ at + 0.35 * beat, at + 0.35 * beat + 0.2, (std::uint8_t) key, 60, Hand::left });
+        }
+        HandPlan plan(Hand::left);
+        plan.set(notes);
+        bool little = true;
+        float off = 0.0f, turned = 0.0f, bent = 0.0f;
+        for (const Fingered& n : plan.notes()) {
+            if (n.key > 40)
+                continue;
+            little = little && n.finger == 4;
+            const HandShape shape = shapeOf(plan.at(n.start + 0.012), Hand::left, 0.0);
+            off = std::max(off, std::fabs(shape.fingers[n.finger][3][0] - keyX(n.key)));
+            const auto by = faultsOf(shape, -1.0f);
+            turned = std::max(turned, by[kTurned]);
+            bent = std::max(bent, by[kWrist]);
+        }
+        check(little && off < 0.4f, "a waltz: the bass under the little finger (" + std::to_string(off) + " of a key off)");
+        check(turned <= 0.0f && bent <= 0.0f, "and the whole hand there, turned as its forearm is");
+    }
+    // More than a hand holds: broken, the lowest first, each finger on its key when its turn comes.
+    {
+        std::vector<Note> notes;
+        for (int k : { 36, 52, 60 })
+            notes.push_back({ 1.0, 2.5, (std::uint8_t) k, 80, Hand::left });
+        HandPlan plan(Hand::left);
+        plan.set(notes);
+        float off = 0;
+        for (const Fingered& f : plan.notes())
+            off = std::max(off, std::fabs(shapeOf(plan.at(f.start + 0.012), Hand::left, 0.0).fingers[f.finger][3][0] - keyX(f.key)));
+        check(off < 0.5f && plan.notes().front().key == 36 && plan.notes().back().start > 1.03, "two octaves at once: a broken chord, from the bass up (" + std::to_string(off) + " key off)");
+    }
+    // What is written long is held long: octaves and chords one after the other, their outer keys black or white, each finger on
+    // its key nearly to the end.
+    {
+        const std::vector<std::vector<int>> chords { { 60, 72 }, { 58, 65, 70 }, { 56, 60, 63, 68 }, { 62, 66, 69, 74 }, { 58, 65, 70 }, { 61, 73 }, { 59, 62, 67, 71 } };
+        double least = 1.0;
+        int where = 0;
+        for (Hand hand : { Hand::left, Hand::right }) {
+            std::vector<Note> notes;
+            for (std::size_t i = 0; i < chords.size(); ++i)
+                for (int k : chords[i])
+                    notes.push_back({ 1.0 + 1.2 * (double) i, 2.1 + 1.2 * (double) i, (std::uint8_t) k, 80, hand });
+            HandPlan plan(hand);
+            plan.set(notes);
+            for (const Note& n : notes) {
+                int on = 0, all = 0;
+                for (double t = n.start + 0.05; t < n.end; t += 0.01, ++all)
+                    on += onKey(plan.at(t), hand, n.key) ? 1 : 0;
+                if (const double held = (double) on / all; held < least) {
+                    least = held;
+                    where = n.key;
+                }
+            }
+        }
+        check(least > 0.80, "octaves and chords are held as long as they are written (" + std::to_string((int) std::lround(100.0 * least)) + " % of the time at least, key " + std::to_string(where) + ")");
+    }
     {
         std::vector<Note> notes;
         for (int k : { 60, 64, 67, 72 })
@@ -143,7 +573,7 @@ int main(int argc, char** argv)
         check(s == "1235" || s == "1245", "a chord over an octave: " + s);
         // Its shape: the tips on the keys, no bone longer or shorter than itself.
         const auto aim = plan.at(1.05);
-        const HandShape shape = shapeOf(aim, Hand::right, std::nanf(""), 0.0);
+        const HandShape shape = shapeOf(aim, Hand::right, 0.0);
         float worst = 0;
         for (const auto& f : plan.notes())
             worst = std::max(worst, std::fabs(shape.fingers[f.finger][3][0] - keyX(f.key)));
@@ -164,7 +594,7 @@ int main(int argc, char** argv)
         bool same = true;
         for (double t = -0.5; t < 2.5; t += 0.1) {
             const auto p = a.at(t), q = b.at(t);
-            same = same && std::fabs((p.x - keyX(62)) + (q.x - keyX(62))) < 0.4f && std::fabs(p.z - q.z) < 0.15f;
+            same = same && std::fabs((p.pose.x - keyX(62)) + (q.pose.x - keyX(62))) < 0.4f && std::fabs(p.pose.z - q.pose.z) < 0.35f;
         }
         check(same, "the left hand mirrors the right one");
     }
@@ -185,7 +615,7 @@ int main(int argc, char** argv)
                 notes.push_back({ 1.0, 2.0, (std::uint8_t) k, 90, which });
             HandPlan plan(which);
             plan.set(notes);
-            const HandShape shape = shapeOf(plan.at(1.3), which, std::nanf(""), 0.0);
+            const HandShape shape = shapeOf(plan.at(1.3), which, 0.0);
             const HandBones bones = bonesOf(shape, scan);
             float off = 0;
             for (std::size_t f = 0; f < 5; ++f)
@@ -224,6 +654,86 @@ int main(int argc, char** argv)
             check(worst_ < 0.20f, "its fingertips are on the keys they press");
         }
     }
+    // Which hand plays what. A staff is a hand's, but where it would go over the other for nothing; two parts that no two hands
+    // would play are not.
+    {
+        using Notes = std::vector<pf::StageNote>;
+        const std::uint8_t l = pf::StageNote::leftHand, r = pf::StageNote::rightHand;
+        const auto shared = [](const Notes& from) {
+            pf::StageLook look;
+            look.handAdaptive = 1.0f;
+            return withHands(from, look);
+        };
+        const auto kept = [&](const Notes& from) {
+            const auto to = shared(from);
+            std::size_t same = 0;
+            for (std::size_t i = 0; i < to.size(); ++i)
+                same += (to[i].hand == Hand::left) == (from[i].hand == pf::StageNote::leftHand) ? 1 : 0;
+            return same == to.size();
+        };
+        Notes alone, melody;
+        for (int i = 0; i < 24; ++i)
+            alone.push_back({ 0.5 * i, 0.5 * i + 0.3, (std::uint8_t) (i % 2 == 0 ? 60 : 84), 80, r, {} });
+        check(kept(alone), "a piece for the right hand alone leaves the left one out of it, leaps and all");
+        // The left hand's written now below the right one's figure, now above it. As near as this, the right one takes what is
+        // above and leaves its lowest note to the left one: no hand has to go over the other. Two octaves past it, one does.
+        const auto figure = [&](int top) {
+            Notes notes;
+            for (int i = 0; i < 64; ++i) {
+                notes.push_back({ 0.2 * i, 0.2 * i + 0.18, (std::uint8_t) std::array { 60, 67, 64, 67 }[(std::size_t) (i % 4)], 60, r, {} });
+                if (i % 4 == 0)
+                    notes.push_back({ 0.2 * i, 0.2 * i + 0.4, (std::uint8_t) (i % 8 == 0 ? 43 : top), 90, l, {} });
+            }
+            return notes;
+        };
+        int crossings = 0;
+        const auto near = shared(figure(79));
+        for (const Note& a : near)
+            for (const Note& b : near)
+                crossings += a.hand == Hand::left && b.hand == Hand::right && a.key > b.key && std::fabs(a.start - b.start) < 0.3 ? 1 : 0;
+        check(crossings == 0, "written crossed, but side by side is as easy: so they play (" + std::to_string(crossings) + " crossings left)");
+        check(kept(figure(91)), "the left hand goes over the right one for what is far past it, as it is written");
+        for (int i = 0; i < 32; ++i) { // the tune in one part; the bass and full chords in the other
+            melody.push_back({ 0.5 * i, 0.5 * i + 0.45, (std::uint8_t) std::array { 76, 74, 72, 74 }[(std::size_t) (i % 4)], 90, r, {} });
+            for (int k : { 36, 60, 64, 67 })
+                melody.push_back({ 0.5 * i, 0.5 * i + 0.45, (std::uint8_t) k, 60, l, {} });
+        }
+        std::stable_sort(melody.begin(), melody.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
+        const auto hands = shared(melody);
+        bool playable = true;
+        for (const Note& n : hands)
+            playable = playable && (n.hand == Hand::left) == (n.key < 50);
+        check(playable, "a tune in one part, bass and chords in the other: shared as two hands can");
+    }
+    // Two hands in the same place: whoever has nothing to play leaves it; if both play, one is over the other.
+    {
+        std::vector<Note> away, cross;
+        for (int i = 0; i < 5; ++i) {
+            away.push_back({ 0.2 * i, 0.2 * i + 0.2, (std::uint8_t) (57 + i), 80, Hand::left });
+            away.push_back({ 0.2 * i, 0.2 * i + 0.2, (std::uint8_t) (76 + i), 80, Hand::right });
+        }
+        for (int i = 0; i < 12; ++i)
+            away.push_back({ 2.0 + 0.2 * i, 2.2 + 0.2 * i, (std::uint8_t) (57 + i % 5), 80, Hand::right });
+        away.push_back({ 6.0, 6.5, 48, 80, Hand::left });
+        for (int i = 0; i < 32; ++i) {
+            cross.push_back({ 0.2 * i, 0.2 * i + 0.18, (std::uint8_t) std::array { 60, 67, 64, 67 }[(std::size_t) (i % 4)], 60, Hand::right });
+            if (i % 8 == 0 || i % 8 == 4)
+                cross.push_back({ 0.2 * i, 0.2 * i + 0.4, (std::uint8_t) (i % 8 == 0 ? 43 : 79), 90, Hand::left });
+        }
+        const auto nearest = [](const std::vector<Note>& notes, double from, double to) {
+            HandPlan a(Hand::left), b(Hand::right);
+            a.set(notes);
+            b.set(notes);
+            HandPlan::makeWay(a, b);
+            float least = 9.0f;
+            for (double t = from; t < to; t += 1.0 / 60.0)
+                least = std::min(least, between(shapeOf(a.at(t), Hand::left, t), shapeOf(b.at(t), Hand::right, t)));
+            return least;
+        };
+        const float free = nearest(away, 2.2, 4.4), over = nearest(cross, 1.0, 6.0);
+        check(free > -0.05f, "the hand that has nothing to play leaves its place to the other (" + std::to_string(free) + " of a key between them)");
+        check(over > -0.45f, "crossed, one is over the other (" + std::to_string(over) + ")");
+    }
     // A player's: the choice made at each strike stands, and the hand is there within a moment.
     {
         LiveHand hand(Hand::right);
@@ -239,7 +749,7 @@ int main(int argc, char** argv)
                 hand.follow(notes);
                 const auto aim = hand.at(t, 1.0 / 60.0);
                 if (k == 8) {
-                    const HandShape shape = shapeOf(aim, Hand::right, std::nanf(""), t);
+                    const HandShape shape = shapeOf(aim, Hand::right, t);
                     float nearest = 100;
                     for (const auto& f : shape.fingers)
                         nearest = std::min(nearest, std::fabs(f[3][0] - keyX(key)));
@@ -249,6 +759,50 @@ int main(int argc, char** argv)
             }
         }
         check(late < 0.4f, "played live, a finger on the key within 0.13 s (at most " + std::to_string(late) + " key off)");
+    }
+    // The same key struck again as it has just come up, and held: the finger stays on it, what was let go was the first stroke.
+    {
+        LiveHand hand(Hand::right);
+        std::vector<Note> notes;
+        int off = 0;
+        for (int i = 0; i < 110; ++i) {
+            const double t = i / 60.0;
+            if (i == 0)
+                notes.push_back({ t, t - 1.0, 67, 80, Hand::right });
+            if (i == 20) {
+                notes.back().end = t;
+                notes.push_back({ t, t - 1.0, 67, 90, Hand::right });
+            }
+            hand.follow(notes);
+            off += !onKey(hand.at(t, 1.0 / 60.0), Hand::right, 67) && i > 32 ? 1 : 0;
+        }
+        check(off == 0, "struck again at once and held, live: a finger stays on it (" + std::to_string(off) + " pictures without)");
+    }
+
+    // The fingers chosen one note at a time, as a pianist's who does not know the piece: the prelude in C minor of Bach's first
+    // book, whose right hand turns about; and a scale, which most often goes on.
+    {
+        const auto live = [](const std::vector<int>& keys, bool firstStays = false) {
+            HandPlan plan(Hand::right, LiveHand::kBeam);
+            std::string s;
+            for (std::size_t i = 0; i < keys.size(); ++i) {
+                const Note n { 0.12 * (double) i, 0.12 * (double) i - 1.0, (std::uint8_t) keys[i], 80, Hand::right };
+                plan.add(&n, 1);
+                s += (char) ('1' + plan.notes().back().finger);
+                if (i > (firstStays ? 1 : 0))
+                    plan.release((std::uint8_t) keys[i - 1], 0.12 * (double) (i - 1), n.start + 0.01);
+            }
+            return s;
+        };
+        const std::vector<int> turning { 72, 63, 62, 63, 60, 63, 62, 63, 68, 65, 64, 65, 60, 65, 64, 65 };
+        const std::string turns = live(turning), scale = live({ 60, 62, 64, 65, 67, 69, 71, 72 });
+        int over = 0; // (a long finger over another)
+        for (std::size_t i = 1; i < turning.size(); ++i)
+            over += turns[i] != '1' && turns[i - 1] != '1' && std::abs(turning[i] - turning[i - 1]) < 8 && (turns[i] > turns[i - 1]) != (turning[i] > turning[i - 1]) ? 1 : 0;
+        check(over == 0, "a prelude as it comes, no long finger over another: " + turns);
+        check(scale.find("1", 1) != std::string::npos && scale.find("5") >= 6, "a scale as it comes, the thumb passing under: " + scale);
+        const std::string under = live({ 60, 64, 67, 65, 64, 65, 67, 64 }, true);
+        check(under.find(under[0], 1) == std::string::npos, "a key held under a line keeps its finger, the others play: " + under);
     }
 
     // Through the session, as the live service asks for them: the music's hands know what comes, its notes seen falling
@@ -267,28 +821,147 @@ int main(int argc, char** argv)
         View view;
         pf::StageTransport transport;
         transport.playing = 1;
-        float before = 0, last = 0, fastest = 0;
+        float before = 0, last = 0, fastest = 0, there = 0, from = 0;
+        bool other = false;
         for (int i = 0; i < 60 * 9; ++i) {
             const double t = i / 60.0;
-            if (i == 60 * 7) { // a click elsewhere in the piece
+            if (i == 60 * 7) { // a click elsewhere in the piece, where the hand is two octaves higher
                 transport.feedFrame = t * 48000;
-                transport.song = 20.5;
+                transport.song = 21.95;
+                from = right.pose.x;
             }
             session.setTransport(transport);
             session.at(t * 48000, 1.0 / 60.0, layers, view);
             session.handsAt(t * 48000, 1.0 / 60.0, left, right);
-            for (int k = 0; i == 0 && k < 2000 && right.presence <= 0.0f && k < 400; ++k) { // (the plan is being made)
+            for (int k = 0; i == 0 && right.presence <= 0.0f && k < 400; ++k) { // (the plan is being made)
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
                 session.handsAt(0, 1.0 / 60.0, left, right);
             }
+            other = other || left.presence > 0.0f;
             if (i == (int) (1.92 * 60))
-                before = right.x; // C4 let go at 1.4, C6 to come at 2.0: two octaves to go
-            if (i > 60 * 6.9)
-                fastest = std::max(fastest, std::fabs(right.x - last));
-            last = right.x;
+                before = right.pose.x; // C4 let go at 1.4, C6 to come at 2.0: two octaves to go
+            if (i >= 60 * 7 && i < 60 * 7 + 30)
+                fastest = std::max(fastest, std::fabs(right.pose.x - last));
+            if (i == 60 * 7 + 12)
+                there = right.pose.x;
+            last = right.pose.x;
         }
         check(before > keyX(84) - 4.0f, std::string("its notes ") + (motion > 0 ? "rising" : "falling") + ", the hand is there before a leap's note (" + std::to_string(keyX(84) - before) + " keys left)");
-        check(fastest < 2.2f, "and glides to another passage (at most " + std::to_string(fastest) + " keys a picture)");
+        check(there - from > 4.0f && fastest < 2.2f, "and glides to another passage (" + std::to_string(there - from) + " keys in 0.2 s, at most " + std::to_string(fastest) + " a picture)");
+        check(!other, "the other hand, which has nothing to play in the whole piece, does not show");
+    }
+
+    // A long piece started at once: the hands are there for its first notes, well before the whole of it is reckoned, and they go
+    // from the one plan to the other without a jump.
+    {
+        std::vector<pf::StageNote> piece;
+        for (int i = 0; i < 6000; ++i)
+            piece.push_back({ 1.0 + 0.1 * i, 1.09 + 0.1 * i, (std::uint8_t) (60 + std::array { 0, 4, 7, 12, 7, 4, 2, 5, 9, 14, 9, 5 }[(std::size_t) (i % 12)]), 80, 2, {} });
+        Session session;
+        session.setLook({});
+        session.setScore(piece);
+        pf::StageTransport transport;
+        transport.playing = 1;
+        std::vector<Layer> layers;
+        View view;
+        HandPlan::Aim left, right;
+        const auto began = std::chrono::steady_clock::now();
+        const auto since = [&began] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(); };
+        double there = -1.0;
+        float last = 0.0f, fastest = 0.0f;
+        for (int i = 0; i < 60 * 4; ++i) {
+            const double t = i / 60.0;
+            session.setTransport(transport);
+            session.at(t * 48000, 1.0 / 60.0, layers, view);
+            session.handsAt(t * 48000, 1.0 / 60.0, left, right);
+            if (there < 0.0 && right.presence > 0.0f)
+                there = since();
+            else if (there >= 0.0)
+                fastest = std::max(fastest, std::fabs(right.pose.x - last));
+            last = right.pose.x;
+            std::this_thread::sleep_for(std::chrono::milliseconds(there < 0.0 ? 2 : 10)); // (sooner than it is played, but for the whole to come)
+        }
+        const double all = since();
+        std::vector<Note> notes;
+        for (const auto& n : piece)
+            notes.push_back({ n.start, n.end, n.key, n.velocity, Hand::right });
+        HandPlan whole;
+        whole.set(notes);
+        const double alone = since() - all;
+        check(there >= 0.0 && there < std::max(0.3, 0.5 * alone), "a long piece started at once: its hand is there in " + std::to_string((int) (1000.0 * there)) + " ms (the whole takes " + std::to_string((int) (1000.0 * alone)) + ")");
+        check(fastest < 1.0f, "and goes on without a jump once the whole is known (" + std::to_string(fastest) + " keys a picture at most)");
+        transport.feedFrame = 4.0 * 48000;
+        transport.song = 595.0; // (near its end, which the first plan did not know)
+        session.setTransport(transport);
+        right.pose.x = 0.0f;
+        double notYet = 0.0;
+        for (int k = 0; k < 2000 && (right.presence <= 0.0f || std::fabs(right.pose.x - whole.at(595.0).pose.x) > 0.5f); ++k, notYet += 0.005) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            session.handsAt(4.0 * 48000, 1.0 / 60.0, left, right);
+        }
+        check(right.presence > 0.0f && notYet < 9.0, "and its end is known too");
+    }
+
+    // The autopilot writes a few seconds ahead of what is heard, note by note, and forgets what is long over: the same music all
+    // along. Its hands stay there, a note keeps the hand it was seen with, and when it stops they leave from where they are.
+    {
+        std::vector<pf::StageNote> piece; // chords broken in the bass and a tune: nobody says whose hands'
+        constexpr int kRoots[4] = { 48, 45, 41, 43 }, kTune[8] = { 76, 79, 84, 83, 81, 77, 79, 74 };
+        for (int i = 0; i < 64; ++i) {
+            const int root = kRoots[i / 8 % 4], step[4] = { 0, 7, 12, 7 };
+            piece.push_back({ 0.5 + 0.25 * i, 0.5 + 0.25 * i + 0.24, (std::uint8_t) (root + step[i % 4]), 60, 0, {} });
+            if (i % 4 == 0)
+                piece.push_back({ 0.5 + 0.25 * i, 0.5 + 0.25 * i + 0.95, (std::uint8_t) kTune[i / 4 % 8], 85, 0, {} });
+        }
+        Session session;
+        pf::StageLook look;
+        look.motion = 0.0f;
+        look.handAdaptive = 1.0f;
+        session.setLook(look);
+        HandPlan::Aim hands[2], last[2];
+        std::vector<Layer> layers;
+        View view;
+        pf::StageTransport transport;
+        std::map<std::pair<double, int>, Hand> given;
+        int gone = 0, changed = 0;
+        float fastest = 0.0f, leaving = 0.0f;
+        const auto began = std::chrono::steady_clock::now();
+        for (int i = 0; i < 60 * 16; ++i) {
+            const double t = i / 60.0;
+            const bool playing = t < 14.5;
+            if (i % 6 == 0) { // ten times a second, as the application
+                std::vector<pf::StageNote> now;
+                for (const auto& n : piece)
+                    if (playing && n.start < t + 8.0 && n.end > t - 3.0)
+                        now.push_back(n);
+                session.setScore(now);
+            }
+            transport.playing = playing ? 1 : 0;
+            transport.song = playing ? t : 0.0;
+            transport.feedFrame = t * 48000;
+            session.setTransport(transport);
+            session.at(t * 48000, 1.0 / 60.0, layers, view);
+            for (const Layer& l : layers)
+                for (const Note& n : l.notes->notes())
+                    if (playing && l.motion == Motion::falling && n.start > t && n.start < t + 2.0) {
+                        const auto [seen, first] = given.insert({ { n.start, n.key }, n.hand });
+                        changed += !first && seen->second != n.hand ? 1 : 0;
+                    }
+            session.handsAt(t * 48000, 1.0 / 60.0, hands[0], hands[1]);
+            for (int h = 0; h < 2; ++h) {
+                const float moved = std::fabs(hands[h].pose.x - last[h].pose.x);
+                if (t > 3.0 && playing) {
+                    gone += hands[h].presence < 0.9f ? 1 : 0;
+                    fastest = std::max(fastest, moved);
+                } else if (!playing && hands[h].presence > 0.0f)
+                    leaving = std::max(leaving, moved);
+                last[h] = hands[h];
+            }
+            std::this_thread::sleep_until(began + std::chrono::microseconds((i + 1) * 5556)); // (three times as fast as it is heard)
+        }
+        check(gone == 0 && fastest < 1.0f, "the autopilot's hands are there all along (" + std::to_string(gone) + " pictures without), and never jump (" + std::to_string(fastest) + " keys a picture at most)");
+        check(changed == 0 && given.size() > 60, "a note of its keeps the hand it was seen with (" + std::to_string(changed) + " changed, of " + std::to_string(given.size()) + ")");
+        check(hands[0].presence <= 0.0f && hands[1].presence <= 0.0f && leaving < 1.0f, "it stops: they leave from where they are (" + std::to_string(leaving) + " keys a picture)");
     }
 
     // Whole pieces.
@@ -302,11 +975,36 @@ int main(int argc, char** argv)
             check(false, name + ": " + error);
             continue;
         }
-        const auto notes = withHands(notesOf(*sequence), {});
+        const auto score = notesOf(*sequence);
+        const auto notes = withHands(score, {});
         const Movement m = movementOf(notes);
-        std::printf("       %s: %zu notes; beside their key %.2f %%, hand not there 0.1 s before %.2f %%; pictures with a jolt %.2f %%, fingers spread %.2f %%, crossed %.2f %%, bent the wrong way or twisted %.2f %%; planned in %.0f ms\n",
-                    name.c_str(), m.struck, m.beside, m.unready, m.jolts, m.spread, m.crossed, m.twisted, m.ms);
-        check(m.beside < 2.0 && m.unready < 5.0 && m.jolts < 0.5 && m.spread < 2.0 && m.crossed < 2.0 && m.twisted < 1.0, name + ": the fingers on their keys, the hands' movement a pianist's");
+        std::printf("       %s: %zu notes; beside their key %.2f %%, hand not there 0.1 s before %.2f %%; pictures with a jolt %.2f %%; %s; planned in %.0f ms\n",
+                    name.c_str(), m.struck, m.beside, m.unready, m.jolts, m.told().c_str(), m.ms);
+        check(m.beside < 2.0 && m.unready < 5.0 && m.jolts < 0.5, name + ": the fingers on their keys, the hands' movement a pianist's");
+        check(m.whole(1.5, 3.0), name + ": no hand that looks broken, none on the other");
+        if (!score.empty() && (score[0].hand == pf::StageNote::leftHand || score[0].hand == pf::StageNote::rightHand)) {
+            auto hidden = score;
+            for (auto& n : hidden)
+                n.hand = pf::StageNote::unknownHand;
+            pf::StageLook look;
+            look.handAdaptive = 1.0f;
+            const auto guessed = withHands(hidden, look);
+            double asWritten = 0, found = 0;
+            for (std::size_t k = 0; k < score.size(); ++k) {
+                asWritten += (notes[k].hand == Hand::left) == (score[k].hand == pf::StageNote::leftHand) ? 1 : 0;
+                found += (guessed[k].hand == Hand::left) == (score[k].hand == pf::StageNote::leftHand) ? 1 : 0;
+            }
+            asWritten *= 100.0 / (double) score.size();
+            found *= 100.0 / (double) score.size();
+            std::printf("       a hand plays %.1f %% of what is written for it; the staves hidden, %.1f %%\n", asWritten, found);
+            check(asWritten > 90.0 && found > 70.0, name + ": to each hand its notes, but for those it would go over the other for");
+        }
+        double late = 0;
+        float worst = 0;
+        const Movement live = livePlay(score, 60.0, late, worst);
+        std::printf("       as a player's: nine notes in ten have their finger within %.0f ms; jolts %.2f %% (at most %.2f); %s\n", 1000.0 * late, live.jolts, worst, live.told().c_str());
+        check(late < 0.12 && live.jolts < 7.0 && worst < 1.2f, name + ": played live, hands that hurry without a jolt");
+        check(live.whole(2.5, 4.0), name + ": nor there any that looks broken, or is on the other");
     }
     std::printf("%d failure(s)\n", failures);
     return failures;

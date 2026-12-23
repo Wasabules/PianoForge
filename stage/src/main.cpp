@@ -49,7 +49,8 @@ int main(int argc, char** argv)
                              "                 [--mood glass|water|fire|nature|cosmos|storm|ice|gold|neon|blossom] [--left hue] [--right hue]\n"
                              "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
                              "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
-                             "                 [--hands 40 [--skin 25]] [--smoothing 0 to 4]\n"
+                             "                 [--hands 40 [--skin 25]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
+                             "                 [--eye x,y,z --toward x,y,z [--lens degrees] [--beside left|right (that hand followed)]]\n"
                              "                 --raw - | --bench\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
         return 2;
     }
@@ -107,10 +108,24 @@ int main(int argc, char** argv)
     look.hands = options.count("hands") != 0 ? (float) std::clamp(number("hands", 40), 1.0, 100.0) : 0.0f; // (alone: as many as by default)
     if (look.hands == 1.0f && text("hands", "").empty())
         look.hands = 40.0f;
+    // --live: as if someone were playing it now. Nobody knows the next note then, nor which hand will take it.
+    const bool played = options.count("live") != 0;
+    Session session;
+    std::vector<pf::FeedEvent> events;
     HandPlan leftHand(Hand::left), rightHand(Hand::right);
-    if (look.hands > 0.0f) {
+    if (played) {
+        pf::StageLook as = look;
+        as.motion = 1.0f;
+        session.setLook(as);
+        for (const Note& n : notes.notes()) {
+            events.push_back({ (std::uint64_t) (n.start * 48000.0), 0x90, n.key, n.velocity });
+            events.push_back({ (std::uint64_t) (n.end * 48000.0), 0x80, n.key, 0 });
+        }
+        std::stable_sort(events.begin(), events.end(), [](const pf::FeedEvent& a, const pf::FeedEvent& b) { return a.frame != b.frame ? a.frame < b.frame : a.status < b.status; });
+    } else if (look.hands > 0.0f) {
         leftHand.set(notes.notes());
         rightHand.set(notes.notes());
+        HandPlan::makeWay(leftHand, rightHand);
     }
     Camera camera = makeCamera({ keys.first, keys.count }, look.pitch, width, height, look.hands > 0.0f ? (float) number("below", kBelowForHands) : 0.0f);
     if (options.count("piano") != 0) {
@@ -127,15 +142,50 @@ int main(int argc, char** argv)
         }
         look.placed = look.transparent = true;
     }
+    // Another place to look at the hands from: --eye 30,4,16 --toward 26,1,6 (white keys: along, up, toward the player), --lens
+    // its width in degrees, --beside right: these are counted from that hand, which the camera goes along with.
+    const auto spot = [&](const char* name, Vec3 at) { std::sscanf(text(name, "").c_str(), "%f,%f,%f", &at.x, &at.y, &at.z); return at; };
+    std::array<HandPlan::Aim, 2> hands; // at the picture's instant
+    const auto lookFrom = [&] {
+        const std::string beside = text("beside", "");
+        const HandPlan::Aim hand = beside.empty() ? HandPlan::Aim {} : hands[beside == "left" ? 0 : 1];
+        Vec3 eye = spot("eye", { 26, 10, 20 }), to = spot("toward", { 26, 0, 4 });
+        eye.x += hand.pose.x;
+        to.x += hand.pose.x;
+        const auto unit = [](Vec3 v) { const float l = std::max(1e-6f, std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z)); return Vec3 { v.x / l, v.y / l, v.z / l }; };
+        const auto cross = [](Vec3 a, Vec3 b) { return Vec3 { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; };
+        camera.eye = eye;
+        camera.forward = unit({ to.x - eye.x, to.y - eye.y, to.z - eye.z });
+        camera.right = unit(cross(camera.forward, std::fabs(camera.forward.y) > 0.98f ? Vec3 { 0, 0, -1 } : Vec3 { 0, 1, 0 }));
+        camera.up = cross(camera.right, camera.forward);
+        camera.tanX = std::tan((float) number("lens", 30) * 0.5f * 3.14159265f / 180.0f);
+        camera.tanY = camera.tanX * (float) height / (float) width;
+    };
+    const bool elsewhere = options.count("eye") != 0;
     const double fps = number("fps", 60), from = number("from", 0), seconds = number("seconds", 5);
     Renderer::Quality quality;
     quality.samples = (int) number("samples", 1);
     quality.shutter = quality.samples > 1 ? 0.5 / fps : 0.0;
     quality.aperture = quality.samples > 1 ? (float) number("aperture", 0.05) : 0.0f;
+    std::vector<Layer> layers;
+    std::size_t next = 0;
+    double until = std::max(0.0, from - 4.0);
+    const auto play = [&](double t) { // the player, up to there
+        for (View view; until < t + 1e-9; until += 1.0 / 60.0) {
+            const std::size_t first = next;
+            while (next < events.size() && (double) events[next].frame <= until * 48000.0)
+                ++next;
+            session.add(events.data() + first, (int) (next - first));
+            session.at(until * 48000.0, 1.0 / 60.0, layers, view);
+            session.handsAt(until * 48000.0, 1.0 / 60.0, hands[0], hands[1]);
+        }
+    };
     const auto build = [&](Frame& f, double t, const Look& l) {
-        buildFrame(f, { { &notes, t, 1.0, motion } }, t, l, camera);
+        if (!played)
+            hands = { leftHand.at(t), rightHand.at(t) };
+        buildFrame(f, played ? layers : std::vector<Layer> { { &notes, t, 1.0, motion } }, t, l, camera);
         if (l.hands > 0.0f)
-            placeHands(f, leftHand.at(t), rightHand.at(t), l, t);
+            placeHands(f, hands[0], hands[1], l, t);
     };
     MoodTurn mood;
 
@@ -159,6 +209,12 @@ int main(int argc, char** argv)
             if (t >= at)
                 look.mood = to;
         mood.follow(look, look.moodLoud >= -0.5f ? driveOf({ { &notes, t, 1.0, motion } }) : 0.0f, t);
+        if (played)
+            play(t);
+        else if (elsewhere)
+            hands = { leftHand.at(t), rightHand.at(t) };
+        if (elsewhere)
+            lookFrom();
         Look shown = look;
         shown.mood = (float) (int) mood.mood();
         renderer.draw(build, t, shown, camera, quality, mood.from(), mood.progress());

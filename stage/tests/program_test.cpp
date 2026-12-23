@@ -191,7 +191,13 @@ int main(int argc, char** argv)
     }
     // The hands: asked for, they are there over the keys, each in its colour, in glass as in a drawn mood; over a real
     // piano, never.
+    float shown = -1.0f; // the mood last asked for, and since when: one turns into another in a second and a half
+    auto turned = std::chrono::steady_clock::now();
     const auto handsSeen = [&](float mood, float hands, bool placed) {
+        if (mood != shown) {
+            shown = mood;
+            turned = std::chrono::steady_clock::now();
+        }
         pf::StageLook look;
         look.smoothing = 1;
         look.pitch = 42;
@@ -202,8 +208,8 @@ int main(int argc, char** argv)
         const std::uint32_t tall = 420 + (std::uint32_t) mood * 2 + (hands > 0 ? 40 : 0) + (placed ? 80 : 0);
         demand(640, tall, 1.3 * 48000, placed);
         while (picture.height != tall && take(2.0)) {}
-        for (int i = 1; i <= 40; ++i) { // (they come within a moment)
-            demand(640, tall, (1.3 + i * 0.016) * 48000, placed);
+        for (int i = 1; i <= 40 || std::chrono::steady_clock::now() - turned < 1800ms; ++i) { // (they come within a moment)
+            demand(640, tall, (1.3 + std::min(i, 40) * 0.016) * 48000, placed);
             take(1.0);
             std::this_thread::sleep_for(14ms);
         }

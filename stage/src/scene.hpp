@@ -146,7 +146,7 @@ inline constexpr int kMaxLights = 64;
 void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, const Look& look, const Camera& camera);
 
 /// The notes of a MIDI file as they are played: the parts `partOn` lets (none given: all but the percussion),
-/// `transpose` semitones up. A hand per part when there are two or more (a piano's two staves), else unknown.
+/// `transpose` semitones up. A hand per part when there are two (a piano's staves), a likely one when there are more, else unknown.
 std::vector<pf::StageNote> notesOf(const MidiSequence& sequence, const std::function<bool(int)>& partOn = {}, int transpose = 0);
 
 /// A note's colour, by the look's mode of colouring.

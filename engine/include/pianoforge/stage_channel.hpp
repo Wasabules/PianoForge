@@ -12,8 +12,10 @@ namespace pf {
 
 /// A note of the music to come (a MIDI file, the autopilot), in seconds of the music.
 struct StageNote {
+    /// `hand`: of one of two staves; or of one of several voices, the lower ones and the higher ones, which says less.
+    static constexpr std::uint8_t unknownHand = 0, leftHand = 1, rightHand = 2, lowVoice = 3, highVoice = 4;
     double start = 0.0, end = 0.0;
-    std::uint8_t key = 0, velocity = 0, hand = 0; // hand: 0 unknown, 1 left, 2 right
+    std::uint8_t key = 0, velocity = 0, hand = unknownHand;
     std::uint8_t reserved[5] {};
 };
 

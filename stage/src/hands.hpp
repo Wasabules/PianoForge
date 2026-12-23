@@ -15,20 +15,45 @@ namespace pf::stage {
 /// (x and the keys' order turned over), turned back at the end. Lengths are the scene's, in white keys (23.5 mm): a hand
 /// of 19 cm is 8 of them.
 
-/// A hand at ease with its middle knuckle at (0, kKnuckleHeight, kKnuckleZ): x toward the little finger, z toward the
-/// player. `open`: how spread it is (1 at rest: five keys next to each other; an octave about 1.7).
+/// How a hand is held in the air, and what its fingers reach from there. Its own axes: x toward the little finger, y out of
+/// its back, z toward the wrist, from the middle finger's knuckle.
 namespace posture {
-inline constexpr float kKnuckleHeight = 1.75f, kKnuckleZ = 8.15f;
-struct Place { float x, z; };
-Place tipAt(int finger, float open, float yaw) noexcept; // a fingertip, from the knuckle
-float yawAt(float x, float open, int side) noexcept;     // which way the hand points there: the arm comes from the body
-/// Where the hand is, and how spread, to have these fingers over these places (the more a place weighs, the nearer).
-struct Fit { float x, open, worst; }; // worst: how far past its ease the most strained finger is
-Fit fit(const float* x, const int* finger, const float* weight, int count, int side) noexcept;
-struct Ease { float inward, outward, along; }; // how far aside a finger goes from its place: the thumb's side, the other
-Ease easeOf(int finger) noexcept;
-/// Where a finger lands on a key, from where the hand would have it.
-Place onKey(int key, int side, Place wished) noexcept;
+struct Pose {
+    float x = 0, y = 0, z = 0;          // the middle knuckle
+    float yaw = 0, pitch = 0, roll = 0; // radians: the wrist aside, toward the little finger's side; the knuckles above the wrist; the little finger's side down
+    float open = 1;                     // how spread the fingers are: 1 over five neighbouring keys, about 1.8 over an octave
+};
+/// A finger as its knuckle sees it (the thumb: its root, by the wrist): the way it points, > 0 toward the little finger, and
+/// how far its tip is in a straight line.
+struct Reach { float aside = 0, length = 0; };
+
+inline constexpr float kKnuckleHeight = 1.85f, kKnuckleZ = 7.0f; // over white keys
+inline constexpr float kSlope = 0.10f;                            // the pitch of a hand that plays
+/// Where a finger leaves the hand, and the wrist, in the hand's own axes.
+Vec3 knuckleOf(int finger, float open) noexcept;
+Vec3 wristOf() noexcept;
+Reach restOf(int finger, float open) noexcept;
+float wholeOf(int finger) noexcept; // its length, stretched out
+/// How far a finger turns aside at its knuckle, whatever it would reach (radians, > 0 toward the little finger), of a hand
+/// spread so; and how far two long fingers side by side, `finger` and the next, part.
+struct Turn { float least, most; };
+Turn turnOf(int finger, float open) noexcept;
+float partOf(int finger) noexcept;
+/// Five fingers brought to what a hand can do: each within its turn, two neighbours neither farther from each other than they
+/// part nor one in the other's place. The less a finger is on its key (`firm`, 0 to 1), the more of it is its to do.
+void settle(std::array<Reach, 5>& fingers, const Pose& pose, const std::array<float, 5>& firm) noexcept;
+/// A finger's root, and its tip at a height `y`.
+Vec3 rootOf(int finger, const Pose& pose) noexcept;
+Vec3 tipAt(int finger, const Pose& pose, Reach reach, float y) noexcept;
+Reach reachOf(int finger, const Pose& pose, Vec3 tip) noexcept;
+/// Where along the keys the elbow goes with a hand there: half of the way with it, from the body before the middle of the
+/// keyboard; and which way the hand points then, on where the forearm goes, when nothing asks for another.
+float elbowAt(float x, int side) noexcept;
+float yawFrom(float elbow, float x) noexcept;
+float forearmAt(float elbow, float x) noexcept; // (the forearm itself: a wrist gives a little)
+/// The same, all three at rest; and where the elbow goes for a hand that points elsewhere, to spare its wrist.
+float yawAt(float x, int side) noexcept;
+float elbowOf(float x, float yaw, int side) noexcept;
 } // namespace posture
 
 inline constexpr float kBelowForHands = 1.6f; // what the camera shows of them under the keyboard (makeCamera)
@@ -40,25 +65,29 @@ struct Fingered {
     float strength = 0;       // of the strike, 0 to 1
     std::uint8_t key = 0, finger = 0;
     bool black = false;
+    double asked = 0.0; // the end it would have, if the hand stayed by it
 };
+
+/// Struck together: at once, or one after the other as a rolled chord is.
+inline bool together(double first, double before, double next) noexcept { return next - first < 0.035 || (next - before < 0.022 && next - first < 0.16); }
 
 /// What one hand has to do: its notes, a finger to each, and the way of the hand along the keyboard between them.
 ///
 /// The fingers are chosen as a pianist would, by the discomfort of each choice: the spans between two fingers that are
 /// at ease, possible or out of reach (Parncutt et al., "An ergonomic model of keyboard fingering for melodic
 /// fragments", Music Perception 1997), the thumb and the little finger on black keys, the weak fingers, the hand
-/// carried about. A beam of the best sequences goes along the piece; with a beam of one, the choice is made at once and
-/// never changed: a player's, whose next note nobody knows.
+/// carried about. A beam of the best sequences goes along the piece. A player's notes are given theirs as they come, once
+/// and for all: each the finger that costs the least with what may come after it (`guesses`).
 class HandPlan {
 public:
     explicit HandPlan(Hand which = Hand::right, int beam = 16);
     void clear();
     /// All the notes of a hand (those of `which` in the list), ascending starts.
     void set(const std::vector<Note>& notes);
-    /// Notes played just now, after all those given before (live).
-    void add(const Note* notes, int count);
-    /// A note given before was let go.
-    void release(std::uint8_t key, double end);
+    /// Notes played just now, after all those given before (live). `beside`: the other hand's nearest key, as this one sees it.
+    void add(const Note* notes, int count, float beside = -1000.0f);
+    /// A note given before, struck at `start`, was let go.
+    void release(std::uint8_t key, double start, double end);
 
     const std::vector<Fingered>& notes() const noexcept { return done; }
     bool empty() const noexcept { return done.empty(); }
@@ -67,33 +96,67 @@ public:
     /// instant alone. Known music (set) is a gesture reckoned whole, before and after the instant; a player's (add), the
     /// place the hand should take now, which LiveHand goes to.
     struct Aim {
-        float x = 0, y = 0, z = 0, open = 1; // the middle knuckle; how spread the fingers are
-        std::array<Vec3, 5> tips {};         // the middle of each finger's last round
-        std::array<float, 5> pressed {};     // 1: it holds its key down
-        std::array<float, 5> holds {};       // the same, but let go at once: what keeps the hand by that key
-        std::array<float, 5> lit {};         // the light of what it plays...
-        std::array<float, 5> age {};         // ...and the seconds since it struck (large: long ago)
-        float presence = 0;                  // 0: no hand there
+        posture::Pose pose;
+        float elbow = 0;                 // along the keys
+        float over = 0;                  // over the other hand (1), under it (-1)
+        std::array<Vec3, 5> tips {};     // the middle of each finger's last round
+        std::array<float, 5> pressed {}; // 1: it holds its key down
+        std::array<float, 5> holds {};   // the same, but let go at once: what keeps the hand by that key
+        std::array<float, 5> lit {};     // the light of what it plays...
+        std::array<float, 5> age {};     // ...and the seconds since it struck (large: long ago)
+        float missing = 0;               // how far from its key a finger is kept, the hand not being near enough
+        float presence = 0;              // 0: no hand there
     };
     Aim at(double now, double rate = 1.0) const;
+    /// What a hand does for the other one's sake: its middle knuckle brought to `to` (x as it sees it), how firmly; 1, over it,
+    /// -1, under it; and its thumb, if it plays nothing, no nearer than `room`.
+    struct Way { float to = 0, firm = 0, over = 0, room = -1000; };
+
+    /// Two hands that would be in the same place: reckoned again together, side by side, each reaching what it plays there with
+    /// the fingers on that side; where they are written crossed, one goes over to the other's side (known music).
+    static void makeWay(HandPlan& left, HandPlan& right);
 
 private:
-    struct Grip { // the hand's fingers as a sequence of choices has left them
-        std::array<int, 5> pitch {};
-        std::array<double, 5> start {}, end {};
-        float x = 0;
+    friend class LiveHand;
+    struct Grip { // the hand as a sequence of choices has left it
+        std::array<float, 5> x {};           // the key each finger struck last...
+        std::array<std::uint8_t, 5> key {};
+        std::array<double, 5> end {};        // ...and until when it is on it
+        float at = 0;                        // the hand: where its middle finger would be at rest
+        float low = 0, high = 0;             // and between where the last stroke lets it be
+        double when = -10.0;
+        std::uint8_t struck = 0;             // the last stroke's fingers, a bit each
         bool begun = false;
     };
     struct Step { Grip grip; double cost = 0; int parent = -1; std::array<std::int8_t, 12> fingers {}; };
-    /// The gesture at one instant: where the hand is, how spread, how high it flies, and each fingertip from the hand.
-    struct Moment { float x = 0, z = 0, open = 1, lift = 0, above = 0; std::array<std::array<float, 2>, 5> tips {}; };
+    /// The gesture at one instant: where the hand is and how it is held, each finger from it.
+    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0; std::array<posture::Reach, 5> fingers {}; };
+    /// The hand in the air between two strokes.
+    struct Flight { double from = 0, to = 0; float height = 0; };
 
-    void choose(const std::vector<Note>& chord, const std::vector<Step>& from, std::vector<Step>& to) const;
+    /// `beside`: where the other hand is then, as this one sees it (its nearest key): fingers that leave room for it are best.
+    void choose(const std::vector<Note>& chord, const std::vector<Step>& from, std::vector<Step>& to, float beside) const;
+    float besideAt(const std::vector<Note>& notes, double time) const; // (`notes`: both hands')
     void place(const Note* notes, int count, const std::array<std::int8_t, 12>& fingers);
-    void leave();   // the fingers leave the keys they could not hold while the hand plays the next ones
-    void gesture(); // the whole movement, from the notes and their fingers (hand_gesture.cpp)
-    Moment reach(double now) const;                            // without a gesture: where the hand should be
-    Aim aimOf(const Moment& m, double now, double rate) const; // with the fingers' rise and fall
+    /// What may come after what a player has just struck, a stroke after the other, how likely it is, and where it would go on
+    /// to: toward the little finger (1), toward the thumb (-1), nobody knows (0).
+    struct Guess { std::vector<std::vector<Note>> strokes; double likely = 0, keep = 1; int way = 0; };
+    std::vector<Guess> guesses(const std::vector<Note>& chord, float beside) const;
+    void leaves(Fingered& n, double nextStart, float nextX, bool sameKey) const;
+    /// The whole movement, from the notes and their fingers (hand_gesture.cpp), as it is being reckoned: begun, its arm brought
+    /// nearer at each pass to what is asked of it, and finished.
+    struct Making;
+    void begin(Making& m);
+    void glide(Making& m, int pass);
+    void finish(Making& m);
+    void gesture();
+    void land(std::size_t first);
+    double restAt(double now) const;
+    Moment momentAt(double now) const;
+    static float flying(const Flight& f, double t) noexcept;
+    Moment reach(double now) const { return reach(now, Way()); }
+    Moment reach(double now, const Way& beside) const;         // without a gesture: where the hand should be
+    Aim aimOf(const Moment& m, double now, double rate) const; // with what rises and falls
 
     int side; // 1: right; -1: left, seen in the mirror
     std::size_t width;
@@ -101,7 +164,9 @@ private:
     std::array<std::vector<std::size_t>, 5> byFinger;
     double origin = 0;            // the gesture's first moment, and one every kStep seconds from it
     std::vector<Moment> moments;
-    Grip last, beforeLast;                              // live: as it is, and before the last chord (which may grow)
+    std::vector<Flight> flights;
+    std::vector<Way> ways;        // (empty: the other hand is never near)
+    Grip last, beforeLast;        // live: as it is, and before the last chord (which may grow)
     std::size_t lastChord = 0;
 };
 
@@ -109,29 +174,39 @@ private:
 /// hand can.
 class LiveHand {
 public:
-    explicit LiveHand(Hand which) : plan(which, 1), hand(which) {}
+    static constexpr int kBeam = 12; // the choices followed through what may come after a note (HandPlan::guesses)
+    explicit LiveHand(Hand which) : plan(which, kBeam), hand(which) {}
     void reset();
     /// The player's notes of late, both hands', as they are now.
     void follow(const std::vector<Note>& notes);
-    HandPlan::Aim at(double now, double dt);
+    /// Two hands that would be in the same place go each to its side, whoever has less to do there the more; `crossed`: the left
+    /// one is at the other's right.
+    struct Meeting { std::array<HandPlan::Way, 2> ways {}; bool crossed = false; };
+    static Meeting meet(const LiveHand& left, const LiveHand& right, double now, const Meeting& before);
+    HandPlan::Aim at(double now, double dt, const Meeting& meeting);
+    HandPlan::Aim at(double now, double dt) { return at(now, dt, Meeting()); }
 
 private:
     HandPlan plan;
     Hand hand;
+    HandPlan::Moment moment;        // the hand as it is...
+    HandPlan::Moment wished;        // ...and where its own notes would have it
     HandPlan::Aim shown;
-    std::array<float, 14> speed {}; // of what `shown` moves: x, y, z, open, and each tip along x and z
+    std::array<float, 27> speed {}; // of what moves: its place, its turn, its spread, its height, its fingers, its elbow
     double seen = -1e18;
     bool begun = false;
 };
 
-/// Which hand takes each note of a piece known whole (ascending starts), where `given` does not say: the sequence of
-/// choices that moves and stretches both the least, seen from its end. A note given to a hand that cannot reach it goes
-/// to the other, if that one can.
-void shareOut(std::vector<Note>& notes, const std::vector<bool>& given);
+/// Which hand takes each note of a piece known whole (ascending starts): the sequence of choices that asks the least of
+/// both. `firmly`: how much a note is the hand's it was given (0: not at all, it was not known).
+void shareOut(std::vector<Note>& notes, const std::vector<float>& firmly);
+/// Whether the two parts these notes were given to are two hands' (1), or something else (0: a melody and all that goes with
+/// it): what they would ask of two hands, against what the same notes would shared freely.
+float twoHandsIn(const std::vector<Note>& notes);
 
 /// A hand's joints, from its aim: the bones put in place from the wrist to the tips, each finger bent as its two last
-/// joints bend together. `across`: where the other hand's middle knuckle is (NaN: no other), `clock`: for its breath.
-HandShape shapeOf(const HandPlan::Aim& aim, Hand which, float across, double clock);
+/// joints bend together. `clock`: for its breath.
+HandShape shapeOf(const HandPlan::Aim& aim, Hand which, double clock);
 
 /// Both hands of a frame, coloured by the look.
 void placeHands(Frame& out, const HandPlan::Aim& left, const HandPlan::Aim& right, const Look& look, double clock);

@@ -462,7 +462,8 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
 
 std::vector<pf::StageNote> notesOf(const MidiSequence& s, const std::function<bool(int)>& partOn, int transpose)
 {
-    // The mean height of each part that holds notes and is no percussion: the higher half to the right hand.
+    // The mean height of each part that holds notes and is no percussion: two are a piano's staves, the higher one the right
+    // hand's; more are voices, the higher half likelier the right hand's.
     std::vector<double> sum(s.parts.size(), 0.0);
     std::vector<int> count(s.parts.size(), 0);
     for (const auto& e : s.events)
@@ -477,7 +478,7 @@ std::vector<pf::StageNote> notesOf(const MidiSequence& s, const std::function<bo
     std::sort(playing.begin(), playing.end(), [&](std::size_t a, std::size_t b) { return sum[a] / count[a] > sum[b] / count[b]; });
     std::vector<std::uint8_t> hand(s.parts.size(), 0);
     for (std::size_t i = 0; playing.size() >= 2 && i < playing.size(); ++i)
-        hand[playing[i]] = i * 2 < playing.size() ? 2 : 1;
+        hand[playing[i]] = playing.size() == 2 ? (i == 0 ? pf::StageNote::rightHand : pf::StageNote::leftHand) : i * 2 < playing.size() ? pf::StageNote::highVoice : pf::StageNote::lowVoice;
 
     std::vector<pf::StageNote> notes;
     std::vector<std::array<int, 128>> open(s.parts.size());

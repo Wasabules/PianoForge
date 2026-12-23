@@ -3,157 +3,204 @@
 // How a virtual hand moves (hands.hpp): the whole gesture of a piece known in advance, and a player's hand.
 //
 // A pianist's hand does not go from note to note: it glides through them, leaves before the next position, and the fingers
-// fall from it. So the hand comes first. Its way is the smoothest there is (the least jerk, as measured on arms:
-// Flash and Hogan, "The coordination of arm movements", 1985) that keeps each finger at ease over the key it plays; being
-// solved over the whole piece at once, each moment of it knows what comes as well as what was. The fingers follow in the
-// same manner, from the hand: on their key while they hold it, over the next one before it, else under the hand.
+// fall from it. So the arm comes first. Seen from above a hand is its wrist, the way it points and how spread it is; these
+// move together along the smoothest way there is (the least jerk, as measured on arms: Flash and Hogan, "The coordination
+// of arm movements", 1985) that keeps each finger within its ease on the key it plays. The wrist is the slowest: in a
+// scale it goes at an even pace while the hand turns about the thumb that passes under it. Being solved over the whole
+// piece at once, each moment knows what comes as well as what was. The fingers follow in the same manner, from the hand:
+// on their key while they hold it, over the next one before it, else at rest.
+//
+// What goes up and down is not a glide but a series of strokes: the hand that leaves the keys rises, the higher the farther
+// it goes and the longer it has, falls on the next ones and gives with them; the wrist leads when there is time, stays
+// when there is none.
 #include "hands.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
+#include <future>
 
 namespace pf::stage {
 
 namespace {
 
 constexpr double kStep = 1.0 / 60.0; // between two moments of a gesture
-constexpr double kChord = 0.035;     // struck within: one gesture (as in hands.cpp)
-constexpr float kHover = 0.40f, kBlackTop = 0.52f;
-constexpr float kOverBlack = 0.60f; // how much higher the hand is that plays black keys: their height, and the fingers' room between them
+constexpr double kChord = 0.035;     // struck within, live: one gesture (as in hand_fingers.cpp)
+constexpr float kBlackTop = 0.52f;
+constexpr float kOverBlack = 0.60f;  // how much higher the hand is that plays black keys: their height, and the fingers' room between them
 constexpr float kTipFlesh[5] = { 0.28f, 0.235f, 0.24f, 0.23f, 0.20f };
 
 float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
 float ease(float t) noexcept { t = clamp01(t); return t * t * (3.0f - 2.0f * t); }
 float mix(float a, float b, float t) noexcept { return a + (b - a) * t; }
 
-/// The smoothest curve near its targets: the least of the sum of w (x - aim)^2 and of (seconds / kStep)^6 times the
-/// square of its third difference. The equations hold seven terms each: solved in one pass down and one up.
-class Smoother {
+/// Some things that move together, each as smoothly as it can, near what they are asked: the least of the sum of
+/// w (row . state - asked)^2 and of (seconds / kStep)^6 times the square of each one's third difference. The equations
+/// hold their neighbours three moments away: solved in one pass down and one up.
+template <std::size_t kWays> class Smooth {
 public:
-    explicit Smoother(std::size_t count) : n(count), weight(count), target(count), a(count), b(count) {}
+    using State = std::array<double, kWays>;
+    explicit Smooth(std::size_t count) : n(count * kWays), a(n), b(n) { clear(); }
     void clear()
     {
-        std::fill(weight.begin(), weight.end(), 0.0);
-        std::fill(target.begin(), target.end(), 0.0);
-    }
-    void pull(std::size_t i, double to, double w)
-    {
-        weight[i] += w;
-        target[i] += w * to;
-    }
-    void solve(double seconds, std::vector<float>& out)
-    {
-        const double stiff = std::pow(seconds / kStep, 6.0);
-        constexpr double d[4] = { -1.0, 3.0, -3.0, 1.0 };
         for (std::size_t i = 0; i < n; ++i) {
-            a[i] = { weight[i] + 1e-7, 0.0, 0.0, 0.0 };
-            b[i] = target[i];
+            a[i].fill(0.0);
+            a[i][0] = 1e-7;
+            b[i] = 0.0;
         }
-        for (std::size_t i = 0; i + 3 < n; ++i)
-            for (std::size_t p = 0; p < 4; ++p)
-                for (std::size_t q = p; q < 4; ++q)
-                    a[i + p][q - p] += stiff * d[p] * d[q];
+    }
+    void pull(std::size_t moment, const State& row, double asked, double w)
+    {
+        for (std::size_t p = 0; p < kWays; ++p) {
+            if (row[p] == 0.0)
+                continue;
+            const std::size_t i = moment * kWays + p;
+            b[i] += w * asked * row[p];
+            for (std::size_t q = p; q < kWays; ++q)
+                a[i][q - p] += w * row[p] * row[q];
+        }
+    }
+    void pull(std::size_t moment, double asked, double w) requires(kWays == 1)
+    {
+        a[moment][0] += w;
+        b[moment] += w * asked;
+    }
+    /// `seconds`: how slowly each moves; `worth`: what a unit of it weighs; `haste`: how little jerks count, from a moment to
+    /// the third after it (0: as much as anywhere, 1: not at all).
+    void solve(const State& seconds, const State& worth, std::vector<State>& out, const std::vector<float>& haste = {})
+    {
+        constexpr double d[4] = { -1.0, 3.0, -3.0, 1.0 };
+        for (std::size_t way = 0; way < kWays; ++way) {
+            const double stiff = std::pow(seconds[way] / kStep, 6.0) * worth[way] * worth[way];
+            for (std::size_t i = way; i + 3 * kWays < n; i += kWays) {
+                const double here = haste.empty() ? stiff : stiff * (1.0 - haste[i / kWays]);
+                for (std::size_t p = 0; p < 4; ++p)
+                    for (std::size_t q = p; q < 4; ++q)
+                        a[i + p * kWays][(q - p) * kWays] += here * d[p] * d[q];
+            }
+        }
         for (std::size_t i = 0; i < n; ++i) // Cholesky (L D L'), the band only
-            for (std::size_t k = 1; k < 4 && i + k < n; ++k) {
+            for (std::size_t k = 1; k < kBand && i + k < n; ++k) {
                 const double f = a[i][k] / a[i][0];
-                for (std::size_t q = k; q < 4; ++q)
+                if (f == 0.0)
+                    continue;
+                for (std::size_t q = k; q < kBand; ++q)
                     a[i + k][q - k] -= f * a[i][q];
                 b[i + k] -= f * b[i];
             }
-        out.resize(n);
+        out.resize(n / kWays);
         for (std::size_t i = n; i-- > 0;) {
             double v = b[i];
-            for (std::size_t k = 1; k < 4 && i + k < n; ++k)
+            for (std::size_t k = 1; k < kBand && i + k < n; ++k)
                 v -= a[i][k] * b[i + k];
             b[i] = v / a[i][0];
-            out[i] = (float) b[i];
+            out[i / kWays][i % kWays] = b[i];
         }
     }
 
 private:
+    static constexpr std::size_t kBand = 3 * kWays + 1;
     std::size_t n;
-    std::vector<double> weight, target;
-    std::vector<std::array<double, 4>> a;
+    std::vector<std::array<double, kBand>> a;
     std::vector<double> b;
 };
-
-} // namespace
-
-// --- A hand's posture ---------------------------------------------------------------------------------------------------
-
-namespace posture {
-
-namespace {
-constexpr Place kTips[5] = { { -2.02f, -1.52f }, { -0.98f, -3.16f }, { 0.0f, -3.50f }, { 0.96f, -3.23f }, { 1.88f, -2.43f } };
-constexpr float kSpread[5] = { 1.25f, 0.55f, 0.0f, 0.55f, 0.85f }; // how much of the hand's opening a finger takes
-constexpr float kBackward[5] = { 0.75f, 0.0f, 0.0f, 0.12f, 0.50f }; // spread, the outer ones come back toward the wrist
-constexpr float kOpenMost = 2.25f, kOpenLeast = 0.90f;
-} // namespace
-
-Place tipAt(int finger, float open, float yaw) noexcept
+using Line = Smooth<1>;
+void follow(Line& line, double seconds, std::vector<float>& out)
 {
-    const auto f = (std::size_t) finger;
-    const float x = kTips[f].x * (1.0f + kSpread[f] * (open - 1.0f)), z = kTips[f].z + kBackward[f] * std::max(0.0f, open - 1.0f);
-    const float c = std::cos(yaw), s = std::sin(yaw);
-    return { x * c + z * s, z * c - x * s };
+    std::vector<Line::State> v;
+    line.solve({ seconds }, { 1.0 }, v);
+    out.resize(v.size());
+    for (std::size_t i = 0; i < v.size(); ++i)
+        out[i] = (float) v[i][0];
 }
 
-float yawAt(float x, float open, int side) noexcept
+// --- What a key asks of the hand -----------------------------------------------------------------------------------------
+
+/// A hand seen from above.
+enum : std::size_t { kWristX, kWristZ, kYaw, kOpen };
+using Arm = Smooth<4>::State;
+constexpr Arm kWorth { 1.0, 1.0, 7.4, 1.0 }; // a turn moves the fingertips, seven keys and a half from the wrist
+
+/// How far a finger is from its ease on a key (keys): aside, > 0 toward the little finger, and out, > 0 stretched; and how
+/// both change with the hand.
+struct Asked { double aside, out; Arm byAside, byOut; };
+
+/// Along the keys, how far a finger at rest is from its root, over the keys it plays. `up`: how much higher its root is over
+/// this one than over a white key, the hand that plays black ones being raised (`Making::up`).
+double farOf(int f, double open, double up = 0.0)
 {
-    // The elbow stays by the body, which sits before the middle of the keyboard.
-    const float body = (float) side * 0.5f * kWhiteKeys, elbow = mix(x, body + 8.5f, 0.42f) + 0.6f;
-    // (spread, it turns toward the little finger: the thumb reaches farther than it does)
-    return std::clamp(0.40f * std::atan2(elbow - x, 14.5f) - 0.17f * (open - 1.0f), -0.36f, 0.30f);
+    const double down = posture::kKnuckleHeight - 0.40 * std::max(0.0, open - 1.0) + posture::knuckleOf(f, 1.0f).y - 0.94 * kTipFlesh[(std::size_t) f] + up;
+    const double l = posture::restOf(f, (float) open).length;
+    return std::sqrt(std::max(1.0, l * l - down * down));
 }
 
-Ease easeOf(int finger) noexcept
+Asked ask(int f, const Arm& arm, double keyX, double keyZ, double up)
 {
-    constexpr Ease eases[5] = { { 0.70f, 2.35f, 0.70f }, { 0.55f, 0.60f, 0.65f }, { 0.60f, 0.60f, 0.65f }, { 0.60f, 0.55f, 0.65f }, { 0.70f, 0.75f, 0.65f } };
-    return eases[(std::size_t) finger];
-}
-
-Fit fit(const float* x, const int* finger, const float* weight, int count, int side) noexcept
-{
-    // Least squares, the hand rather at rest than spread for nothing.
-    double sw = 0, sx = 0, sq = 0, sxq = 0, sqq = 0;
-    float middle = 0;
-    for (int i = 0; i < count; ++i)
-        middle += x[i] / (float) std::max(1, count);
-    float yaw = yawAt(middle, 1.0f, side);
-    for (int i = 0; i < count; ++i) {
-        const auto f = (std::size_t) finger[i];
-        const double w = weight[i], at = x[i] - tipAt(finger[i], 1.0f, yaw).x, q = kTips[f].x * kSpread[f];
-        sw += w;
-        sx += w * at;
-        sq += w * q;
-        sxq += w * at * q;
-        sqq += w * q * q;
+    const double c = std::cos(arm[kYaw]), s = std::sin(arm[kYaw]), x = keyX - arm[kWristX], z = keyZ - arm[kWristZ];
+    const Vec3 root = posture::knuckleOf(f, (float) arm[kOpen]), wrist = posture::wristOf();
+    const double px = c * x - s * z + wrist.x - root.x, pz = s * x + c * z + wrist.z - root.z; // from the root, in the hand's axes
+    const double far = std::max(1.0, std::hypot(px, pz)), way = std::clamp(std::atan2(px, -pz), -1.3, 1.3), sw = std::sin(way), cw = std::cos(way);
+    const double rest = farOf(f, arm[kOpen], up), less = arm[kOpen] - 0.05, more = arm[kOpen] + 0.05;
+    const double aside = posture::restOf(f, (float) arm[kOpen]).aside;
+    Asked a;
+    a.aside = rest * (way - aside);
+    a.out = far - rest;
+    const double dpx[3] = { -c, s, -s * x - c * z }, dpz[3] = { -s, -c, c * x - s * z };
+    for (std::size_t k = 0; k < 3; ++k) {
+        a.byAside[k] = rest / far * (cw * dpx[k] + sw * dpz[k]);
+        a.byOut[k] = sw * dpx[k] - cw * dpz[k];
     }
-    Fit r { 0, 1, 0 };
-    if (sw <= 0.0)
-        return r;
-    const double v = sqq - sq * sq / sw + 0.12;
-    r.open = std::clamp((float) (1.0 + (sxq - sx * sq / sw) / v), kOpenLeast, kOpenMost);
-    r.x = (float) ((sx - (r.open - 1.0f) * sq) / sw);
-    yaw = yawAt(r.x, r.open, side);
-    for (int i = 0; i < count; ++i) {
-        const float off = x[i] - r.x - tipAt(finger[i], r.open, yaw).x;
-        const Ease e = easeOf(finger[i]);
-        r.worst = std::max({ r.worst, off - e.outward, -off - e.inward });
-    }
-    return r;
+    a.byAside[kOpen] = -rest * (posture::restOf(f, (float) more).aside - posture::restOf(f, (float) less).aside) / 0.1;
+    a.byOut[kOpen] = -(farOf(f, more, up) - farOf(f, less, up)) / 0.1;
+    return a;
 }
 
-Place onKey(int key, int side, Place wished) noexcept
+/// How far from its place a finger goes at ease: on the thumb's side, on the other, folded, stretched.
+struct Ease {
+    double inward, outward, folded, stretched;
+    /// The same for a finger that has to go so far past it (aside, out).
+    Ease with(const std::array<double, 2>& past) const noexcept
+    {
+        return { inward - std::min(0.0, past[0]), outward + std::max(0.0, past[0]), folded - std::min(0.0, past[1]), stretched + std::max(0.0, past[1]) };
+    }
+};
+constexpr Ease kEase[5] = { { 1.70, 0.70, 0.22, 0.12 }, { 0.55, 0.50, 0.80, 0.28 }, { 0.50, 0.50, 0.85, 0.32 }, { 0.50, 0.50, 0.80, 0.28 }, { 0.45, 0.75, 0.50, 0.12 } };
+constexpr float kHurry = 2100.0f;   // keys/s^2
+constexpr double kDeepest = 4.4 + 4.35; // no wrist further in: its fingers would be in the fallboard
+
+/// The same for a hand that is already open: its rest is then nearer to how far each finger turns at all.
+Ease easeOf(int f, double open, double up)
+{
+    Ease e = kEase[(std::size_t) f];
+    const posture::Turn turn = posture::turnOf(f, (float) open);
+    const double aside = posture::restOf(f, (float) open).aside, far = farOf(f, open, up);
+    e.inward = std::clamp(far * (aside - turn.least), 0.05, e.inward);
+    e.outward = std::clamp(far * (turn.most - aside), 0.05, e.outward);
+    return e;
+}
+/// How far the thumb goes under the hand when it must (keys from its rest).
+double underOf(double open, double up) { return farOf(0, open, up) * (posture::turnOf(0, (float) open).most - posture::restOf(0, (float) open).aside); }
+
+/// How deep on its key a finger lands: where it is at its ease for a hand there, on the part of the key that is played.
+double depthOf(int f, const Arm& arm, double keyX, bool black, double up)
+{
+    const double c = std::cos(arm[kYaw]), s = std::sin(arm[kYaw]);
+    const Vec3 root = posture::knuckleOf(f, (float) arm[kOpen]), wrist = posture::wristOf();
+    const double lx = root.x - wrist.x, lz = root.z - wrist.z, aside = keyX - (arm[kWristX] + c * lx + s * lz), rest = farOf(f, arm[kOpen], up);
+    const double z = arm[kWristZ] - s * lx + c * lz - std::sqrt(std::max(0.36 * rest * rest, rest * rest - aside * aside));
+    if (black)
+        return std::clamp(z, 1.4, f == 0 || f == 4 ? 3.78 : 3.66);
+    // Between the black keys there is little room: a finger goes there, but not willingly (more so if others play those).
+    const double shy = 1.9 + 8.0 * std::clamp(up, 0.0, 0.6);
+    return z > 4.25 ? std::min(z, 5.98) : 4.25 - shy * (1.0 - std::exp(-(4.25 - z) / shy));
+}
+
+/// Where across a key a finger lands, at that depth: a white key is whole before the black ones, and what they leave of it
+/// between them.
+float acrossKey(int key, int side, float wished, float z)
 {
     const float x = keyX(key);
-    if (isBlack(key)) {
-        const float centre = (float) side * x;
-        return { std::clamp(wished.x, centre - 0.09f, centre + 0.09f), std::clamp(wished.z, 1.6f, 3.75f) };
-    }
-    // A white key is whole before the black ones, and what they leave of it between them.
-    const float z = std::clamp(wished.z, 3.3f, 6.05f);
+    if (isBlack(key))
+        return std::clamp(wished, (float) side * x - 0.09f, (float) side * x + 0.09f);
     float low = x - 0.5f, high = x + 0.5f;
     const float in = ease((4.75f - z) / 0.5f);
     if (key > 21 && isBlack(key - 1))
@@ -161,333 +208,735 @@ Place onKey(int key, int side, Place wished) noexcept
     if (key < 108 && isBlack(key + 1))
         high = mix(high, std::min(high, keyX(key + 1) - 0.29f), in);
     const float centre = (float) side * 0.5f * (low + high), room = std::max(0.0f, 0.5f * (high - low) - 0.29f);
-    return { std::clamp(wished.x, centre - room, centre + room), z };
+    return std::clamp(wished, centre - room, centre + room);
 }
 
-} // namespace posture
+/// No two strokes of a hand are quite the same: something between -1 and 1 that depends on which it is, always the same for
+/// the same one.
+float chance(std::uint32_t which, std::uint32_t of) noexcept
+{
+    std::uint32_t h = which * 0x9e3779b1u + of * 0x85ebca77u;
+    h = (h ^ (h >> 15)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12)) * 0x297a2d39u;
+    return (float) ((h ^ (h >> 15)) & 0xffffu) / 32767.5f - 1.0f;
+}
+/// The same, but which goes slowly from one thing to another: a turn each second of `t`.
+float wander(double t, std::uint32_t of) noexcept
+{
+    const double at = std::floor(t);
+    const auto k = (std::uint32_t) (std::int64_t) at;
+    return mix(chance(k, of), chance(k + 1, of), ease((float) (t - at)));
+}
+
+/// What a hand does for the other one's sake: over it, higher and further in, its wrist raised; under it, lower and nearer to
+/// the player.
+float upFor(float over) noexcept { return (over > 0.0f ? 0.95f : 0.12f) * over; }
+float inFor(float over) noexcept { return (over > 0.0f ? -0.55f : -0.35f) * over; }
+
+/// The hand of these ways, its wrist's place turned into its middle knuckle's.
+posture::Pose poseOf(const Arm& arm, float level)
+{
+    const Vec3 w = posture::wristOf();
+    const auto yaw = (float) arm[kYaw];
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    posture::Pose p;
+    p.x = (float) arm[kWristX] - c * w.x - s * w.z;
+    p.z = (float) arm[kWristZ] + s * w.x - c * w.z;
+    p.yaw = yaw;
+    p.open = (float) arm[kOpen];
+    p.pitch = posture::kSlope;
+    p.y = posture::kKnuckleHeight - 0.40f * std::max(0.0f, p.open - 1.0f) + level;
+    return p;
+}
+
+/// Where the thumb of a hand that has another one beside it is along its own fingers, short of the other's (`room`).
+float tuckedIn(const posture::Pose& p, float length, float room)
+{
+    const Vec3 root = posture::rootOf(0, p);
+    const float down = root.y - kTipFlesh[0], far = std::sqrt(std::max(1.0f, length * length - down * down));
+    return std::min(std::asin(std::clamp((room - root.x) / far, -0.95f, 0.95f)) + p.yaw, 0.45f);
+}
+
+/// Fingertips brought to where such a hand has them (posture::settle): one that would not leave its key, or be on it already,
+/// and cannot, comes with the hand. It slides along its key if that is enough, else it lets it go. x as the hand sees it;
+/// `touches`: how much each is on its key.
+void settle(const posture::Pose& p, std::array<Vec3, 5>& tips, const std::array<float, 5>& touches)
+{
+    std::array<posture::Reach, 5> asked, held;
+    for (int f = 0; f < 5; ++f) {
+        const auto o = (std::size_t) f;
+        asked[o] = posture::reachOf(f, p, tips[o]);
+        held[o] = asked[o];
+        const float whole = posture::wholeOf(f);
+        held[o].length = std::clamp(asked[o].length, (f == 0 ? 0.90f : 0.70f) * whole, 0.995f * whole); // (a thumb hardly bends)
+    }
+    posture::settle(held, p, touches);
+    for (int f = 0; f < 5; ++f) {
+        const auto o = (std::size_t) f;
+        if (std::fabs(held[o].aside - asked[o].aside) < 1e-4f && std::fabs(held[o].length - asked[o].length) < 1e-4f)
+            continue;
+        const Vec3 was = tips[o];
+        Vec3 tip = posture::tipAt(f, p, held[o], was.y);
+        tip.y += 0.5f * touches[o] * ease((std::fabs(tip.x - was.x) - 0.30f) / 0.7f);
+        tips[o] = tip;
+    }
+}
+
+// --- At rest over some keys -----------------------------------------------------------------------------------------------
+
+/// A key under a finger, as the hand sees it: where (z, how deep: 0, wherever the finger falls), how much higher the finger's
+/// root is over it than over a white one, and how much it counts (1: struck now; less: held, or let go a moment ago; 0: none).
+struct Under {
+    double x = 0, z = 0, up = 0, much = 0;
+    bool black = false;
+    double depth(int f, const Arm& arm) const { return z > 0.0 ? z : depthOf(f, arm, x, black, up); }
+};
+
+/// The hand the most at ease over them: the least of what it costs, from a hand over its keys already as open as they ask,
+/// downhill all the way (Levenberg and Marquardt): there are other hollows, where a finger has given up.
+Arm restOver(const std::array<Under, 5>& keys, int side, const HandPlan::Way& beside = {})
+{
+    const Vec3 w = posture::wristOf();
+    const double home = posture::kKnuckleZ + w.z;
+    const auto place = [](int f, double open) { return posture::knuckleOf(f, (float) open).x + farOf(f, open) * std::sin(posture::restOf(f, (float) open).aside); };
+    int least = 4, most = 0; // of the fingers that strike together
+    for (int f = 0; f < 5; ++f)
+        if (keys[(std::size_t) f].much >= 1.0) {
+            least = std::min(least, f);
+            most = std::max(most, f);
+        }
+    double spread = 1.0, x = 0.0, count = 0.0;
+    if (most > least)
+        for (double less = 0.9, more = 2.1; more - less > 0.01;) {
+            spread = 0.5 * (less + more);
+            (place(most, spread) - place(least, spread) < keys[(std::size_t) most].x - keys[(std::size_t) least].x ? less : more) = spread;
+        }
+    for (int f = 0; f < 5; ++f)
+        if (const Under& k = keys[(std::size_t) f]; k.much >= 1.0 || (most < least && k.much > 0.0)) {
+            x += k.x - place(f, spread);
+            count += 1.0;
+        }
+    x /= std::max(1.0, count);
+
+    const auto knuckleOf = [&](const Arm& arm) { return arm[kWristX] - std::cos(arm[kYaw]) * w.x - std::sin(arm[kYaw]) * w.z; };
+    Smooth<4> still(1);
+    const auto costOf = [&](const Arm& arm, bool asks) {
+        double cost = 0.0;
+        if (asks)
+            still.clear();
+        const auto pull = [&](double value, const Arm& by, double wished, double much) { // much (value(arm) - wished)^2
+            cost += much * (value - wished) * (value - wished);
+            if (!asks)
+                return;
+            double asked = wished - value;
+            for (std::size_t k = 0; k < 4; ++k)
+                asked += by[k] * arm[k];
+            still.pull(0, by, asked, much);
+        };
+        const auto within = [&](double value, const Arm& by, double low, double high, double much) {
+            if (value < low || value > high)
+                pull(value, by, std::clamp(value, low, high), much);
+        };
+        const double yaw = posture::yawAt((float) knuckleOf(arm), side);
+        pull(arm[kWristZ], { 0, 1, 0, 0 }, home, 0.03);
+        within(arm[kWristZ], { 0, 1, 0, 0 }, kDeepest, home + 1.0, 100.0);
+        pull(arm[kYaw] - yaw, { 0, 0, 1, 0 }, 0.0, 0.30 * kWorth[kYaw] * kWorth[kYaw]);
+        within(arm[kYaw] - yaw, { 0, 0, 1, 0 }, -0.30, 0.30, 100.0 * kWorth[kYaw] * kWorth[kYaw]);
+        pull(arm[kOpen], { 0, 0, 0, 1 }, 1.0, 0.10);
+        within(arm[kOpen], { 0, 0, 0, 1 }, 0.88, 2.15, 100.0);
+        if (beside.firm > 0.0f)
+            pull(knuckleOf(arm), { 1.0, 0.0, std::sin(arm[kYaw]) * w.x - std::cos(arm[kYaw]) * w.z, 0.0 }, beside.to, beside.firm);
+        for (int f = 0; f < 5; ++f) {
+            const Under& k = keys[(std::size_t) f];
+            if (k.much <= 0.0)
+                continue;
+            const Asked q = ask(f, arm, k.x, k.depth(f, arm), k.up);
+            const Ease e = easeOf(f, arm[kOpen], k.up);
+            const double firm = k.much >= 1.0 ? 20.0 : 3.0 * k.much;
+            pull(q.aside, q.byAside, 0.0, f == 0 && q.aside < 0.0 ? 0.15 * k.much : 0.30 * k.much);
+            pull(q.out, q.byOut, 0.0, 0.30 * k.much);
+            within(q.aside, q.byAside, -e.inward, e.outward, firm);
+            within(q.out, q.byOut, -e.folded, e.stretched, firm);
+        }
+        return cost;
+    };
+    const double way = posture::yawAt((float) x, side);
+    Arm arm { x + std::cos(way) * w.x + std::sin(way) * w.z, home, way, spread };
+    double cost = costOf(arm, true), held = 0.02;
+    std::vector<Arm> next;
+    for (int pass = 0; pass < 40 && held < 1e4; ++pass) {
+        for (std::size_t k = 0; k < 4; ++k) {
+            Arm one {};
+            one[k] = 1.0;
+            still.pull(0, one, arm[k], held * kWorth[k] * kWorth[k]);
+        }
+        still.solve({ 0, 0, 0, 0 }, kWorth, next);
+        const double less = cost - costOf(next[0], false);
+        if (less > 0.0) {
+            arm = next[0];
+            held = std::max(1e-3, 0.3 * held);
+        } else
+            held *= 5.0;
+        cost = costOf(arm, true);
+        if (less > 0.0 && less < 1e-5)
+            break;
+    }
+    return arm;
+}
+
+} // namespace
 
 // --- The gesture --------------------------------------------------------------------------------------------------------
 
-void HandPlan::leave()
-{
-    // A chord at a time: the fingers still down that cannot be there while it is played go before it, the sooner the
-    // farther the hand has to go.
-    for (std::size_t i = 0; i < done.size();) {
-        std::size_t next = i;
-        float x[13] {}, weight[13];
-        int finger[13] {}, n = 0;
-        std::fill_n(weight, 13, 1.0f);
-        const double start = done[i].start;
-        for (; next < done.size() && done[next].start - start < kChord; ++next)
-            if (n < 12) {
-                x[n] = done[next].x;
-                finger[n++] = done[next].finger;
+struct HandPlan::Making {
+    struct Chord { std::size_t from, to; double start, end; };           // struck together
+    struct At { std::int32_t note = -1; float hold = 0, soon = 0, back = 0; }; // hold: on its key; soon: over it before; back: just after
+    struct Shaped { float open = 0, much = 0; };
+
+    double origin = 0;
+    std::size_t count = 0;
+    std::vector<Chord> chords;
+    std::array<std::vector<At>, 5> at; // which note each finger is at, or goes to, at each moment
+    std::vector<Arm> arm;
+    std::vector<float> elbow, level;   // level: how high the hand is held, for the keys it plays
+    std::vector<Shaped> shaped;
+    std::vector<Arm> moved;            // the last pass, and how firmly the next one holds it where it is: more where it comes and goes
+    std::vector<float> held;
+    std::vector<float> firmly;         // how firmly each note's finger has to be held within its reach
+    std::vector<std::array<double, 2>> strained; // how far past its ease it is all the same, for want of better: aside, out
+    std::vector<int> slipping;         // for how many passes it has not stayed on its key as long as it should
+    Smooth<4> asks { 0 };
+
+    double timeOf(std::size_t i) const noexcept { return origin + kStep * (double) i; }
+    std::size_t indexOf(double t) const noexcept { return (std::size_t) std::clamp((t - origin) / kStep, 0.0, (double) (count - 1)); }
+    float knuckle(std::size_t i) const noexcept // the middle one, along the keys
+    {
+        const Vec3 w = posture::wristOf();
+        return (float) (arm[i][kWristX] - std::cos(arm[i][kYaw]) * w.x - std::sin(arm[i][kYaw]) * w.z);
+    }
+    /// How much higher than over a white key the hand is over this one.
+    double up(std::size_t i, const Fingered& n, const std::vector<Way>& ways) const noexcept
+    {
+        return level[i] + (ways.empty() ? 0.0f : upFor(ways[i].over)) - (n.black ? kBlackTop : 0.0f);
+    }
+    /// A finger leaves its key then, and is over the next one, or back with the hand.
+    void letGo(Fingered& n, std::int32_t which, double end)
+    {
+        for (std::size_t i = indexOf(end) + 1, last = std::min(count - 1, indexOf(n.end) + 25); i <= last; ++i)
+            if (At& a = at[n.finger][i]; a.note == which || a.note < 0 || a.hold <= 0.0f) {
+                if (a.note == which)
+                    a = {};
+                a.back = std::max(a.back, (float) std::exp(-(timeOf(i) - end) / 0.08));
             }
-        const posture::Fit alone = posture::fit(x, finger, weight, n, side);
-        for (std::size_t f = 0; f < 5; ++f) {
-            const auto& own = byFinger[f];
-            const auto it = std::lower_bound(own.begin(), own.end(), i);
-            if (it == own.begin())
-                continue;
-            Fingered& held = done[*(it - 1)];
-            if (held.end < start - 0.12)
-                continue;
-            x[n] = held.x;
-            finger[n] = (int) f;
-            const float past = posture::fit(x, finger, weight, n + 1, side).worst;
-            // Not there with the new ones, or only a stretched hand's: the hand would rather go.
-            const float far = std::fabs(held.x - alone.x - posture::tipAt((int) f, alone.open, posture::yawAt(alone.x, alone.open, side)).x);
-            if (past > 0.05f || (n == 1 && far > (f == 0 ? 3.4f : 2.2f)))
-                held.end = std::max(held.start + 0.05, std::min(held.end, start - std::min({ 0.45, 0.05 + 0.022 * (double) far, 0.6 * (start - held.start) })));
+        n.end = end;
+    }
+};
+
+namespace {
+constexpr int kPasses = 14;
+
+/// What a finger cannot do on its key, whatever the hand's ease (keys past it).
+double beyond(int f, double open, const Asked& q, double up, const std::array<double, 2>& strained)
+{
+    const Ease e = easeOf(f, open, up).with(strained);
+    return std::max({ -e.inward - q.aside, q.aside - (f == 0 ? underOf(open, up) : e.outward), -e.folded - q.out, q.out - e.stretched });
+}
+
+/// Whether a finger that holds a key can keep it, the hand being there: it slides along it, stretched or folded, before it
+/// lets it go; it does not leave it aside.
+bool keeps(const Fingered& n, int side, const Arm& arm, double up)
+{
+    const int f = n.finger;
+    const double open = arm[kOpen], rest = farOf(f, open, up), aside = posture::restOf(f, (float) open).aside, whole = posture::wholeOf(f);
+    const double down2 = std::pow(posture::restOf(f, (float) open).length, 2.0) - rest * rest;
+    const posture::Turn turn = posture::turnOf(f, (float) open);
+    const Asked q = ask(f, arm, n.x, n.z, up);
+    const double way = aside + q.aside / rest, far = rest + q.out;
+    const double turned = std::clamp<double>(way, turn.least, turn.most);
+    const double reached = std::clamp(far, std::sqrt(std::max(1.0, std::pow((f == 0 ? 0.90 : 0.70) * whole, 2.0) - down2)), std::sqrt(std::pow(0.995 * whole, 2.0) - down2));
+    const double x = n.x + reached * std::sin(turned - arm[kYaw]) - far * std::sin(way - arm[kYaw]);
+    const double z = n.z + far * std::cos(way - arm[kYaw]) - reached * std::cos(turned - arm[kYaw]);
+    return std::fabs(x - side * keyX(n.key)) < (n.black ? 0.28 : 0.50) && z > 1.0 && z < (n.black ? 4.02 : 6.15);
+}
+} // namespace
+
+void HandPlan::begin(Making& m)
+{
+    double latest = 0.0;
+    for (Fingered& n : done) {
+        n.end = n.asked;
+        latest = std::max(latest, n.end);
+    }
+    m.origin = done.front().start - 2.5;
+    m.count = (std::size_t) std::max(8.0, std::ceil((latest + 4.5 - m.origin) / kStep));
+    m.asks = Smooth<4>(m.count);
+    m.firmly.assign(done.size(), 1.0f);
+
+    // Its strokes: a note, or some together.
+    for (std::size_t i = 0; i < done.size();) {
+        Making::Chord c { i, i, done[i].start, done[i].start };
+        for (; c.to < done.size() && (c.to == i || together(c.start, done[c.to - 1].start, done[c.to].start)); ++c.to)
+            c.end = std::max(c.end, done[c.to].end);
+        i = c.to;
+        m.chords.push_back(c);
+    }
+
+    for (std::size_t f = 0; f < 5; ++f) {
+        m.at[f].resize(m.count);
+        const auto& own = byFinger[f];
+        for (std::size_t k = 0; k < own.size(); ++k) {
+            const Fingered& n = done[own[k]];
+            const double free = k == 0 ? n.start - 0.6 : done[own[k - 1]].end + 0.02;
+            const double lead = std::min(f == 0 ? 0.42 : 0.32, std::max(0.05, n.start - free)); // (the thumb gets ready the soonest)
+            for (std::size_t i = m.indexOf(n.start - lead), last = m.indexOf(std::max(n.end, n.start + 0.05)); i <= last; ++i) {
+                const double t = m.timeOf(i);
+                Making::At& a = m.at[f][i];
+                if (t >= n.start - 0.04)
+                    a = { (std::int32_t) own[k], 1.0f, 0.0f, 0.0f };
+                else if (a.hold <= 0.0f)
+                    a = { (std::int32_t) own[k], 0.0f, ease((float) ((t - (n.start - lead)) / std::max(0.05, lead - 0.04))), a.back };
+            }
+            for (std::size_t i = m.indexOf(n.end) + 1, last = std::min(m.count - 1, i + 24); i <= last; ++i)
+                if (m.at[f][i].hold <= 0.0f)
+                    m.at[f][i].back = (float) std::exp(-(m.timeOf(i) - n.end) / 0.08);
         }
-        i = next;
+    }
+
+    // How high: over the keys it plays (low over the black ones, its fingers would be folded up), lower on the thumb and the
+    // little finger, which strike from the side, than on the long ones.
+    {
+        Line line(m.count);
+        for (std::size_t i = 0; i < m.count; ++i) {
+            line.pull(i, 0.05, 0.01); // (a hand that rests stays by the keys)
+            for (std::size_t f = 0; f < 5; ++f)
+                if (const Making::At& a = m.at[f][i]; a.note >= 0) {
+                    constexpr float own[5] = { -0.10f, 0.02f, 0.06f, 0.07f, -0.04f };
+                    line.pull(i, (done[(std::size_t) a.note].black ? kOverBlack : 0.0f) + own[f], a.hold > 0.0f ? 0.30 : 0.16 * a.soon);
+                }
+        }
+        follow(line, 0.10, m.level);
+    }
+
+    // Each stroke first, alone: the hand the most at ease on it and on what it still holds. What it asks of a finger there,
+    // past its ease, is what it takes: nothing else is to yield for it.
+    std::vector<Arm> still(m.chords.size());
+    m.strained.assign(done.size(), {});
+    m.slipping.assign(done.size(), 0);
+    std::array<std::int32_t, 5> own;
+    own.fill(-1);
+    for (std::size_t c = 0; c < m.chords.size(); ++c) {
+        const Making::Chord& chord = m.chords[c];
+        const std::size_t at = m.indexOf(chord.start + 0.02);
+        std::array<Under, 5> keys {};
+        for (std::size_t f = 0; f < 5; ++f)
+            if (own[f] >= 0)
+                if (const Fingered& n = done[(std::size_t) own[f]]; n.end > chord.start + 0.08)
+                    keys[f] = { n.x, 0.0, m.up(at, n, ways), 0.6, n.black };
+        for (std::size_t k = chord.from; k < chord.to; ++k) {
+            const Fingered& n = done[k];
+            keys[n.finger] = { n.x, 0.0, m.up(at, n, ways), 1.0, n.black };
+            own[n.finger] = (std::int32_t) k;
+        }
+        const Arm& arm = still[c] = restOver(keys, side);
+        for (std::size_t k = chord.from; k < chord.to; ++k) {
+            const Under& key = keys[done[k].finger];
+            const int f = done[k].finger;
+            const Asked q = ask(f, arm, key.x, key.depth(f, arm), key.up);
+            const Ease e = easeOf(f, arm[kOpen], key.up);
+            m.strained[k] = { std::min(0.0, q.aside + e.inward) + std::max(0.0, q.aside - e.outward), std::min(0.0, q.out + e.folded) + std::max(0.0, q.out - e.stretched) };
+        }
+    }
+
+    // The arm: near where its fingers are at ease, and firmly within their reach.
+    m.arm.resize(m.count);
+    if (moments.size() == m.count) // reckoned once already, without the other hand
+        for (std::size_t i = 0; i < m.count; ++i) {
+            const Moment& was = moments[i];
+            const Vec3 w = posture::wristOf();
+            const double c = std::cos(was.yaw), s = std::sin(was.yaw);
+            m.arm[i] = { was.x + c * w.x + s * w.z, was.z - s * w.x + c * w.z, was.yaw, was.open };
+        }
+    else { // a first idea: from one to the next
+        std::array<Line, 4> lines { Line(m.count), Line(m.count), Line(m.count), Line(m.count) };
+        for (std::size_t c = 0; c < m.chords.size(); ++c) {
+            const Making::Chord& chord = m.chords[c];
+            const std::size_t first = m.indexOf(chord.start - 0.04), last = m.indexOf(std::max(chord.end, chord.start + 0.05));
+            const std::size_t from = c == 0 ? 0 : m.indexOf(chord.start), to = c + 1 < m.chords.size() ? m.indexOf(m.chords[c + 1].start) : m.count;
+            for (std::size_t k = 0; k < 4; ++k) {
+                for (std::size_t i = first; i <= last; ++i)
+                    lines[k].pull(i, still[c][k], 1.0);
+                for (std::size_t i = from; i < to; ++i)
+                    lines[k].pull(i, still[c][k], 0.002); // (between them, somewhere about)
+            }
+        }
+        std::vector<float> way;
+        for (std::size_t k = 0; k < 4; ++k) {
+            follow(lines[k], 0.12, way);
+            for (std::size_t i = 0; i < m.count; ++i)
+                m.arm[i][k] = way[i];
+        }
+    }
+    m.moved.assign(m.count, {});
+    m.held.assign(m.count, 0.20f);
+
+    // A hand that leaps does not fly wide open: it goes from the shape of what it leaves to that of what it comes to.
+    m.shaped.resize(m.count);
+    for (std::size_t c = 1; c < m.chords.size(); ++c) {
+        const Arm &from = still[c - 1], &to = still[c];
+        const float much = ease((float) (std::fabs(to[kWristX] - from[kWristX]) - 4.5) / 3.0f);
+        const double leave = std::max(m.chords[c - 1].start + 0.03, std::min(m.chords[c - 1].end, m.chords[c].start) - 0.06), arrive = m.chords[c].start + 0.08;
+        if (much > 0.0f && arrive - leave < 1.5)
+            for (std::size_t i = m.indexOf(leave), last = m.indexOf(arrive); i <= last; ++i)
+                m.shaped[i] = { mix((float) from[kOpen], (float) to[kOpen], ease((float) ((m.timeOf(i) - leave) / (arrive - leave)))), much };
+    }
+}
+
+void HandPlan::glide(Making& m, int pass)
+{
+    Smooth<4>& asks = m.asks;
+    std::vector<Arm>& arm = m.arm;
+    asks.clear();
+    // What a finger cannot do is asked for more and more firmly, note by note: the arm hurries where it must, there alone.
+    for (std::size_t k = 0; k < done.size(); ++k) {
+        Fingered& n = done[k];
+        const std::size_t i = m.indexOf(n.start + 0.02);
+        const Arm& then = arm[i];
+        const double up = m.up(i, n, ways);
+        n.z = (float) depthOf(n.finger, then, n.x, n.black, up);
+        if (pass > 2 && beyond(n.finger, then[kOpen], ask(n.finger, then, n.x, n.z, up), up, m.strained[k]) > 0.04)
+            m.firmly[k] = std::min(60.0f, 2.0f * m.firmly[k]);
+    }
+    // One that would stay on its key while the hand must go (whatever was tried: some passes in a row) lets it go, and what was
+    // struck with it follows.
+    if (pass > 4)
+        for (const Making::Chord& c : m.chords) {
+            double leaves = 1e18;
+            for (std::size_t k = c.from; k < c.to; ++k) {
+                std::size_t i = m.indexOf(done[k].start + 0.05);
+                const std::size_t last = m.indexOf(done[k].end);
+                while (i < last && keeps(done[k], side, arm[i], m.up(i, done[k], ways)))
+                    ++i;
+                m.slipping[k] = i < last ? m.slipping[k] + 1 : 0;
+                if (m.slipping[k] > 3) {
+                    m.letGo(done[k], (std::int32_t) k, std::max(done[k].start + 0.05, m.timeOf(i) - kStep));
+                    m.slipping[k] = 0;
+                    leaves = std::min(leaves, done[k].end);
+                }
+            }
+            for (std::size_t k = c.from; k < c.to; ++k)
+                if (done[k].end > leaves && done[k].end < leaves + 0.15)
+                    m.letGo(done[k], (std::int32_t) k, std::max(done[k].start + 0.05, leaves));
+        }
+    // The elbow goes with the arm, but it is heavy; the hand points where the forearm does.
+    {
+        Line line(m.count);
+        for (std::size_t i = 0; i < m.count; ++i)
+            line.pull(i, posture::elbowAt(m.knuckle(i), side), 1.0);
+        follow(line, 0.15, m.elbow);
+    }
+    const Vec3 w = posture::wristOf();
+    for (std::size_t i = 0; i < m.count; ++i) {
+        const Arm& now = arm[i];
+        const Way way = ways.empty() ? Way {} : ways[i];
+        const double aside = inFor(way.over), home = posture::kKnuckleZ + w.z + aside + 0.22 * wander(m.timeOf(i) / 2.3, (std::uint32_t) (side + 3));
+        const double knuckle = m.knuckle(i), yaw = posture::yawFrom(m.elbow[i], (float) knuckle);
+        asks.pull(i, { 0, 1, 0, 0 }, home, (now[kWristZ] > home ? 0.40 : 0.08) + 0.5 * std::fabs(aside)); // (no hand plays from the edge of the keys)
+        asks.pull(i, { 0, 0, 1, 0 }, yaw, 0.35 * kWorth[kYaw] * kWorth[kYaw]);
+        if (way.firm > 0.0f) { // beside the other hand
+            const Arm row { 1.0, 0.0, std::sin(now[kYaw]) * w.x - std::cos(now[kYaw]) * w.z, 0.0 };
+            asks.pull(i, row, way.to - knuckle + now[kWristX] + row[kYaw] * now[kYaw], way.firm);
+        }
+        asks.pull(i, { 0, 0, 0, 1 }, 1.0, 0.10);
+        if (m.shaped[i].much > 0.0f)
+            asks.pull(i, { 0, 0, 0, 1 }, m.shaped[i].open, 4.0 * m.shaped[i].much);
+        for (std::size_t k = 0; k < 4; ++k) { // (what the fingers ask is only true nearby: held back a little at each pass)
+            Arm one {};
+            one[k] = 1.0;
+            asks.pull(i, one, now[k], m.held[i] * kWorth[k] * kWorth[k]);
+        }
+        constexpr double kTurn = 0.33, kWide = 2.15, kNarrow = 0.86; // no wrist turns farther with ease, no hand opens more
+        if (const double off = now[kYaw] - yaw; std::fabs(off) > kTurn)
+            asks.pull(i, { 0, 0, 1, 0 }, yaw + std::copysign(kTurn, off), (std::fabs(off) > kTurn + 0.05 ? 1000.0 : 20.0) * kWorth[kYaw] * kWorth[kYaw]);
+        if (now[kOpen] > kWide || now[kOpen] < kNarrow)
+            asks.pull(i, { 0, 0, 0, 1 }, now[kOpen] > kWide ? kWide : kNarrow, 200.0);
+        if (now[kWristZ] < kDeepest)
+            asks.pull(i, { 0, 1, 0, 0 }, kDeepest, 200.0);
+        for (int f = 0; f < 5; ++f) {
+            const Making::At& a = m.at[(std::size_t) f][i];
+            if (a.note < 0)
+                continue;
+            const Fingered& n = done[(std::size_t) a.note];
+            const double up = m.up(i, n, ways);
+            const Asked q = ask(f, now, n.x, n.z, up);
+            const auto pull = [&](double value, const Arm& by, double wished, double much) {
+                double asked = wished - value;
+                for (std::size_t k = 0; k < 4; ++k)
+                    asked += by[k] * now[k];
+                asks.pull(i, by, asked, much);
+            };
+            // (leaping, the arm is on its way before the finger has quite let go)
+            const double kept = 1.0 - 0.85 * m.shaped[i].much * ease((float) (m.timeOf(i) - n.end + 0.09) / 0.05f);
+            // (and it goes all the way: it does not throw a finger at the key)
+            const double there = a.hold > 0.0f && std::fabs(m.timeOf(i) - n.start) < 0.05 ? 4.0 * m.shaped[i].much : 0.0;
+            const double much = a.hold > 0.0f ? 0.30 * kept + there : 0.16 * a.soon;
+            pull(q.aside, q.byAside, 0.0, f == 0 && q.aside < 0.0 ? 0.5 * much : much); // (the thumb opens willingly)
+            pull(q.out, q.byOut, 0.0, much);
+            if (a.hold <= 0.0f)
+                continue;
+            Ease e = easeOf(f, now[kOpen], up).with(m.strained[(std::size_t) a.note]);
+            (f == 0 ? e.inward : e.outward) *= 1.0 - (f == 0 ? 0.50 : f == 4 ? 0.40 : 0.0) * m.shaped[i].much; // (nor does it leap from its fingertips)
+            const double firm = std::fabs(m.timeOf(i) - n.start) < 0.05 ? 60.0 * m.firmly[(std::size_t) a.note] : 12.0 * kept;
+            if (q.aside < -e.inward)
+                pull(q.aside, q.byAside, -e.inward, firm);
+            else if (q.aside > e.outward) // (past its ease the thumb goes on under the hand, which had better follow)
+                pull(q.aside, q.byAside, e.outward, f == 0 ? 1.2 : firm);
+            if (const double under = f == 0 ? underOf(now[kOpen], up) : 0.0; f == 0 && q.aside > under)
+                pull(q.aside, q.byAside, under, firm);
+            if (q.out < -e.folded)
+                pull(q.out, q.byOut, -e.folded, firm);
+            else if (q.out > e.stretched)
+                pull(q.out, q.byOut, e.stretched, firm);
+        }
+    }
+    // Nothing to play: it stays where it is, and leaves in time for what comes.
+    for (std::size_t c = 0; c < m.chords.size(); ++c) {
+        double from = m.chords[c].end;
+        for (std::size_t k = c; k-- > 0 && m.chords[k].start > m.chords[c].start - 20.0;)
+            from = std::max(from, m.chords[k].end);
+        const bool more = c + 1 < m.chords.size();
+        const double until = more ? m.chords[c + 1].start : m.timeOf(m.count - 1);
+        if (until - from < 0.3)
+            continue;
+        const auto stay = [&](std::size_t i, std::size_t as, double back, double much) {
+            asks.pull(i, { 1, 0, 0, 0 }, arm[as][kWristX], much);
+            asks.pull(i, { 0, 1, 0, 0 }, mix((float) arm[as][kWristZ], posture::kKnuckleZ + w.z, 0.5f) + back, much);
+        };
+        const double far = more ? std::fabs(arm[m.indexOf(until)][kWristX] - arm[m.indexOf(from)][kWristX]) : 0.0, travel = more ? 0.35 + 0.03 * std::min(20.0, far) : 0.0;
+        for (std::size_t k = m.indexOf(from), i = k, last = m.indexOf(until - travel); i < last; ++i) // (a long rest: the hand withdraws a little)
+            stay(i, k, 0.45 * ease((float) ((until - from - 1.4) / 1.2)), 0.05);
+        if (more && until - from > travel) // there a little before it plays
+            for (std::size_t i = m.indexOf(until - 0.14), k = m.indexOf(until); i < k; ++i)
+                stay(i, k, 0.0, 0.10);
+    }
+    for (std::size_t i = 0, k = m.indexOf(done.front().start); i < k; ++i)
+        asks.pull(i, { 1, 0, 0, 0 }, arm[k][kWristX], 0.05);
+    std::vector<Arm> next;
+    std::vector<float> haste(m.count); // (an arm that leaps does not spare itself)
+    for (std::size_t i = 0; i < m.count; ++i)
+        haste[i] = 0.88f * m.shaped[i].much;
+    asks.solve({ 0.105, 0.110, 0.080, 0.090 }, kWorth, next, haste);
+    for (std::size_t i = 0; i < m.count; ++i) {
+        double along = 0.0;
+        for (std::size_t k = 0; k < 4; ++k) {
+            const double by = next[i][k] - arm[i][k];
+            along += kWorth[k] * kWorth[k] * by * m.moved[i][k];
+            m.moved[i][k] = by;
+        }
+        m.held[i] = std::clamp(m.held[i] * (along < 0.0 ? 3.0f : 0.7f), 0.05f, 20.0f);
+    }
+    constexpr Arm kMost { 1.6, 1.0, 0.12, 0.35 };
+    const double part = pass < 6 || (!ways.empty() && pass < 8) ? 1.0 : 0.5; // (at last by halves: what a finger allows may come and go from a pass to the next)
+    for (std::size_t i = 0; i < m.count; ++i)
+        for (std::size_t k = 0; k < 4; ++k)
+            next[i][k] = arm[i][k] + part * std::clamp(next[i][k] - arm[i][k], -kMost[k], kMost[k]);
+    arm.swap(next);
+}
+
+void HandPlan::finish(Making& m)
+{
+    origin = m.origin;
+    const std::size_t count = m.count;
+    const auto& at = m.at;
+    std::vector<float> level = m.level, roll;
+    for (std::size_t i = 0; i < ways.size(); ++i)
+        level[i] += upFor(ways[i].over);
+    // The forearm rolls toward what it strikes, the more the wider it plays: a tremolo, an Alberti bass, broken octaves.
+    Line line(count);
+    for (std::size_t i = 0; i < count; ++i)
+        line.pull(i, 0.0, 0.015);
+    for (std::size_t c = 0; c < m.chords.size(); ++c) {
+        const auto middle = [&](const Making::Chord& of) {
+            float x = 0;
+            for (std::size_t k = of.from; k < of.to; ++k)
+                x += done[k].x / (float) (of.to - of.from);
+            return x;
+        };
+        const float here = middle(m.chords[c]);
+        float before = here, after = here;
+        if (c > 0 && m.chords[c].start - m.chords[c - 1].start < 0.6)
+            before = middle(m.chords[c - 1]);
+        if (c + 1 < m.chords.size() && m.chords[c + 1].start - m.chords[c].start < 0.6)
+            after = middle(m.chords[c + 1]);
+        // (between two that are on the same side of it: there and back; on its way elsewhere it does not roll)
+        const float swing = (here - before) * (here - after) > 0.0f ? std::copysign(std::min(std::fabs(here - before), std::fabs(here - after)), here - before) : 0.25f * (here - before);
+        const double to = 0.030 * std::clamp(swing, -7.0f, 7.0f);
+        for (std::size_t i = m.indexOf(m.chords[c].start - 0.02), last = m.indexOf(m.chords[c].start + 0.03); i <= last; ++i)
+            line.pull(i, to, 1.0);
+    }
+    follow(line, 0.022, roll);
+
+    // Where each finger lands, and its way from one key to the next as the hand carries it.
+    std::vector<posture::Pose> pose(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        pose[i] = poseOf(m.arm[i], level[i]);
+        pose[i].roll = 0.07f + roll[i];
+    }
+    // The elbow spares the wrist some of its turn.
+    std::vector<float> elbow;
+    line.clear();
+    for (std::size_t i = 0; i < count; ++i)
+        line.pull(i, posture::elbowAt(pose[i].x, side), 1.0);
+    follow(line, 0.15, m.elbow);
+    line.clear();
+    for (std::size_t i = 0; i < count; ++i)
+        line.pull(i, m.elbow[i] + posture::elbowOf(pose[i].x, pose[i].yaw, side) - posture::elbowOf(pose[i].x, posture::yawFrom(m.elbow[i], pose[i].x), side), 1.0);
+    follow(line, 0.08, elbow);
+    const auto topOf = [](const Fingered& n) { return (n.black ? kBlackTop : 0.0f) - (n.black ? 0.30f : 0.40f) * n.z / kKeyLength + 0.94f * kTipFlesh[n.finger]; };
+    for (Fingered& n : done) {
+        const std::size_t i = m.indexOf(n.start + 0.02);
+        const auto which = (std::uint32_t) (&n - done.data());
+        const Vec3 tip = posture::tipAt(n.finger, pose[i], posture::restOf(n.finger, pose[i].open), topOf(n));
+        n.z = std::clamp(n.z + 0.09f * chance(which, 1), 1.3f, n.black ? 3.78f : 5.98f);
+        n.x = acrossKey(n.key, side, tip.x + 0.06f * chance(which, 2), n.z);
+    }
+    std::array<std::vector<float>, 5> aside, reach;
+    Line in(count), out(count);
+    for (int pass = 0; pass < 8; ++pass)
+        for (int f = 0; f < 5; ++f) {
+            const auto o = (std::size_t) f;
+            const double apart = std::min(120.0, 2.0 * std::pow(2.2, pass)); // (more and more firmly: beside its neighbours)
+            in.clear();
+            out.clear();
+            for (std::size_t i = 0; i < count; ++i) {
+                const Making::At& a = at[o][i];
+                const float open = pose[i].open;
+                const posture::Turn turn = posture::turnOf(f, open);
+                // One that plays nothing does not stay as spread as those that do.
+                const posture::Reach loose = posture::restOf(f, 1.0f + 0.45f * (open - 1.0f));
+                if (a.note >= 0) { // on its key; before, already as it will be there: the hand brings it
+                    const Fingered& n = done[(std::size_t) a.note];
+                    const posture::Pose& of = pose[a.hold > 0.0f ? i : std::max(i, m.indexOf(n.start))];
+                    const posture::Reach there = posture::reachOf(f, of, { n.x, topOf(n), n.z });
+                    const double w = a.hold > 0.0f ? 150.0 : 0.6 * a.soon;
+                    in.pull(i, std::clamp(there.aside, turn.least, turn.most), w);
+                    out.pull(i, there.length, w);
+                }
+                if (a.hold > 0.0f)
+                    continue;
+                float wished = loose.aside;
+                double w = 0.05 + 1.5 * a.back; // (let go, it comes back under the hand, which leaves)
+                out.pull(i, loose.length, w);
+                if (f == 0 && !ways.empty()) { // (the thumb keeps out of the other hand)
+                    wished += 0.50f * std::fabs(ways[i].over);
+                    if (const float least = ways[i].room > -900.0f ? tuckedIn(pose[i], loose.length, ways[i].room) : -9.0f; wished < least) {
+                        wished = least;
+                        w = std::max(w, 8.0);
+                    }
+                }
+                if (pass > 0 && f > 0) { // its neighbours take it along a little, and it keeps off them
+                    float along = 0.0f, sum = 0.0f;
+                    for (int k = std::max(1, f - 1); k <= std::min(4, f + 1); ++k)
+                        if (k != f && at[(std::size_t) k][i].hold > 0.0f) {
+                            along += 0.5f * (aside[(std::size_t) k][i] - posture::restOf(k, open).aside);
+                            sum += 1.0f;
+                        }
+                    wished += sum > 0.0f ? along / sum : 0.0f;
+                    // Where a fingertip is across the hand, stretched as it is.
+                    const auto farAt = [&](int k) {
+                        const float down = posture::kKnuckleHeight + posture::knuckleOf(k, open).y - 0.25f, l = reach[(std::size_t) k][i];
+                        return std::sqrt(std::max(1.0f, l * l - down * down));
+                    };
+                    const auto placed = [&](int k) { return posture::knuckleOf(k, open).x + farAt(k) * std::sin(aside[(std::size_t) k][i]); };
+                    const float root = posture::knuckleOf(f, open).x, far = farAt(f);
+                    const auto toward = [&](float x) { return std::asin(std::clamp((x - root) / far, -0.9f, 0.9f)); };
+                    const float least = f > 1 ? toward(placed(f - 1) + 0.70f) : -9.0f, most = f < 4 ? toward(placed(f + 1) - 0.70f) : 9.0f;
+                    if (least > most) { // no room for it: halfway
+                        wished = 0.5f * (least + most);
+                        w = apart;
+                    } else if (wished < least || wished > most) {
+                        wished = std::clamp(wished, least, most);
+                        w = apart;
+                    } else if (a.note >= 0 && a.soon > 0.0f) { // (nor on its way to its key, before the other has gone)
+                        const Fingered& n = done[(std::size_t) a.note];
+                        const float there = posture::reachOf(f, pose[std::max(i, m.indexOf(n.start))], { n.x, topOf(n), n.z }).aside;
+                        if (there < least || there > most) {
+                            wished = std::clamp(there, least, most);
+                            w = apart;
+                        }
+                    }
+                }
+                in.pull(i, std::clamp(wished, turn.least, turn.most), w);
+            }
+            follow(in, 0.042, aside[o]);
+            follow(out, 0.042, reach[o]);
+        }
+
+    // The hand in the air: from the last key let go to the next one struck.
+    flights.clear();
+    double left = -1e9;
+    for (std::size_t c = 0; c < m.chords.size(); ++c) {
+        const double start = m.chords[c].start, time = start - left;
+        if (c > 0 && time > 0.04) {
+            float force = 0.0f;
+            unsigned fingers = 0, before = 0;
+            for (std::size_t k = m.chords[c].from; k < m.chords[c].to; ++k) {
+                force = std::max(force, done[k].strength);
+                fingers |= 1u << done[k].finger;
+            }
+            for (std::size_t k = m.chords[c - 1].from; k < m.chords[c - 1].to; ++k)
+                before |= 1u << done[k].finger;
+            const float far = std::fabs(pose[m.indexOf(start)].x - pose[m.indexOf(left)].x);
+            // (a finger that strikes again takes the hand up with it; two that follow each other hardly)
+            const float wish = 0.14f + 0.30f * force + 0.055f * std::min(22.0f, far) + ((fingers & before) != 0 ? 0.16f : 0.0f) + (time > 0.5 ? 0.12f : 0.0f);
+            const auto most = (float) (36.0 * time * time); // what an arm can do in that time
+            flights.push_back({ left, start, (1.0f + 0.16f * chance((std::uint32_t) c, 3)) * wish * most / (wish + most) });
+        }
+        for (std::size_t k = m.chords[c].from; k < m.chords[c].to; ++k)
+            left = std::max(left, done[k].end);
+    }
+
+    moments.resize(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        Moment& to = moments[i];
+        to.x = pose[i].x;
+        to.z = pose[i].z;
+        to.yaw = pose[i].yaw;
+        to.open = pose[i].open;
+        to.level = level[i];
+        to.roll = pose[i].roll;
+        to.elbow = elbow[i];
+        to.over = ways.empty() ? 0.0f : ways[i].over;
+        for (std::size_t f = 0; f < 5; ++f)
+            to.fingers[f] = { aside[f][i], reach[f][i] };
     }
 }
 
 void HandPlan::gesture()
 {
     moments.clear();
+    flights.clear();
+    ways.clear();
     if (done.empty())
         return;
-    double latest = 0.0;
-    for (const Fingered& n : done)
-        latest = std::max(latest, n.end);
-    origin = done.front().start - 2.5;
-    const auto count = (std::size_t) std::max(8.0, std::ceil((latest + 4.5 - origin) / kStep));
-    const auto indexOf = [&](double t) { return (std::size_t) std::clamp((t - origin) / kStep, 0.0, (double) (count - 1)); };
-    const auto timeOf = [&](std::size_t i) { return origin + kStep * (double) i; };
-
-    // How spread the hand is: as its chords ask, and in a broken one as the notes about do.
-    Smoother line(count);
-    std::vector<float> open, xs, zs;
-    for (std::size_t i = 0; i < count; ++i)
-        line.pull(i, 1.0, 0.03);
-    struct Chord { double start, end; float x, open; };
-    std::vector<Chord> chords;
-    for (std::size_t i = 0, from = 0; i < done.size();) {
-        const double start = done[i].start;
-        double end = start + 0.1;
-        std::size_t next = i;
-        for (; next < done.size() && done[next].start - start < kChord; ++next)
-            end = std::max(end, done[next].end);
-        while (done[from].start < start - 0.5)
-            ++from;
-        float x[32] {}, weight[32] {};
-        int finger[32] {}, n = 0;
-        for (std::size_t k = from; k < done.size() && done[k].start < start + 0.5 && n < 32; ++k) {
-            const double apart = std::fabs(done[k].start - start);
-            const bool here = k >= i && k < next, held = k < i && done[k].end > start + 0.03;
-            x[n] = done[k].x;
-            finger[n] = done[k].finger;
-            weight[n++] = here ? 1.0f : held ? 0.8f : 0.30f * (float) std::exp(-apart * apart / 0.045);
-        }
-        const posture::Fit shape = posture::fit(x, finger, weight, n, side);
-        for (std::size_t k = indexOf(start - 0.10); k <= indexOf(end); ++k)
-            line.pull(k, shape.open, next - i > 1 ? 1.0 : 0.35);
-        chords.push_back({ start, end, shape.x, shape.open });
-        i = next;
-    }
-    line.solve(0.11, open);
-
-    // Which note each finger is at, or goes to, at each moment.
-    struct At { std::int32_t note = -1; float hold = 0, soon = 0; }; // hold: on its key; soon: over it before
-    std::array<std::vector<At>, 5> at;
-    for (std::size_t f = 0; f < 5; ++f) {
-        at[f].resize(count);
-        const auto& own = byFinger[f];
-        for (std::size_t k = 0; k < own.size(); ++k) {
-            const Fingered& n = done[own[k]];
-            const double before = k == 0 ? n.start - 0.5 : done[own[k - 1]].end + 0.02;
-            const double lead = std::min(0.30, std::max(0.05, n.start - before));
-            for (std::size_t i = indexOf(n.start - lead), last = indexOf(std::max(n.end, n.start + 0.06)); i <= last; ++i) {
-                const double t = timeOf(i);
-                At& a = at[f][i];
-                if (t >= n.start - 0.05)
-                    a = { (std::int32_t) own[k], 1.0f, 0.0f };
-                else if (a.hold <= 0.0f)
-                    a = { (std::int32_t) own[k], 0.0f, ease((float) ((t - (n.start - lead)) / std::max(0.05, lead - 0.05))) };
-            }
-        }
-    }
-
-    // The hand's way: near where its fingers are at ease, and firmly within their reach.
-    for (const Chord& c : chords) { // a first idea of it
-        if (&c == &chords.front())
-            line.clear();
-        for (std::size_t k = indexOf(c.start - 0.04); k <= indexOf(c.end); ++k)
-            line.pull(k, c.x, 1.0);
-    }
-    line.solve(0.12, xs);
-    zs.assign(count, posture::kKnuckleZ);
-    Smoother deep(count);
-    std::vector<std::array<float, 2>> stay(count); // between two passages: where the last one left it, until it leaves
-    for (int pass = 0; pass < 9; ++pass) {
-        line.clear();
-        deep.clear();
-        for (std::size_t i = 0; i < count; ++i) {
-            const float yaw = posture::yawAt(xs[i], open[i], side);
-            for (std::size_t f = 0; f < 5; ++f) {
-                const At& a = at[f][i];
-                if (a.note < 0)
-                    continue;
-                const Fingered& n = done[(std::size_t) a.note];
-                const posture::Place tip = posture::tipAt((int) f, open[i], yaw);
-                const posture::Ease e = posture::easeOf((int) f);
-                const double ideal = n.x - tip.x;
-                line.pull(i, ideal, a.hold > 0.0f ? 0.30 : 0.16 * a.soon);
-                const float back = n.black ? 3.55f : 5.95f, front = n.black ? 1.9f : 4.1f; // the key's part that is played
-                const double nearest = back - tip.z, farthest = front - tip.z;
-                deep.pull(i, std::clamp<double>(posture::kKnuckleZ, farthest, nearest), a.hold > 0.0f ? 0.30 : 0.16 * a.soon);
-                if (a.hold > 0.0f) {
-                    const double now = std::fabs(timeOf(i) - n.start) < 0.08 ? 60.0 : 12.0;
-                    const double off = (double) xs[i] - ideal; // the key is that much toward the thumb
-                    if (off > e.inward)
-                        line.pull(i, ideal + e.inward, now);
-                    else if (-off > e.outward)
-                        line.pull(i, ideal - e.outward, now);
-                    if (zs[i] > nearest + e.along)
-                        deep.pull(i, nearest + e.along, now);
-                    else if (zs[i] < farthest - e.along)
-                        deep.pull(i, farthest - e.along, now);
-                }
-            }
-        }
-        // Nothing to play: it stays where it is, and leaves in time for what comes.
-        for (std::size_t c = 0; c < chords.size(); ++c) {
-            const double from = chords[c].end, until = c + 1 < chords.size() ? chords[c + 1].start : timeOf(count - 1);
-            const double travel = c + 1 < chords.size() ? 0.35 + 0.03 * std::min(20.0f, std::fabs(chords[c + 1].x - chords[c].x)) : 0.0;
-            for (std::size_t i = indexOf(from), last = indexOf(until - travel), k = i; i < last; ++i) {
-                line.pull(i, xs[k], 0.05);
-                deep.pull(i, mix(zs[k], posture::kKnuckleZ, 0.5f), 0.05);
-            }
-            if (c + 1 < chords.size() && until - from > travel) // there a little before it plays
-                for (std::size_t i = indexOf(until - 0.14), k = indexOf(until); i < k; ++i) {
-                    line.pull(i, xs[k], 0.10);
-                    deep.pull(i, zs[k], 0.10);
-                }
-        }
-        for (std::size_t i = 0, k = indexOf(done.front().start); i < k; ++i)
-            line.pull(i, xs[k], 0.05);
-        line.solve(0.085, xs);
-        deep.solve(0.095, zs);
-    }
-
-    // Where each finger lands, and its way from one key to the next as the hand carries it.
-    for (Fingered& n : done) {
-        const std::size_t i = indexOf(n.start + 0.02);
-        const posture::Place tip = posture::tipAt(n.finger, open[i], posture::yawAt(xs[i], open[i], side)), key = posture::onKey(n.key, side, { xs[i] + tip.x, zs[i] + tip.z });
-        n.x = key.x;
-        n.z = key.z;
-    }
-    std::array<std::vector<float>, 5> tx, tz;
-    std::array<std::vector<float>, 5> aside; // how far from its place under the hand a key takes a finger
-    for (int pass = 0; pass < 4; ++pass)
-        for (std::size_t f = 0; f < 5; ++f) {
-            line.clear();
-            deep.clear();
-            for (std::size_t i = 0; i < count; ++i) {
-                const float yaw = posture::yawAt(xs[i], open[i], side);
-                const posture::Place rest = posture::tipAt((int) f, open[i], yaw);
-                const At& a = at[f][i];
-                // One that plays nothing does not stay as spread as those that do.
-                const posture::Place loose = posture::tipAt((int) f, std::min(open[i], 1.0f + 0.40f * (open[i] - 1.0f)), yaw);
-                float x = loose.x;
-                double w = 0.05;
-                if (pass > 0) { // its neighbours take it along a little, and it keeps off them
-                    float along = 0, sum = 0;
-                    for (std::size_t o = f == 0 ? 5 : std::max<std::size_t>(1, f - 1); o < 5 && o <= f + 1; ++o)
-                        if (o != f && at[o][i].hold > 0.0f) {
-                            along += 0.55f * aside[o][i];
-                            sum += 1.0f;
-                        }
-                    x += sum > 0.0f ? along / sum : 0.0f;
-                    const float least = f > 1 ? tx[f - 1][i] + 0.74f : -99.0f, most = f > 0 && f < 4 ? tx[f + 1][i] - 0.74f : 99.0f;
-                    if (least > most) { // no room for it: halfway
-                        x = 0.5f * (least + most);
-                        w = 2.0;
-                    } else if (x < least || x > most) {
-                        x = std::clamp(x, least, most);
-                        w = 2.0;
-                    }
-                }
-                if (a.note >= 0) {
-                    const Fingered& n = done[(std::size_t) a.note];
-                    const double k = a.hold > 0.0f ? 150.0 : 0.6 * a.soon;
-                    double kx = n.x - xs[i], kz = n.z - zs[i];
-                    if (a.hold <= 0.0f) { // before it plays, no farther than it goes at ease: the hand brings it there
-                        const posture::Ease e = posture::easeOf((int) f);
-                        kx = std::clamp<double>(kx, rest.x - 0.8 * e.inward, rest.x + (f == 0 ? 0.6 : 0.8) * e.outward);
-                        kz = std::clamp<double>(kz, rest.z - e.along, rest.z + e.along);
-                    }
-                    line.pull(i, kx, k);
-                    deep.pull(i, kz, k);
-                }
-                if (a.hold <= 0.0f) {
-                    line.pull(i, x, w);
-                    deep.pull(i, loose.z, 0.05);
-                }
-            }
-            line.solve(0.055, tx[f]);
-            deep.solve(0.055, tz[f]);
-            aside[f].resize(count);
-            for (std::size_t i = 0; i < count; ++i)
-                aside[f][i] = tx[f][i] - posture::tipAt((int) f, std::min(open[i], 1.0f + 0.40f * (open[i] - 1.0f)), posture::yawAt(xs[i], open[i], side)).x;
-        }
-
-    // Carried far, the hand flies: the faster, the higher.
-    std::vector<float> lift;
-    line.clear();
-    for (std::size_t i = 0; i < count; ++i) {
-        const std::size_t p = i > 0 ? i - 1 : 0, q = std::min(i + 1, count - 1);
-        const float speed = (xs[q] - xs[p]) / (float) ((double) (q - p) * kStep);
-        line.pull(i, 1.15f * (1.0f - std::exp(-speed * speed / (38.0f * 38.0f))), 1.0);
-    }
-    line.solve(0.035, lift);
-    // And it is as high as the keys it plays: low over the black ones, its fingers would be folded up.
-    std::vector<float> above;
-    line.clear();
-    for (std::size_t i = 0; i < count; ++i)
-        for (std::size_t f = 0; f < 5; ++f)
-            if (const At& a = at[f][i]; a.note >= 0)
-                line.pull(i, done[(std::size_t) a.note].black ? kOverBlack : 0.0f, a.hold > 0.0f ? 0.30 : 0.16 * a.soon);
-    line.solve(0.11, above);
-
-    moments.resize(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        Moment& m = moments[i];
-        m.x = xs[i];
-        m.z = zs[i];
-        m.open = open[i];
-        m.lift = std::max(0.0f, lift[i]);
-        m.above = std::clamp(above[i], 0.0f, kOverBlack);
-        for (std::size_t f = 0; f < 5; ++f)
-            m.tips[f] = { tx[f][i], tz[f][i] };
-    }
+    Making m;
+    begin(m);
+    for (int pass = 0; pass < kPasses; ++pass)
+        glide(m, pass);
+    finish(m);
 }
 
-HandPlan::Moment HandPlan::reach(double now) const
+/// How high a flight is at an instant: it leaves the keys gently, stays up while there is time, and falls onto the next ones.
+float HandPlan::flying(const Flight& f, double t) noexcept
 {
-    // The fingers' last notes place the hand: those held firmly, those let go less and less.
-    Moment m;
-    float x[5] {}, weight[5] {};
-    int finger[5] {}, n = 0;
-    double newest = -1e18;
-    for (const auto& own : byFinger)
-        if (!own.empty())
-            newest = std::max(newest, done[own.back()].start);
-    for (std::size_t f = 0; f < 5; ++f) {
-        if (byFinger[f].empty())
-            continue;
-        const Fingered& k = done[byFinger[f].back()];
-        const bool held = k.end < k.start || k.end > now;
-        x[n] = k.x;
-        finger[n] = (int) f;
-        weight[n++] = newest - k.start < kChord ? 1.0f : (held ? 0.6f : 0.12f * (float) std::exp(-(now - k.end) / 0.5)) * (newest - k.start > 1.0 ? 0.3f : 1.0f);
-    }
-    const posture::Fit shape = posture::fit(x, finger, weight, n, side);
-    m.x = shape.x;
-    m.open = shape.open;
-    const float yaw = posture::yawAt(m.x, m.open, side);
-    float near = 99.0f, far = -99.0f, blacks = 0.0f, all = 0.0f;
-    for (int i = 0; i < n; ++i) {
-        all += weight[i];
-        blacks += done[byFinger[(std::size_t) finger[i]].back()].black ? weight[i] : 0.0f;
-    }
-    m.above = all > 0.0f ? kOverBlack * blacks / all : 0.0f;
-    for (int pass = 0; pass < 2; ++pass)
-        for (int i = 0; i < n; ++i) { // within the reach of the keys struck last
-            if (weight[i] < 0.55f || (pass == 0) == (weight[i] >= 1.0f))
-                continue;
-            const posture::Place tip = posture::tipAt(finger[i], m.open, yaw);
-            const posture::Ease e = posture::easeOf(finger[i]);
-            m.x = std::clamp(m.x, x[i] - tip.x - e.outward, x[i] - tip.x + e.inward);
-            const bool black = done[byFinger[(std::size_t) finger[i]].back()].black;
-            near = std::min(near, (black ? 3.55f : 5.95f) - tip.z);
-            far = std::max(far, (black ? 1.9f : 4.1f) - tip.z);
-        }
-    m.z = std::min(std::max(posture::kKnuckleZ, far), near);
-    for (std::size_t f = 0; f < 5; ++f) {
-        const posture::Place tip = posture::tipAt((int) f, m.open, yaw);
-        m.tips[f] = { tip.x, tip.z };
-        if (byFinger[f].empty())
-            continue;
-        const Fingered& k = done[byFinger[f].back()];
-        const float w = k.end < k.start ? 1.0f : 1.0f - ease((float) (now - k.end) / 0.12f);
-        const posture::Place key = posture::onKey(k.key, side, { m.x + tip.x, m.z + tip.z });
-        m.tips[f] = { mix(tip.x, key.x - m.x, w), mix(tip.z, key.z - m.z, w) };
-    }
-    return m;
+    const auto time = (float) (f.to - f.from), at = (float) (t - f.from);
+    if (at <= 0.0f || at >= time)
+        return 0.0f;
+    const float rise = std::min(0.60f * time, 0.26f), fall = std::min(0.40f * time, 0.16f), down = std::max(0.0f, (at - time + fall) / fall);
+    return f.height * ease(at / rise) * (1.0f - down * down);
 }
 
-HandPlan::Aim HandPlan::at(double now, double rate) const
+HandPlan::Moment HandPlan::momentAt(double now) const
 {
-    if (done.empty()) {
-        Aim none;
-        none.age.fill(100.0f);
-        return none;
-    }
-    if (moments.empty())
-        return aimOf(reach(now), now, rate);
     // Between two moments, a curve through those about them.
     const double p = std::clamp((now - origin) / kStep, 0.0, (double) (moments.size() - 1));
     const auto i = std::min((std::size_t) p, moments.size() - 2);
@@ -497,17 +946,28 @@ HandPlan::Aim HandPlan::at(double now, double rate) const
     const Moment& c = moments[i + 1];
     const Moment& d = moments[std::min(i + 2, moments.size() - 1)];
     const float wa = 0.5f * u * (u * (2.0f - u) - 1.0f), wb = 0.5f * (u * u * (3.0f * u - 5.0f) + 2.0f), wc = 0.5f * u * (u * (4.0f - 3.0f * u) + 1.0f), wd = 0.5f * u * u * (u - 1.0f);
-    const auto between = [&](float va, float vb, float vc, float vd) { return wa * va + wb * vb + wc * vc + wd * vd; };
+    const auto between = [&](auto of) { return wa * of(a) + wb * of(b) + wc * of(c) + wd * of(d); };
     Moment m;
-    m.x = between(a.x, b.x, c.x, d.x);
-    m.z = between(a.z, b.z, c.z, d.z);
-    m.open = between(a.open, b.open, c.open, d.open);
-    m.lift = std::max(0.0f, between(a.lift, b.lift, c.lift, d.lift));
-    m.above = between(a.above, b.above, c.above, d.above);
+    m.x = between([](const Moment& k) { return k.x; });
+    m.z = between([](const Moment& k) { return k.z; });
+    m.yaw = between([](const Moment& k) { return k.yaw; });
+    m.open = between([](const Moment& k) { return k.open; });
+    m.level = between([](const Moment& k) { return k.level; });
+    m.roll = between([](const Moment& k) { return k.roll; });
+    m.over = between([](const Moment& k) { return k.over; });
+    m.elbow = between([](const Moment& k) { return k.elbow; });
     for (std::size_t f = 0; f < 5; ++f)
-        for (std::size_t k = 0; k < 2; ++k)
-            m.tips[f][k] = between(a.tips[f][k], b.tips[f][k], c.tips[f][k], d.tips[f][k]);
-    return aimOf(m, now, rate);
+        m.fingers[f] = { between([f](const Moment& k) { return k.fingers[f].aside; }), between([f](const Moment& k) { return k.fingers[f].length; }) };
+    return m;
+}
+
+HandPlan::Aim HandPlan::at(double now, double rate) const
+{
+    if (!done.empty())
+        return aimOf(moments.empty() ? reach(now) : momentAt(now), now, rate);
+    Aim none;
+    none.age.fill(100.0f);
+    return none;
 }
 
 HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
@@ -515,10 +975,6 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
     Aim a;
     a.age.fill(100.0f);
     rate = std::max(0.05, rate);
-    a.x = m.x;
-    a.z = m.z;
-    a.open = m.open;
-    a.y = posture::kKnuckleHeight - 0.40f * std::max(0.0f, a.open - 1.0f) + m.above + m.lift;
 
     // It is there from a little before its first note until a little after its last.
     double latest = done.back().start;
@@ -529,48 +985,191 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
         }
     a.presence = ease((float) ((now - done.front().start) / rate + 2.0) / 1.2f) * (1.0f - ease((float) ((now - latest) / rate - 2.5) / 1.2f));
 
+    // In the air between two strokes: the whole arm when there is time, its wrist first; in a hurry, the hand alone, from the
+    // wrist.
+    float lift = m.lift, wrist = m.lift, landed = 0.0f;
+    const auto next = std::upper_bound(flights.begin(), flights.end(), now, [](double t, const Flight& f) { return t < f.from; });
+    for (auto it = next - flights.begin() >= 2 ? next - 2 : flights.begin(); it != flights.end() && it <= next; ++it) {
+        const float whole = ease((float) (it->to - it->from - 0.12) / 0.35f);
+        lift += flying(*it, now);
+        wrist += mix(0.25f, 1.08f, whole) * flying(*it, now + 0.055 * whole);
+        if (const auto since = (float) ((now - it->to) / rate); since > 0.0f && since < 0.6f) // it lands with its weight
+            landed = std::max(landed, std::min(0.13f, 0.22f * it->height) * since / 0.05f * std::exp(1.0f - since / 0.05f));
+    }
+    // And the hand gives a little with each strike.
+    float give = 0.0f;
+    for (const auto& own : byFinger) {
+        const auto after = std::upper_bound(own.begin(), own.end(), now, [&](double t, std::size_t k) { return t < done[k].start; });
+        if (after == own.begin())
+            continue;
+        const Fingered& n = done[*(after - 1)];
+        const auto since = (float) ((now - n.start) / rate) / 0.055f;
+        give += since < 12.0f ? (0.025f + 0.075f * n.strength) * since * std::exp(1.0f - since) : 0.0f;
+    }
+    give = 0.17f * (1.0f - std::exp(-give / 0.17f)) + landed;
+
+    posture::Pose& p = a.pose;
+    p.x = m.x;
+    p.z = m.z;
+    p.yaw = m.yaw;
+    p.open = m.open;
+    p.roll = m.roll;
+    p.y = posture::kKnuckleHeight - 0.40f * std::max(0.0f, m.open - 1.0f) + m.level + lift - give;
+    p.pitch = posture::kSlope - (m.over > 0.0f ? 0.20f : 0.04f) * m.over + (lift - wrist + 0.6f * give) / posture::wristOf().z;
+
     // The fingers' rise and fall.
-    for (std::size_t f = 0; f < 5; ++f) {
-        const auto& own = byFinger[f];
-        const float x = m.x + m.tips[f][0], z = m.z + m.tips[f][1];
-        const float hover = kHover + kTipFlesh[f] + 0.40f * ease((4.6f - z) / 0.7f) + 0.65f * m.lift; // (over the black keys, higher)
-        float y = hover;
-        const auto next = std::upper_bound(own.begin(), own.end(), now, [&](double t, std::size_t k) { return t < done[k].start; });
-        const auto from = next - own.begin() >= 2 ? next - 2 : own.begin(), until = own.end() - next >= 2 ? next + 2 : own.end();
+    std::array<float, 5> rest {}, touches {};
+    for (int f = 0; f < 5; ++f) {
+        constexpr float kHover[5] = { 0.16f, 0.27f, 0.30f, 0.33f, 0.36f }; // the thumb stays by the keys, the outer fingers float
+        const auto o = (std::size_t) f;
+        const auto& own = byFinger[o];
+        const float hover = kTipFlesh[o] + kHover[o] + 0.35f * std::max(0.0f, m.level) + (f == 0 ? 0.90f : 0.55f) * std::max(0.0f, m.over) + lift + 0.7f * std::max(0.0f, lift - wrist);
+        const auto after = std::upper_bound(own.begin(), own.end(), now, [&](double t, std::size_t k) { return t < done[k].start; });
+        const auto from = after - own.begin() >= 2 ? after - 2 : own.begin(), until = own.end() - after >= 2 ? after + 2 : own.end();
+        const auto roomBefore = [&](auto it) { return it == own.begin() ? 1.0f : (float) ((done[*it].start - done[*(it - 1)].end) / rate); };
+        const auto roomAfter = [&](auto it) { return it + 1 == own.end() ? 1.0f : (float) ((done[*(it + 1)].start - done[*it].end) / rate); };
+        // Free, it hangs from the hand: higher over the black keys; lifted a little before it falls, the higher the louder,
+        // as time allows.
+        const float depth = posture::tipAt(f, p, m.fingers[o], hover).z;
+        rest[o] = hover + 0.36f * ease((4.55f - depth) / 0.7f) * (1.0f - clamp01(m.level / kOverBlack));
+        float high = rest[o];
+        for (auto it = after; it != until; ++it) {
+            const auto age = (float) ((now - done[*it].start) / rate);
+            high = std::max(high, rest[o] + (0.06f + 0.34f * done[*it].strength) * ease((age + 0.27f) / 0.16f) * ease((-age - 0.018f) / 0.08f) * clamp01(roomBefore(it) / 0.22f));
+        }
+        Vec3 tip = posture::tipAt(f, p, m.fingers[o], high);
         for (auto it = from; it != until; ++it) {
             const Fingered& n = done[*it];
-            const float age = (float) ((now - n.start) / rate), over = n.end < n.start ? -1.0f : (float) ((now - n.end) / rate);
-            const float room = it == own.begin() ? 1.0f : (float) ((n.start - done[*(it - 1)].end) / rate);
-            const float fall = std::min(ease((age + 0.022f) / 0.034f), 1.0f - ease(over / 0.09f)); // as the key's (scene.cpp)
-            const float surface = (n.black ? kBlackTop : 0.0f) - (n.black ? 0.30f : 0.40f) * fall * z / kKeyLength + 0.94f * kTipFlesh[f];
-            const float touch = std::min(ease((age + 0.10f) / 0.078f), 1.0f - ease((over - 0.01f) / 0.15f));
-            // Lifted a little before it falls, the higher the louder.
-            const float swing = ease((age + 0.24f) / 0.13f) * ease((-age - 0.015f) / 0.095f);
-            y = std::max(y, hover + (0.10f + 0.42f * n.strength) * swing * std::min(1.0f, room / 0.20f));
-            y = mix(y, surface, clamp01(touch));
-            a.pressed[f] = std::max(a.pressed[f], fall);
-            a.holds[f] = std::max(a.holds[f], clamp01(touch));
+            const auto age = (float) ((now - n.start) / rate), over = n.end < n.start ? -1.0f : (float) ((now - n.end) / rate);
+            const float fall = std::min(ease((age + 0.022f) / 0.034f), 1.0f - ease(over / std::clamp(0.7f * roomAfter(it), 0.03f, 0.09f))); // as the key's (scene.cpp)
+            const float surface = (n.black ? kBlackTop : 0.0f) - (n.black ? 0.30f : 0.40f) * fall * n.z / kKeyLength + 0.94f * kTipFlesh[o];
+            const float drop = std::clamp(0.45f * roomBefore(it), 0.024f, 0.070f), rise = std::clamp(0.55f * roomAfter(it), 0.030f, 0.16f);
+            const float touch = std::min(ease((age + 0.020f + drop) / drop), 1.0f - ease(over / rise));
+            // (as soon as it leaves the key, the hand takes it along)
+            const float there = std::min(ease((age + 0.020f + std::min(drop, 0.045f)) / std::min(drop, 0.045f)), 1.0f - ease(over / std::min(rise, 0.045f)));
+            tip = { mix(tip.x, n.x, there), mix(tip.y, surface, touch), mix(tip.z, n.z, there) };
+            touches[o] = std::max(touches[o], touch);
+            a.pressed[o] = std::max(a.pressed[o], fall);
+            a.holds[o] = std::max(a.holds[o], touch);
             if (age >= 0.0f) {
                 const float glow = (0.30f + 0.70f * std::exp(-age / 0.7f)) * (over < 0.0f ? 1.0f : std::exp(-over / 0.14f)) * (0.45f + 0.55f * n.strength);
-                a.lit[f] = std::max(a.lit[f], glow);
-                a.age[f] = std::min(a.age[f], age);
+                a.lit[o] = std::max(a.lit[o], glow);
+                a.age[o] = std::min(a.age[o], age);
             }
         }
-        a.tips[f] = { x, y, z };
+        a.tips[o] = tip;
     }
-    // The wrist gives a little with each strike.
-    float give = 0.0f;
+    // No finger moves quite alone: its neighbours go a little of the way with it.
+    const auto alone = a.tips;
+    for (std::size_t f = 1; f < 5; ++f) {
+        float along = 0.0f;
+        for (std::size_t o = std::max<std::size_t>(1, f - 1); o <= std::min<std::size_t>(4, f + 1); ++o)
+            along += o != f ? 0.16f * (alone[o].y - rest[o]) : 0.0f;
+        a.tips[f].y += (1.0f - touches[f]) * std::max(along, -0.10f);
+    }
+    const auto asked = a.tips;
+    settle(p, a.tips, touches);
     for (std::size_t f = 0; f < 5; ++f)
-        give += a.age[f] < 1.0f ? 0.09f * a.lit[f] * std::exp(-a.age[f] / 0.16f) * ease(a.age[f] / 0.06f) : 0.0f;
-    a.y -= std::min(give, 0.24f);
+        a.missing = std::max(a.missing, touches[f] * std::hypot(a.tips[f].x - asked[f].x, a.tips[f].z - asked[f].z));
     // x as the scene's again.
-    a.x *= (float) side;
+    p.x *= (float) side;
+    a.elbow = (float) side * m.elbow;
+    a.over = m.over;
     for (Vec3& t : a.tips)
         t.x *= (float) side;
     return a;
 }
 
 // --- Live ---------------------------------------------------------------------------------------------------------------
+
+HandPlan::Moment HandPlan::reach(double now, const Way& beside) const
+{
+    // The last chord places the hand; the notes before it, held or let go a moment ago, as long as they are near: under five
+    // fingers it stays where it is, and it leaves at once for what is out of their reach.
+    double newest = -1e18, left = -1e18;
+    for (const auto& own : byFinger)
+        if (!own.empty()) {
+            const Fingered& n = done[own.back()];
+            newest = std::max(newest, n.start);
+            left = std::max(left, n.end < n.start ? now : n.end);
+        }
+    const auto handOf = [&](std::size_t f) {
+        const Fingered& n = done[byFinger[f].back()];
+        return n.x - posture::knuckleOf((int) f, 1.0f).x - farOf((int) f, 1.0) * std::sin(posture::restOf((int) f, 1.0f).aside);
+    };
+    std::array<double, 5> weight {};
+    double all = 0.0, x = 0.0;
+    for (std::size_t f = 0; f < 5; ++f)
+        if (!byFinger[f].empty() && newest - done[byFinger[f].back()].start < kChord) {
+            weight[f] = 1.0;
+            x += handOf(f);
+            all += 1.0;
+        }
+    x /= std::max(1.0, all);
+    double blacks = 0.0;
+    all = 0.0;
+    for (std::size_t f = 0; f < 5; ++f) {
+        if (byFinger[f].empty())
+            continue;
+        const Fingered& n = done[byFinger[f].back()];
+        const bool held = n.end < n.start || n.end > now;
+        if (weight[f] <= 0.0 && std::fabs(handOf(f) - x) < 3.0)
+            weight[f] = held ? 0.6 : 0.35 * std::exp(-(now - n.end) / 0.4);
+        blacks += n.black ? weight[f] : 0.0;
+        all += weight[f];
+    }
+    const float level = all > 0.0 ? kOverBlack * (float) (blacks / all) : 0.0f;
+    std::array<Under, 5> keys {};
+    for (std::size_t f = 0; f < 5; ++f)
+        if (weight[f] > 0.0) {
+            const Fingered& n = done[byFinger[f].back()];
+            keys[f] = { n.x, n.z, level - (n.black ? kBlackTop : 0.0f), weight[f], n.black }; // (once there, it stays)
+        }
+    const Arm arm = restOver(keys, side, beside);
+    Moment m;
+    m.level = level;
+    const posture::Pose pose = poseOf(arm, level);
+    m.x = pose.x;
+    m.z = pose.z;
+    m.yaw = pose.yaw;
+    m.open = pose.open;
+    m.roll = 0.07f;
+    m.elbow = posture::elbowOf(pose.x, pose.yaw, side);
+    m.lift = 0.30f * ease((float) (now - left) / 0.22f); // nothing held: it rises, and waits
+    for (int f = 0; f < 5; ++f) {
+        const auto o = (std::size_t) f;
+        m.fingers[o] = posture::restOf(f, 1.0f + 0.45f * (pose.open - 1.0f));
+        if (byFinger[o].empty() || weight[o] <= 0.0)
+            continue;
+        const Fingered& n = done[byFinger[o].back()];
+        const auto z = (float) keys[o].depth(f, arm);
+        const float w = n.end < n.start ? 1.0f : 1.0f - ease((float) (now - n.end) / 0.12f);
+        const Vec3 tip = posture::tipAt(f, pose, posture::restOf(f, pose.open), 0.2f);
+        const posture::Reach there = posture::reachOf(f, pose, { acrossKey(n.key, side, tip.x, z), (n.black ? kBlackTop : 0.0f) + 0.94f * kTipFlesh[o], z });
+        m.fingers[o] = { mix(m.fingers[o].aside, there.aside, w), mix(m.fingers[o].length, there.length, w) };
+    }
+    return m;
+}
+
+/// Where the notes from `first` on are struck on their keys (live: once for all, as they are).
+void HandPlan::land(std::size_t first)
+{
+    if (first >= done.size())
+        return;
+    const Moment m = reach(done[first].start);
+    posture::Pose pose;
+    pose.x = m.x;
+    pose.z = m.z;
+    pose.yaw = m.yaw;
+    pose.open = m.open;
+    pose.y = posture::kKnuckleHeight - 0.40f * std::max(0.0f, m.open - 1.0f) + m.level;
+    for (std::size_t i = first; i < done.size(); ++i) {
+        const Vec3 tip = posture::tipAt(done[i].finger, pose, m.fingers[done[i].finger], (done[i].black ? kBlackTop : 0.0f) + 0.94f * kTipFlesh[done[i].finger]);
+        const auto which = (std::uint32_t) (done[i].key + 128.0 * std::fmod(std::fabs(done[i].start) * 100.0, 1000.0));
+        done[i].z = std::clamp(tip.z + 0.09f * chance(which, 1), 1.3f, done[i].black ? 3.78f : 5.98f);
+        done[i].x = acrossKey(done[i].key, side, tip.x + 0.06f * chance(which, 2), done[i].z);
+    }
+}
 
 void LiveHand::reset()
 {
@@ -588,162 +1187,391 @@ void LiveHand::follow(const std::vector<Note>& notes)
         if (n.start > seen)
             fresh.push_back(n);
         else if (n.end >= n.start)
-            plan.release(n.key, n.end);
+            plan.release(n.key, n.start, n.end);
     }
     for (std::size_t i = 0; i < fresh.size();) {
         std::size_t j = i;
         while (j < fresh.size() && fresh[j].start - fresh[i].start < kChord)
             ++j;
-        plan.add(fresh.data() + i, (int) (j - i));
+        plan.add(fresh.data() + i, (int) (j - i), plan.besideAt(notes, fresh[i].start));
         seen = std::max(seen, fresh[j - 1].start);
         i = j;
     }
 }
 
-HandPlan::Aim LiveHand::at(double now, double dt)
+HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
 {
-    const HandPlan::Aim to = plan.at(now);
-    if (!begun || shown.presence <= 0.001f || dt > 0.5) {
-        shown = to;
-        speed.fill(0.0f);
-        begun = !plan.empty();
-        return shown;
+    if (plan.empty()) {
+        begun = false;
+        return shown = plan.at(now);
     }
-    // Each follows as a weight on a spring that does not swing back: it starts and stops without a jerk, and carries its
-    // speed from one note to the next. A finger with a key to press is the quickest.
+    // Each thing follows as a weight on a spring that does not swing back: it starts and stops without a jerk, and carries
+    // its speed from one note to the next. A finger with a key to press is the quickest.
     const auto step = (float) dt;
     const auto spring = [&](float& at, float goal, float& v, float quick) {
         const float d = at - goal, k = (v + quick * d) * step, e = std::exp(-quick * step);
         v = (v - quick * k) * e;
         at = goal + (d + k) * e;
     };
-    HandPlan::Aim a = to;
-    a.x = shown.x;
-    a.y = shown.y;
-    a.z = shown.z;
-    a.open = shown.open;
-    spring(a.x, to.x, speed[0], 30.0f);
-    spring(a.y, to.y, speed[1], 30.0f);
-    spring(a.z, to.z, speed[2], 26.0f);
-    spring(a.open, to.open, speed[3], 26.0f);
-    for (std::size_t f = 0; f < 5; ++f) { // (from the hand: carried along with it)
-        const float quick = mix(24.0f, 75.0f, to.holds[f]);
-        float x = shown.tips[f].x - shown.x, z = shown.tips[f].z - shown.z;
-        // On its key while the hand still comes.
-        const float gx = mix(to.tips[f].x - to.x, to.tips[f].x - a.x, to.holds[f]), gz = mix(to.tips[f].z - to.z, to.tips[f].z - a.z, to.holds[f]);
-        spring(x, gx, speed[4 + 2 * f], quick);
-        spring(z, gz, speed[5 + 2 * f], quick);
-        a.tips[f] = { a.x + x, mix(shown.tips[f].y, to.tips[f].y, 1.0f - std::exp(-step / 0.014f)), a.z + z };
+    const HandPlan::Way& way = meeting.ways[hand == Hand::right ? 1 : 0];
+    const float over = way.over;
+    HandPlan::Moment to = wished = plan.reach(now);
+    if (way.firm > 0.0f)
+        to = plan.reach(now, way);
+    to.over = over;
+    if (const auto& thumb = plan.byFinger[0]; thumb.empty() || (plan.done[thumb.back()].end >= plan.done[thumb.back()].start && plan.done[thumb.back()].end < now - 0.1))
+    { // (it keeps out of the other hand)
+        posture::Pose is;
+        is.x = begun ? moment.x : to.x;
+        is.yaw = begun ? moment.yaw : to.yaw;
+        is.open = begun ? moment.open : to.open;
+        is.y = posture::kKnuckleHeight;
+        to.fingers[0].aside = std::max(to.fingers[0].aside + 0.50f * std::fabs(over), way.room > -900.0f ? tuckedIn(is, to.fingers[0].length, way.room) : -9.0f);
     }
-    a.presence = shown.presence + std::clamp(to.presence - shown.presence, -(float) dt / 0.8f, (float) dt / 0.35f);
+    to.level += upFor(over);
+    to.z += inFor(over);
+    if (!begun || shown.presence <= 0.001f || dt > 0.5) {
+        moment = to;
+        speed.fill(0.0f);
+        begun = true;
+        return shown = plan.aimOf(moment, now, 1.0);
+    }
+    // Far from where it plays, it hurries there, over the keys; near, its fingers are there before it, and it takes its time.
+    const float far = std::fabs(to.x - moment.x);
+    to.lift = std::max(to.lift, 0.55f * ease((far - 0.8f) / 4.0f));
+    constexpr int kParts = 8;
+    // (where a finger cannot be on its key yet for want of the hand, it does not take its time)
+    const float wanted = ease((shown.missing - 0.10f) / 0.45f);
+    const float quick = 20.0f + std::max(std::clamp(5.0f * (far - 0.8f), 0.0f, 14.0f), 20.0f * wanted), part = step / (float) kParts;
+    for (int i = 0; i < kParts; ++i) { // (no arm starts at more than some 50 m/s^2, whatever the hurry)
+        const float d = to.x - moment.x;
+        float a = quick * quick * d - 2.0f * quick * speed[0];
+        if (a * d > 0.0f)
+            a = std::clamp(a, -kHurry, kHurry);
+        speed[0] += a * part;
+        moment.x += speed[0] * part;
+    }
+    // (the elbow comes after, and as long as it is behind the hand points where the forearm does)
+    const float behind = posture::yawFrom(moment.elbow, moment.x) - posture::yawFrom(posture::elbowOf(moment.x, to.yaw, hand == Hand::right ? 1 : -1), moment.x);
+    spring(moment.z, to.z, speed[1], 20.0f + 18.0f * wanted);
+    spring(moment.yaw, to.yaw + behind * (1.0f - 0.7f * wanted), speed[2], 22.0f + 8.0f * wanted);
+    spring(moment.open, to.open, speed[3], 26.0f + 14.0f * wanted);
+    spring(moment.level, to.level, speed[4], 26.0f);
+    spring(moment.lift, to.lift, speed[5], to.lift < moment.lift ? 60.0f : 34.0f); // (it falls faster than it rises)
+    moment.over += (to.over - moment.over) * (1.0f - std::exp(-12.0f * step));
+    moment.roll = to.roll;
+    // (heavy, but no wrist bends for it as far as a hand can go, and in a leap the whole arm goes: then it comes along)
+    const float bent = moment.yaw - posture::forearmAt(moment.elbow, moment.x);
+    spring(moment.elbow, to.elbow, speed[26], 10.0f + 18.0f * ease((std::fabs(bent) - 0.22f) / 0.30f) + 20.0f * wanted);
+    for (std::size_t f = 0; f < 5; ++f) {
+        spring(moment.fingers[f].aside, to.fingers[f].aside, speed[6 + 2 * f], 34.0f);
+        spring(moment.fingers[f].length, to.fingers[f].length, speed[7 + 2 * f], 34.0f);
+    }
+    HandPlan::Aim a = plan.aimOf(moment, now, 1.0);
+    const float carried[2] = { a.pose.x - shown.pose.x, a.pose.z - shown.pose.z };
+    for (std::size_t f = 0; f < 5; ++f) { // (nobody told it what was coming: a finger is on its key in two or three pictures)
+        const Vec3 goal = a.tips[f];
+        Vec3 tip { shown.tips[f].x + carried[0], shown.tips[f].y, shown.tips[f].z + carried[1] };
+        const float quick = mix(38.0f, 80.0f, a.holds[f]);
+        spring(tip.x, goal.x, speed[16 + 2 * f], quick);
+        spring(tip.z, goal.z, speed[17 + 2 * f], quick);
+        tip.y = mix(tip.y, goal.y, 1.0f - std::exp(-step / (goal.y < tip.y ? 0.013f : 0.030f)));
+        a.tips[f] = tip;
+    }
+    const float side = hand == Hand::right ? 1.0f : -1.0f;
+    posture::Pose own = a.pose; // (as the hand sees it)
+    own.x *= side;
+    for (Vec3& t : a.tips)
+        t.x *= side;
+    settle(own, a.tips, a.holds);
+    for (Vec3& t : a.tips)
+        t.x *= side;
+    a.presence = shown.presence + std::clamp(a.presence - shown.presence, -(float) dt / 0.8f, (float) dt / 0.35f);
     return shown = a;
 }
 
-// --- Which hand ---------------------------------------------------------------------------------------------------------
+// --- Two hands ----------------------------------------------------------------------------------------------------------
+//
+// Two hands are never one on the other: each stays on its side, and reaches with its thumb or its index what it plays near
+// the other. So what is asked of them is some room between their palms. Where they are written crossed, for long enough, one
+// goes over to the other's side, and there they are side by side again.
 
-void shareOut(std::vector<Note>& notes, const std::vector<bool>& given)
+namespace {
+constexpr float kApart = 3.2f;  // between the middle knuckles of two hands side by side, their thumbs along them
+constexpr float kThumbs = 0.62f; // between the tips of two thumbs that touch
+
+/// The same, when one of them rests for so long (seconds): it does not stay in the other's way.
+float roomFor(const std::array<double, 2>& rests)
 {
-    constexpr std::size_t kBeam = 48;
-    struct Side { float at; double when; std::array<std::pair<int, double>, 5> held; }; // held: a key and its end
-    struct State { Side hands[2]; double cost = 0; int parent = -1, lower = 0; }; // lower: how many of the chord's keys go left
-    struct Chord { std::vector<std::size_t> notes; bool free = false; };          // by height
-    std::vector<Chord> chords;
-    for (std::size_t i = 0; i < notes.size();) {
-        Chord c;
-        for (const double start = notes[i].start; i < notes.size() && notes[i].start - start < kChord; ++i) {
-            c.notes.push_back(i);
-            c.free = c.free || !given[i];
+    if ((rests[0] > 0.0) == (rests[1] > 0.0))
+        return kApart;
+    return kApart + 0.8f + 1.4f * ease((float) (std::max(rests[0], rests[1]) - 0.6) / 0.8f);
+}
+
+float thumbSideOf(const posture::Pose& pose, const std::array<posture::Reach, 5>& fingers)
+{
+    float least = std::min(posture::rootOf(0, pose).x, posture::rootOf(1, pose).x);
+    for (int f = 0; f < 5; ++f)
+        least = std::min(least, posture::tipAt(f, pose, fingers[(std::size_t) f], kTipFlesh[(std::size_t) f]).x);
+    return least;
+}
+} // namespace
+
+/// How long is the rest it is in, from the last key let go to the next one struck (0: it plays).
+double HandPlan::restAt(double now) const
+{
+    double from = -1e18, to = 1e18;
+    for (const auto& own : byFinger) {
+        const auto after = std::upper_bound(own.begin(), own.end(), now, [&](double t, std::size_t k) { return t < done[k].start; });
+        if (after != own.end())
+            to = std::min(to, done[*after].start);
+        if (after != own.begin()) {
+            const Fingered& n = done[*(after - 1)];
+            from = std::max(from, n.end < n.start ? now : n.end);
         }
-        std::stable_sort(c.notes.begin(), c.notes.end(), [&](std::size_t a, std::size_t b) { return notes[a].key < notes[b].key; });
-        chords.push_back(std::move(c));
     }
-    // What it costs a hand to play these keys, and how it is after.
-    const auto play = [&](Side& s, int h, const Chord& c, std::size_t from, std::size_t to) {
-        if (from >= to)
-            return 0.0;
-        const double start = notes[c.notes[from]].start;
-        const int low = notes[c.notes[from]].key, high = notes[c.notes[to - 1]].key, most = (int) (to - from);
-        const float middle = 0.5f * (float) (low + high), far = std::fabs(middle - s.at);
-        double cost = 0.05 * far + 0.10 * far / (0.25 + (start - s.when));
-        cost += 0.02 * std::max(0, high - low - 7) + 2.5 * std::max(0, high - low - 12) + 6.0 * std::max(0, high - low - 15) + 8.0 * std::max(0, most - 5);
-        cost += 0.045 * (h == 0 ? std::max(0.0f, middle - 60.0f) : std::max(0.0f, 60.0f - middle)); // each on its own side
-        int lowest = low, highest = high;
-        for (const auto& [key, end] : s.held)
-            if (end > start + 0.05) {
-                lowest = std::min(lowest, key);
-                highest = std::max(highest, key);
-            }
-        cost += 0.35 * std::max(0, highest - lowest - 12);
-        for (std::size_t i = from; i < to; ++i) {
-            auto oldest = std::min_element(s.held.begin(), s.held.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
-            *oldest = { notes[c.notes[i]].key, notes[c.notes[i]].end };
-        }
-        s.at = mix(s.at, middle, 0.75f);
-        s.when = start;
-        return cost;
+    return to < now + 0.35 || from > now - 0.15 ? 0.0 : std::min(1000.0, to - from);
+}
+
+void HandPlan::makeWay(HandPlan& left, HandPlan& right)
+{
+    if (left.moments.empty() || right.moments.empty())
+        return;
+    const std::array<HandPlan*, 2> hands { &left, &right };
+    const auto endOf = [](const HandPlan& p) { return p.origin + kStep * (double) (p.moments.size() - 1); };
+    const double from = std::min(left.origin, right.origin);
+    const auto count = (std::size_t) ((std::max(endOf(left), endOf(right)) - from) / kStep) + 1;
+    const auto timeOf = [&](std::size_t i) { return from + kStep * (double) i; };
+    const auto its = [&](std::size_t h, std::size_t i) { // the hand's own moment
+        return (std::size_t) std::clamp((timeOf(i) - hands[h]->origin) / kStep + 0.5, 0.0, (double) (hands[h]->moments.size() - 1));
     };
-    struct Choice { int parent, lower; };
-    std::vector<std::vector<Choice>> steps;
-    std::vector<State> now(1), next;
-    now[0].hands[0] = { 48.0f, -10.0, {} };
-    now[0].hands[1] = { 72.0f, -10.0, {} };
-    for (const Chord& c : chords) {
-        next.clear();
-        const std::size_t n = c.notes.size();
-        for (std::size_t p = 0; p < now.size(); ++p) {
-            if (!c.free) { // (known: only what it leaves behind)
-                State s = now[p];
-                s.parent = (int) p;
-                s.lower = -1;
-                for (std::size_t k : c.notes) {
-                    const int h = notes[k].hand == Hand::left ? 0 : 1;
-                    Chord one;
-                    one.notes = { k };
-                    play(s.hands[h], h, one, 0, 1);
-                }
-                next.push_back(s);
+    // How far apart they are, each as if it were alone (each sees x its own way: the sum is what is between them), and who has
+    // something to play about then.
+    std::vector<float> between(count, 1000.0f);
+    std::vector<std::array<bool, 2>> still(count, { true, true });
+    std::vector<float> room(count, kApart); // how far apart they have to be then
+    bool any = false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const double t = timeOf(i);
+        bool both = true;
+        for (const HandPlan* p : hands)
+            both = both && t >= p->done.front().start - 1.5 && t <= endOf(*p) - 1.5;
+        if (!both)
+            continue;
+        between[i] = left.moments[its(0, i)].x + right.moments[its(1, i)].x;
+        const std::array<double, 2> rests { left.restAt(t), right.restAt(t) };
+        still[i] = { rests[0] > 0.0, rests[1] > 0.0 };
+        room[i] = roomFor(rests);
+        any = any || between[i] < room[i] + 0.5f;
+    }
+    if (!any)
+        return;
+
+    // On which side of each other: the left hand at the left (1), but where what they play is worth going over (-1). The
+    // cheapest sequence, by how far each moment is from having the room it needs.
+    std::vector<signed char> sides(count, 1);
+    {
+        constexpr float kGoing = 150.0f; // of a hand's worth of keys for some moments
+        std::vector<std::array<bool, 2>> turned(count);
+        std::array<float, 2> cost { 0.0f, kGoing };
+        for (std::size_t i = 0; i < count; ++i) {
+            const float played = between[i] > 900.0f ? 0.0f : still[i][0] || still[i][1] ? 0.05f : 1.0f;
+            const std::array<float, 2> lack { std::clamp(kApart - between[i], 0.0f, 9.0f), std::clamp(kApart + between[i], 0.0f, 9.0f) };
+            std::array<float, 2> next {};
+            for (std::size_t s = 0; s < 2; ++s) {
+                turned[i][s] = cost[1 - s] + kGoing < cost[s];
+                next[s] = std::min(cost[s], cost[1 - s] + kGoing) + played * lack[s] * lack[s];
+            }
+            cost = next;
+        }
+        std::size_t s = cost[1] < cost[0] ? 1 : 0;
+        for (std::size_t i = count; i-- > 0;) {
+            sides[i] = s == 0 ? 1 : -1;
+            if (turned[i][s])
+                s = 1 - s;
+        }
+    }
+    // While one goes over, there is no room to ask for.
+    constexpr std::size_t kOver = 12;
+    std::vector<bool> passing(count);
+    for (std::size_t i = 1; i < count; ++i)
+        if (sides[i] != sides[i - 1])
+            for (std::size_t k = i > kOver ? i - kOver : 0; k < std::min(count, i + kOver); ++k)
+                passing[k] = true;
+
+    // Who is over, from the beginning to the end of a passage: the one that comes and goes away again, if they cross; else the
+    // one that has the black keys, further in; else the right one.
+    const auto rightIsOver = [&](std::size_t first, std::size_t last, bool crossed) {
+        std::array<float, 2> low { 1e9f, 1e9f }, high { -1e9f, -1e9f }, blacks {}, all { 1e-3f, 1e-3f };
+        for (std::size_t i = first > 48 ? first - 48 : 0; i < std::min(count, last + 48); i += 4)
+            for (std::size_t h = 0; h < 2; ++h) {
+                const float x = hands[h]->moments[its(h, i)].x;
+                low[h] = std::min(low[h], x);
+                high[h] = std::max(high[h], x);
+            }
+        for (std::size_t h = 0; h < 2; ++h) {
+            const auto& notes = hands[h]->done;
+            for (auto n = std::lower_bound(notes.begin(), notes.end(), timeOf(first), [](const Fingered& f, double t) { return f.start < t; }); n != notes.end() && n->start < timeOf(last); ++n) {
+                all[h] += 1.0f;
+                blacks[h] += n->black ? 1.0f : 0.0f;
+            }
+        }
+        const float moves = (high[1] - low[1]) - (high[0] - low[0]), darker = blacks[1] / all[1] - blacks[0] / all[0];
+        return crossed && std::fabs(moves) > 2.0f ? moves > 0.0f : darker > -0.25f;
+    };
+    /// `much`: how much one has to be over the other, at each moment; to each hand its part of it.
+    const auto over = [&](const std::vector<float>& much, bool crossed) {
+        Line line(count);
+        for (std::size_t i = 0; i < count;) {
+            if (much[i] <= 0.0f) {
+                line.pull(i++, 0.0, 1.0);
                 continue;
             }
-            for (std::size_t lower = 0; lower <= n; ++lower) {
-                State s = now[p];
-                s.parent = (int) p;
-                s.lower = (int) lower;
-                s.cost += play(s.hands[0], 0, c, 0, lower) + play(s.hands[1], 1, c, lower, n);
-                s.cost += 0.5 * std::max(0.0f, s.hands[0].at - s.hands[1].at + 5.0f); // not one over the other
-                next.push_back(s);
+            std::size_t end = i, quiet = 0;
+            for (std::size_t k = i; k < count && quiet < 60; ++k) {
+                quiet = much[k] > 0.0f ? 0 : quiet + 1;
+                if (quiet == 0)
+                    end = k + 1;
+            }
+            const double sign = rightIsOver(i, end, crossed) ? 1.0 : -1.0;
+            for (; i < end; ++i)
+                line.pull(i, sign * much[i], 1.0);
+        }
+        std::vector<float> goes;
+        follow(line, 0.075, goes);
+        for (std::size_t h = 0; h < 2; ++h)
+            for (std::size_t i = 0; i < hands[h]->ways.size(); ++i) {
+                const double at = (hands[h]->origin + kStep * (double) i - from) / kStep + 0.5;
+                float& mine = hands[h]->ways[i].over;
+                mine = std::clamp(mine + (float) hands[h]->side * goes[(std::size_t) std::clamp(at, 0.0, (double) (count - 1))], -1.0f, 1.0f);
+            }
+    };
+    std::vector<float> much(count);
+    for (std::size_t i = 0; i < count; ++i)
+        much[i] = passing[i] || sides[i] < 0 ? 1.0f : 0.0f;
+    for (HandPlan* p : hands)
+        p->ways.assign(p->moments.size(), {});
+    over(much, true);
+
+    // Both arms reckoned again, each knowing at each pass where the other one is.
+    std::array<Making, 2> m;
+    const auto each = [&](auto&& does) {
+        auto other = std::async(std::launch::async, [&] { does(std::size_t { 1 }); });
+        does(std::size_t { 0 });
+        other.get();
+    };
+    each([&](std::size_t h) { hands[h]->begin(m[h]); });
+    for (int pass = 6; pass < kPasses + 2; ++pass) {
+        for (HandPlan* p : hands)
+            for (Way& w : p->ways)
+                w.firm = 0.0f;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (between[i] > 900.0f || passing[i])
+                continue;
+            const std::array<std::size_t, 2> at { its(0, i), its(1, i) };
+            const std::array<float, 2> x { m[0].knuckle(at[0]), m[1].knuckle(at[1]) };
+            const auto side = (float) sides[i];
+            const bool rests = still[i][0] != still[i][1];
+            const float lack = room[i] - side * (x[0] + x[1]);
+            if (lack <= -0.5f)
+                continue;
+            std::array<bool, 2> holds {};
+            for (std::size_t h = 0; h < 2; ++h)
+                for (std::size_t f = 0; f < 5; ++f)
+                    holds[h] = holds[h] || m[h].at[f][at[h]].hold > 0.0f;
+            // The one that rests goes; both play: the one that holds no key then, most of the way.
+            const float part = rests ? (still[i][0] ? 1.0f : 0.0f) : holds[0] == holds[1] ? 0.5f : holds[1] ? 0.8f : 0.2f;
+            for (std::size_t h = 0; h < 2; ++h) {
+                const float own = h == 0 ? part : 1.0f - part;
+                if (own <= 0.0f)
+                    continue;
+                Way& w = hands[h]->ways[at[h]];
+                w.to = x[h] + side * own * std::max(0.0f, lack);
+                w.firm = 2.5f * ease((lack + 0.5f) / 0.5f);
             }
         }
-        const std::size_t keep = std::min(kBeam, next.size());
-        std::partial_sort(next.begin(), next.begin() + (std::ptrdiff_t) keep, next.end(), [](const State& a, const State& b) { return a.cost < b.cost; });
-        next.resize(keep);
-        now = next;
-        steps.emplace_back();
-        for (const State& s : next)
-            steps.back().push_back({ s.parent, s.lower });
+        each([&](std::size_t h) { hands[h]->glide(m[h], pass); });
     }
-    int best = 0;
-    for (std::size_t i = steps.size(); i-- > 0;) {
-        const Choice s = steps[i][(std::size_t) best];
-        const Chord& c = chords[i];
-        for (std::size_t k = 0; s.lower >= 0 && k < c.notes.size(); ++k)
-            if (!given[c.notes[k]])
-                notes[c.notes[k]].hand = (int) k < s.lower ? Hand::left : Hand::right;
-        best = s.parent;
-        // Out of one hand's reach (more than a tenth), and in the other's: the outermost key changes hands.
-        for (int h = 0; h < 2; ++h)
-            for (int turn = 0; turn < 3; ++turn) {
-                std::vector<std::size_t> mine, theirs;
-                for (std::size_t k : c.notes)
-                    ((notes[k].hand == Hand::left) == (h == 0) ? mine : theirs).push_back(k);
-                if (mine.size() < 2 || notes[mine.back()].key - notes[mine.front()].key <= 16)
-                    break;
-                const std::size_t k = h == 0 ? mine.back() : mine.front();
-                const int key = notes[k].key, low = theirs.empty() ? key : std::min<int>(key, notes[theirs.front()].key), high = theirs.empty() ? key : std::max<int>(key, notes[theirs.back()].key);
-                if (high - low > 14 || theirs.size() >= 5)
-                    break;
-                notes[k].hand = h == 0 ? Hand::right : Hand::left;
-            }
+    // A thumb that plays nothing keeps to its own side of the middle, or off the key that the other's plays, its index too.
+    for (std::size_t i = 0; i < count; ++i) {
+        if (between[i] > 900.0f || passing[i] || sides[i] < 0)
+            continue;
+        const std::array<std::size_t, 2> k { its(0, i), its(1, i) };
+        const std::array<float, 2> x { m[0].knuckle(k[0]), m[1].knuckle(k[1]) };
+        for (std::size_t h = 0; h < 2; ++h) {
+            const std::size_t o = 1 - h;
+            std::array<float, 2> there { -1000.0f, -1000.0f };
+            for (std::size_t f = 0; f < 2; ++f)
+                if (const Making::At& a = m[o].at[f][k[o]]; a.note >= 0 && (a.hold > 0.0f || a.soon > 0.4f))
+                    there[f] = -hands[o]->done[(std::size_t) a.note].x + kThumbs;
+            hands[h]->ways[k[h]].room = std::max(there[0] > -900.0f ? there[0] : 0.5f * (x[h] - x[o] + kThumbs), there[1]);
+        }
     }
+    // Their thumbs still meet: one a little over the other.
+    for (std::size_t i = 0; i < count; ++i) {
+        much[i] = 0.0f;
+        if (between[i] > 900.0f || passing[i] || sides[i] < 0)
+            continue;
+        float room = 0.0f;
+        for (std::size_t h = 0; h < 2; ++h) {
+            const std::size_t k = its(h, i);
+            const Moment& was = hands[h]->moments[k];
+            posture::Pose pose;
+            pose.x = m[h].knuckle(k);
+            pose.z = was.z;
+            pose.yaw = (float) m[h].arm[k][kYaw];
+            pose.open = (float) m[h].arm[k][kOpen];
+            pose.y = posture::kKnuckleHeight;
+            room += thumbSideOf(pose, was.fingers);
+        }
+        much[i] = 0.35f * ease((0.7f - room) / 1.4f);
+    }
+    over(much, false);
+    each([&](std::size_t h) { hands[h]->finish(m[h]); });
+}
+
+LiveHand::Meeting LiveHand::meet(const LiveHand& left, const LiveHand& right, double now, const Meeting& before)
+{
+    Meeting m;
+    if (left.shown.presence <= 0.0f || right.shown.presence <= 0.0f || !left.begun || !right.begun)
+        return m;
+    // Where each would be for its own notes: one goes over to the other's side only when it has something to do well past it.
+    const std::array<const LiveHand*, 2> hands { &left, &right };
+    const float asked = left.wished.x + right.wished.x;
+    m.crossed = asked < (before.crossed ? 0.0f : -3.0f);
+    const float side = m.crossed ? -1.0f : 1.0f;
+    const std::array<double, 2> resting { left.plan.restAt(now), right.plan.restAt(now) };
+    const std::array<bool, 2> still { resting[0] > 0.0, resting[1] > 0.0 };
+    const bool rests = still[0] != still[1];
+    const float lack = roomFor(resting) - side * asked;
+    if (lack > -0.5f) {
+        std::array<bool, 2> holds {};
+        for (std::size_t h = 0; h < 2; ++h)
+            for (const float f : hands[h]->shown.holds)
+                holds[h] = holds[h] || f > 0.5f;
+        const float part = rests ? (still[0] ? 1.0f : 0.0f) : holds[0] == holds[1] ? 0.5f : holds[1] ? 0.8f : 0.2f;
+        for (std::size_t h = 0; h < 2; ++h) {
+            const float own = h == 0 ? part : 1.0f - part;
+            m.ways[h].to = hands[h]->wished.x + side * own * std::max(0.0f, lack);
+            m.ways[h].firm = own > 0.0f ? 8.0f * ease((lack + 0.5f) / 0.5f) : 0.0f;
+        }
+    }
+    if (!m.crossed)
+        for (std::size_t h = 0; h < 2; ++h) { // (and a free thumb to its own side: see makeWay)
+            const LiveHand& other = *hands[1 - h];
+            std::array<float, 2> there { -1000.0f, -1000.0f };
+            for (std::size_t f = 0; f < 2; ++f)
+                if (other.shown.holds[f] > 0.3f)
+                    there[f] = (h == 0 ? -1.0f : 1.0f) * other.shown.tips[f].x + kThumbs;
+            m.ways[h].room = std::max(there[0] > -900.0f ? there[0] : 0.5f * (hands[h]->moment.x - other.moment.x + kThumbs), there[1]);
+        }
+    // Over the other, on its way there and as long as they are crossed: the one that is farther from its own side.
+    const float is = left.moment.x + right.moment.x;
+    const float much = m.crossed || is < 0.0f ? 1.0f : 0.0f;
+    const bool rightOver = std::fabs(before.ways[1].over) > 0.02f ? before.ways[1].over > 0.0f : right.seen >= left.seen;
+    m.ways[1].over = rightOver ? much : -much;
+    m.ways[0].over = -m.ways[1].over;
+    return m;
 }
 
 } // namespace pf::stage
