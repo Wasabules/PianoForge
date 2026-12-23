@@ -207,10 +207,11 @@ strength, height, swaying speed, and what stays of it when nothing sounds).
 Width; the notes above the keys (height, time to the top; 0: the keyboard alone), rounded
 bars with a bright rim and a halo, fading as they rise; the pedals. The keys have rounded fronts and a front edge
 that sinks as they go down; the black keys cast their shadow. The colours, chosen by hue (a slider in degrees) and
-saturation: each hand's (estimated from the notes: where each hand plays, how far it stretches, chords too wide for
-one hand split at their widest interval; or a fixed split; blue and orange by default), one for the white keys and
-one for the black, one for all, or the rainbow from the bass to the treble; the black keys take a deeper shade of
-their hue. The lights: beams rising from the keys held, halos, the keys lit from within (0 to 100 %); sparkles
+saturation: each hand's (estimated from the notes: each chord shared in the way that costs two hands the least after
+what they have just done, how far they are carried, how wide they open, one over the other; nine notes in ten go to
+the hand they are written for; or a fixed split; blue and orange by default), one for the white keys and one for the
+black, one for all, or the rainbow from the bass to the treble; the black keys take a deeper shade of their hue. The
+lights: beams rising from the keys held, halos, the keys lit from within (0 to 100 %); sparkles
 thrown up by each strike in a short stream, the more and the higher the stronger it is, a few rising while a key is
 held (0 to 100 %), their height (a share of the room above the keys), spread (0: a thread straight up, 90 degrees: a
 wide fountain) and direction (leaning left or right); a burst and a flare along the keyboard at the strike; an

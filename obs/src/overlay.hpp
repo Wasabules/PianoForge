@@ -7,6 +7,8 @@
 // sparkles) and how long they sound (the pedals holding them), the part of the keyboard shown (following the playing),
 // the melody, the colours by hue, the sparkles and fireworks, the powerful chords, and the text source's template.
 
+#include "hand_share.hpp"
+
 #include <pianoforge/audio_feed.hpp>
 
 #include <algorithm>
@@ -165,104 +167,45 @@ private:
     KeyView now, target;
 };
 
-enum Hand : int { kNoHand = 0, kLeftHand = 1, kRightHand = 2 };
-
-/// Which hand plays each key, from the notes alone: each hand has a place on the keyboard (where it played last) and
-/// the keys it holds. Keys struck together (within a few tens of milliseconds) are taken as one group: one too wide
-/// for a hand (more than kSpan semitones) is split at its widest interval, the lower part to the left hand; another
-/// goes to the hand it costs least, by its distance from the hand's place, the stretch it would ask of the hand (the
-/// keys it holds included) and how far it would cross over the other hand's keys. With a fixed split, the keys under
-/// it are the left hand's. An estimate: crossed hands and wide leaps fool it, as they would a listener.
+/// Which hand plays each key, from the notes alone, as they come: each chord is shared between the two hands in the way
+/// that costs them the least after what they have just done (hand_share.hpp), and the choice stands. With a fixed split,
+/// the keys under it are the left hand's. An estimate: crossed hands and wide leaps fool it, as they would a listener.
 class HandEstimator {
 public:
-    static constexpr int kSpan = 14; // a ninth and more: what one hand holds at most, here
-
     void reset()
     {
-        place[0] = 48.0;
-        place[1] = 72.0;
-        holder.fill(kNoHand);
+        two.reset();
+        struckAt.fill(-100.0);
     }
     void setFixed(bool on, int splitKey)
     {
         fixed = on;
         split = splitKey;
     }
-    /// The hands of `keys` (ascending, distinct), struck together, into `hands`.
-    void assign(const std::vector<int>& keys, std::vector<int>& hands)
+    /// The hands of `keys` (ascending, distinct), struck together at `time` (seconds), into `hands`.
+    void assign(const std::vector<int>& keys, double time, std::vector<int>& hands)
     {
-        const int n = (int) keys.size();
-        hands.assign((std::size_t) n, kRightHand);
-        if (n == 0)
-            return;
-        if (fixed) {
-            for (int i = 0; i < n; ++i)
-                hands[(std::size_t) i] = keys[(std::size_t) i] < split ? kLeftHand : kRightHand;
-        } else if (keys[(std::size_t) n - 1] - keys[0] > kSpan) { // too wide for one hand: split at the widest interval
-            int at = 1, widest = 0;
-            for (int i = 1; i < n; ++i)
-                if (keys[(std::size_t) i] - keys[(std::size_t) i - 1] > widest) {
-                    widest = keys[(std::size_t) i] - keys[(std::size_t) i - 1];
-                    at = i;
-                }
-            for (int i = 0; i < n; ++i)
-                hands[(std::size_t) i] = i < at ? kLeftHand : kRightHand;
-        } else {
-            const int lo = keys[0], hi = keys[(std::size_t) n - 1];
-            const double left = cost(kLeftHand, lo, hi), right = cost(kRightHand, lo, hi);
-            const int hand = left < right ? kLeftHand : right < left ? kRightHand
-                           : 0.5 * (lo + hi) < 0.5 * (place[0] + place[1]) ? kLeftHand : kRightHand;
-            for (auto& h : hands)
-                h = hand;
+        chord.clear();
+        for (const int key : keys) {
+            double& before = struckAt[(std::size_t) (key & 127)];
+            chord.push_back({ key, TwoHands::kHeld, before, kNoHand, 0.0 });
+            before = time;
         }
-        // The hands' places move toward what they just took; they do not cross.
-        for (int hand : { kLeftHand, kRightHand }) {
-            double sum = 0.0;
-            int count = 0;
-            for (int i = 0; i < n; ++i)
-                if (hands[(std::size_t) i] == hand) {
-                    sum += keys[(std::size_t) i];
-                    ++count;
-                }
-            if (count > 0)
-                place[hand - 1] += 0.6 * (sum / count - place[hand - 1]);
-        }
-        if (place[0] > place[1] - 4.0) {
-            const double mid = 0.5 * (place[0] + place[1]);
-            place[0] = mid - 2.0;
-            place[1] = mid + 2.0;
-        }
-        for (int i = 0; i < n; ++i)
-            holder[(std::size_t) keys[(std::size_t) i]] = hands[(std::size_t) i];
+        const int count = (int) keys.size();
+        const int lower = fixed ? (int) (std::lower_bound(keys.begin(), keys.end(), split) - keys.begin()) : two.takeBest(chord.data(), count, time);
+        hands.assign(keys.size(), kRightHand);
+        std::fill_n(hands.begin(), lower, (int) kLeftHand);
     }
-    void release(int key) { holder[(std::size_t) key] = kNoHand; }
-    double where(int hand) const { return place[hand - 1]; }
+    void release(int key, double time) { two.release(key, time); }
 
 private:
-    double cost(int hand, int lo, int hi) const
-    {
-        double c = std::abs(0.5 * (lo + hi) - place[hand - 1]);
-        int heldLo = lo, heldHi = hi, otherLo = 128, otherHi = -1;
-        for (int k = 0; k < 128; ++k) {
-            if (holder[(std::size_t) k] == hand) {
-                heldLo = std::min(heldLo, k);
-                heldHi = std::max(heldHi, k);
-            } else if (holder[(std::size_t) k] != kNoHand) {
-                otherLo = std::min(otherLo, k);
-                otherHi = std::max(otherHi, k);
-            }
-        }
-        if (heldHi - heldLo > kSpan)
-            c += 4.0 * (heldHi - heldLo - kSpan);
-        if (hand == kLeftHand && otherHi >= 0 && hi > otherLo)
-            c += 3.0 * (hi - otherLo);
-        if (hand == kRightHand && otherHi >= 0 && lo < otherHi)
-            c += 3.0 * (otherHi - lo);
-        return c;
-    }
-
-    double place[2] = { 48.0, 72.0 }; // where each hand is (a key), left and right
-    std::array<int, 128> holder {};   // the hand holding each key
+    TwoHands two;
+    std::vector<TwoHands::Struck> chord;
+    std::array<double, 128> struckAt = [] {
+        std::array<double, 128> a {};
+        a.fill(-100.0);
+        return a;
+    }();
     bool fixed = false;
     int split = 60;
 };
@@ -304,7 +247,11 @@ public:
         hands.reset();
     }
     /// The feed's rate (the window of notes struck together: kTogetherSeconds).
-    void setRate(double rate) { together = (std::uint64_t) std::max(1.0, kTogetherSeconds * rate); }
+    void setRate(double rate)
+    {
+        second = std::max(1.0, rate);
+        together = (std::uint64_t) std::max(1.0, kTogetherSeconds * rate);
+    }
     void setFixedSplit(bool on, int key) { hands.setFixed(on, key); }
 
     void add(const pf::FeedEvent& e)
@@ -367,7 +314,7 @@ private:
         }
         std::sort(groupKeys.begin(), groupKeys.end());
         groupKeys.erase(std::unique(groupKeys.begin(), groupKeys.end()), groupKeys.end());
-        hands.assign(groupKeys, groupHands);
+        hands.assign(groupKeys, (double) pending.front().frame / second, groupHands);
         for (auto& e : pending) {
             if (e.frame > until)
                 break;
@@ -451,7 +398,7 @@ private:
         if (light.velocity > 0)
             light.released = frame;
         light.velocity = 0;
-        hands.release(key);
+        hands.release(key, (double) frame / second);
         close(key, frame);
     }
 
@@ -479,7 +426,8 @@ private:
     std::array<float, 3> pedals {};
     std::array<bool, 128> sostenuto {}; // the keys the sostenuto pedal holds
     HandEstimator hands;
-    std::uint64_t together = 1680; // 35 ms at 48 kHz
+    double second = 48000.0;       // in frames
+    std::uint64_t together = 1680; // 35 ms of them
     std::vector<int> groupKeys, groupHands;
 };
 

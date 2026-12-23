@@ -24,7 +24,7 @@ std::size_t assignChord(pfobs::HandEstimator& hands, std::size_t first, std::siz
         keys.push_back(keyAt(last++));
     std::sort(keys.begin(), keys.end());
     keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    hands.assign(keys, which);
+    hands.assign(keys, startAt(first), which);
     for (std::size_t i = first; i < last; ++i) {
         const auto at = std::lower_bound(keys.begin(), keys.end(), keyAt(i)) - keys.begin();
         give(i, which[(std::size_t) at] == pfobs::kLeftHand ? Hand::left : Hand::right);
@@ -70,7 +70,7 @@ std::vector<Note> withHands(const std::vector<pf::StageNote>& from, const pf::St
     for (std::size_t i = 0; i < notes.size();) {
         for (auto e = ends.begin(); e != ends.end();)
             if (e->first <= notes[i].start) {
-                hands.release(e->second);
+                hands.release(e->second, e->first);
                 e = ends.erase(e);
             } else
                 ++e;
@@ -147,7 +147,7 @@ void Session::add(const pf::FeedEvent* events, int count)
         for (auto it = played.rbegin(); it != played.rend(); ++it) // up, or struck again
             if (it->note.end < it->note.start && (type == 0xb0 || it->note.key == e.data1)) {
                 it->note.end = std::max(t, it->note.start + 0.02);
-                hands.release(it->note.key);
+                hands.release(it->note.key, t);
                 changed = true;
             }
         if (on) {

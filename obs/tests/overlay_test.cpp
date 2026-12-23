@@ -121,6 +121,28 @@ int main()
             if (n.start >= t - 9600 - 100 - 100)
                 split = split && n.hand == (n.key <= 48 ? kLeftHand : kRightHand);
         check(split, "a chord too wide for a hand: split at its widest interval, the lower part to the left hand");
+        // A key that never came up (a cable pulled out, the application closed on it), four octaves over what follows: the hand
+        // is not held there.
+        KeyboardState h;
+        h.reset();
+        h.setRate(48000.0);
+        h.add(event(0, 0x90, 40, 80));
+        h.add(event(0, 0x90, 88, 80));
+        h.add(event(48000, 0x90, 36, 80));
+        h.add(event(48000, 0x90, 60, 80));
+        h.advance(100000, 1000000);
+        check(h.light(36).hand == kLeftHand && h.light(60).hand == kRightHand, "a key left down far away: what is struck next, two octaves apart, is still two hands'");
+        h.reset();
+        h.add(event(0, 0x90, 88, 80));
+        bool freed = true;
+        for (int i = 0; i < 8; ++i) {
+            const std::uint64_t at = 48000 * 7 + (std::uint64_t) i * 12000;
+            h.add(event(at, 0x90, 67 + i, 80));
+            h.add(event(at + 10000, 0x80, 67 + i, 0));
+            h.advance(at + 11000, 1000000);
+            freed = freed && h.light(67 + i).hand == kRightHand;
+        }
+        check(freed, "and a few seconds later it is forgotten: a melody is the right hand's, though it still seems to hold that key");
         // A fixed split: middle C and above, the right hand.
         KeyboardState f;
         f.reset();
