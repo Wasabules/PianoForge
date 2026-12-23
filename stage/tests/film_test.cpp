@@ -138,7 +138,7 @@ int main(int argc, char** argv)
     outputOf({ ffmpeg, "-v", "error", "-f", "lavfi", "-i", "aevalsrc='if(between(t,1,1.002),0.9,0)':sample_rate=48000:duration=3", "-y", "file:" + click }, code);
     struct Made { bool there = false; std::string said; };
     const auto film = [&](const char* file, const std::vector<std::string>& more) {
-        std::vector<std::string> command { stage, "--midi", piece, "--film", name(folder / file), "--size", "320x180", "--fps", "30", "--sound", click };
+        std::vector<std::string> command { stage, "--midi", piece, "--film", name(folder / file), "--size", "320x180", "--fps", "15", "--smoothing", "0", "--sound", click }; // (without a graphics card, a third of a second a picture)
         command.insert(command.end(), more.begin(), more.end());
         const auto said = outputOf(command, code);
         return Made { code == 0 && fs::exists(folder / file) && !fs::exists(folder / (std::string(file) + ".part")), { said.begin(), said.end() } };
@@ -171,7 +171,7 @@ int main(int argc, char** argv)
     };
     if (first.there) {
         const auto frames = outputOf({ ffmpeg, "-v", "error", "-i", "file:" + name(folder / "a film.mp4"), "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1" }, code);
-        check(frames.size() == 60u * 320u * 180u, "with all its pictures (" + std::to_string(frames.size() / (320 * 180)) + ")");
+        check(frames.size() == 30u * 320u * 180u, "with all its pictures (" + std::to_string(frames.size() / (320 * 180)) + ")");
         const double at = clickIn("a film.mp4");
         check(std::fabs(at - 1.5) < 0.004, "its sound where the music is (" + std::to_string(at) + " s, for 1.5)");
         const auto shown = picture("a film.mp4", "1", "bgra");
