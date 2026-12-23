@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <string>
 #include <vector>
 
 using namespace pf::stage;
@@ -18,9 +19,9 @@ using namespace pf::stage;
 namespace {
 
 int failures = 0;
-void check(bool ok, const char* what)
+void check(bool ok, const std::string& what)
 {
-    std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what);
+    std::printf("[%s] %s\n", ok ? "PASS" : "FAIL", what.c_str());
     failures += ok ? 0 : 1;
 }
 
@@ -137,6 +138,86 @@ int main()
     at(6.0, Motion::keysOnly);
     check(f.notes.empty(), "no bar for a key played over falling notes");
 
+    // A key struck again and again comes up in between, whatever the notes say and at any speed. Known in advance: all the way, and
+    // it is down again as the hammer strikes.
+    {
+        const auto repeated = [](double every, double letGo, int velocity) {
+            std::vector<Note> all;
+            for (int i = 0; i < 9; ++i)
+                all.push_back({ 1.0 + i * every, 1.0 + (i + 1) * every - letGo, 60, (std::uint8_t) velocity, Hand::right });
+            return all;
+        };
+        float highest = 1.0f, atStrike = 1.0f, jump = 0.0f;
+        for (const double every : { 0.5, 0.25, 0.125, 0.1 })
+            for (const int velocity : { 40, 80, 120 }) {
+                notes.set(repeated(every, 0.0, velocity));
+                for (int i = 1; i < 8; ++i) {
+                    float least = 1.0f, before = -1.0f;
+                    for (double t = 1.0 + (i - 1) * every; t < 1.0 + i * every; t += 0.002) {
+                        at(t);
+                        const float down = fallOf(f, 60) / 0.40f;
+                        least = std::min(least, down);
+                        jump = std::max(jump, before < 0.0f ? 0.0f : std::fabs(down - before));
+                        before = down;
+                    }
+                    highest = std::min(highest, 1.0f - least);
+                    at(1.0 + i * every + 0.012);
+                    atStrike = std::min(atStrike, fallOf(f, 60) / 0.40f);
+                }
+            }
+        check(highest > 0.85f, "a repeated note: its key comes up between two strikes, up to ten a second (" + std::to_string(highest) + " of its way)");
+        check(atStrike > 0.80f, "and is down as each one sounds (" + std::to_string(atStrike) + ")");
+        check(jump < 0.20f, "without a jump (" + std::to_string(jump) + " in 2 ms)");
+
+        // Live, each strike known once it is there: seen up in two pictures at the least, sixty a second, wherever they fall, and down
+        // again in time.
+        int fewest = 99;
+        float late = 1.0f;
+        for (const double every : { 0.3, 0.15, 0.1 })
+            for (const double letGo : { 0.0, 0.015, 0.03, 0.05 })
+                for (double phase = 0.0; phase < 1.0 / 60.0; phase += 0.002) {
+                    const std::vector<Note> whole = repeated(every, letGo, 90);
+                    const auto live = [&](double t) { // what is known of it then
+                        std::vector<Note> known;
+                        for (Note n : whole)
+                            if (n.start <= t) {
+                                n.end = n.end <= t ? n.end : n.start - 1.0;
+                                known.push_back(n);
+                            }
+                        notes.set(known);
+                        buildFrame(f, { { &notes, t, 1.0, Motion::rising, true } }, t, look, camera);
+                        return fallOf(f, 60) / 0.40f;
+                    };
+                    int up = 0;
+                    for (double t = 1.0 + 3 * every - 0.06 + phase; t < 1.0 + 3 * every + 0.09; t += 1.0 / 60.0)
+                        up += live(t) < 0.62f ? 1 : 0;
+                    fewest = std::min(fewest, up);
+                    late = std::min(late, live(1.0 + 3 * every + std::min(0.078, every - letGo - 0.001)));
+                }
+        check(fewest >= 2, "live, a key struck again is seen to come up (in " + std::to_string(fewest) + " pictures at the least)");
+        check(late > 0.90f, "and is down again 78 ms after it was struck at the latest (" + std::to_string(late) + ")");
+
+        // Struck frankly it bounces a little, on its felt and back at the top; softly, not at all. Held on by another voice, it stays.
+        const auto bounces = [&](int velocity, double from, double to, bool top) {
+            notes.set({ { 1.0, 1.12, 60, (std::uint8_t) velocity, Hand::right } });
+            float most = 0.0f;
+            for (double t = from; t < to; t += 0.002) {
+                at(t);
+                most = std::max(most, top ? fallOf(f, 60) / 0.40f : 1.0f - fallOf(f, 60) / 0.40f);
+            }
+            return most;
+        };
+        const float bottom = bounces(120, 1.03, 1.10, false), top = bounces(120, 1.215, 1.30, true);
+        check(bottom > 0.06f && bottom < 0.20f && top > 0.06f && top < 0.20f,
+              "struck frankly, a key bounces a little (" + std::to_string(bottom) + " of its way at the bottom, " + std::to_string(top) + " at the top)");
+        check(bounces(45, 1.05, 1.10, false) < 0.02f && bounces(45, 1.215, 1.30, true) < 0.02f, "pressed softly it does not");
+        notes.set({ { 1.0, 3.0, 60, 80, Hand::right }, { 1.5, 1.7, 60, 80, Hand::left } });
+        at(1.45);
+        const float between = fallOf(f, 60) / 0.40f;
+        at(2.5);
+        check(between < 0.3f && fallOf(f, 60) > 0.39f, "struck again by another voice, a key held on comes up for it, and is held on");
+    }
+
     // Many notes: the lights stay within what the shader takes.
     std::vector<Note> many;
     for (int i = 0; i < 300; ++i)
@@ -171,14 +252,49 @@ int main()
     l.motion = 1;
     s.setLook(l);
     s.at(121000.0, 0.016, layers, view);
-    check(layers.size() == 1 && layers[0].motion == Motion::rising && layers[0].notes->notes().size() == 3, "always rising: every key played");
+    check(layers.size() == 2 && layers[1].motion == Motion::rising && layers[1].notes->notes().size() == 3, "always rising: every key played");
+    check(layers[0].motion == Motion::keysMove && layers[1].notes->notes()[0].foretold && !layers[1].notes->notes()[2].foretold,
+          "and the keys of the music move as it was written, the player's as they are struck");
     const pf::FeedEvent up[] = { { 130000, 0x80, 64, 0, 0, 0 } };
     s.add(up, 1);
     s.at(140000.0, 0.016, layers, view);
     int open = 0;
-    for (const Note& n : layers[0].notes->notes())
+    for (const Note& n : layers[1].notes->notes())
         open += n.end < n.start ? 1 : 0;
     check(open == 2, "a key let go ends its note");
+    // Music known, its notes rising once they are heard: its keys are down as they sound, as the fingers that know it, where a player's
+    // would still be on its way up. It is heard while it is being written: the same note four times, held until it is struck again.
+    {
+        Session known;
+        known.setRate(rate);
+        known.setLook(l);
+        known.setScore({ { 1.0, 1.2, 60, 90, 2, {} }, { 1.2, 1.4, 60, 90, 2, {} }, { 1.4, 1.6, 60, 90, 2, {} }, { 1.6, 1.8, 60, 90, 2, {} } });
+        known.setTransport({ 0.0, 0.0, 1.0, 1, 0 });
+        std::vector<pf::FeedEvent> heard;
+        for (int i = 0; i < 4; ++i) {
+            const auto frame = (std::uint64_t) std::lround(rate * (1.0 + 0.2 * i));
+            if (i > 0)
+                heard.push_back({ frame, 0x80, 60, 0, 0, 0 });
+            heard.push_back({ frame, 0x90, 60, 90, 0, 0 });
+        }
+        float before = 1.0f, sounding = 1.0f;
+        std::size_t next = 0;
+        for (double t = 0.9; t < 1.7; t += 0.004) {
+            const std::size_t first = next;
+            while (next < heard.size() && (double) heard[next].frame <= t * rate)
+                ++next;
+            known.add(heard.data() + first, (int) (next - first));
+            known.at(t * rate, 0.004, layers, view);
+            buildFrame(f, layers, t, look, camera);
+            for (int i = 1; i < 4; ++i) {
+                if (std::fabs(t - (1.0 + 0.2 * i) + 0.034) < 0.0021)
+                    before = std::min(before, 1.0f - fallOf(f, 60) / 0.40f);
+                if (std::fabs(t - (1.0 + 0.2 * i) - 0.014) < 0.0021)
+                    sounding = std::min(sounding, fallOf(f, 60) / 0.40f);
+            }
+        }
+        check(before > 0.7f && sounding > 0.8f, "music whose notes rise: its keys come up before a strike (" + std::to_string(before) + ") and are down as it sounds (" + std::to_string(sounding) + ")");
+    }
 
     // The moods: each has its name, and is the same at the same instant however it was reached (a video's pictures are the
     // live ones).
@@ -402,6 +518,7 @@ int main()
         hard.set(b);
         const float calm = driveOf({ { &soft, 20.0, 1.0, Motion::falling } }), full = driveOf({ { &hard, 20.0, 1.0, Motion::falling } });
         std::printf("       drive: %.2f played softly, %.2f in loud chords\n", calm, full);
+        check(driveOf({ { &hard, 20.0, 1.0, Motion::keysMove }, { &hard, 20.0, 1.0, Motion::rising, true } }) == full, "music whose notes rise is heard once, its keys moved apart");
         l.mood = (float) Mood::water;
         l.moodLoud = (float) Mood::storm;
         MoodTurn by;

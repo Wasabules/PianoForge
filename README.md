@@ -327,6 +327,11 @@ leaves it by some 2 cm, and comes down at a quarter of a metre a second. Loud, i
 as fast; in a chord the whole hand goes up, falls with it, gives under the blow and springs back. And the key itself goes down
 as fast as it is struck.
 
+The same key struck again and again comes up between two strikes, as a real one must, up to ten times a second and more, even
+where a file holds the note until it is struck again. Live too, where a keyboard often tells that a key was let go only a
+fiftieth of a second before it is struck again. Struck frankly, a key bounces a little on its felt, and again at the top once it
+is let go; played softly it does not.
+
 Played live, nobody knows your next note nor your fingers: the hands follow your keys as they go down, a finger stays on
 what you hold, and they are ready for what most often comes next, a scale that goes on or a passage you have already played;
 sometimes with another finger than yours, and a fraction of a second after you in a leap.

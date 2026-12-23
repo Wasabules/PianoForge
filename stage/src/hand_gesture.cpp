@@ -1121,10 +1121,24 @@ HandPlan::Aim HandPlan::at(double now, double rate) const
     return none;
 }
 
+float HandPlan::keyAt(const Fingered& n, double now, double rate) const
+{
+    // (a stroke further away than that has nothing to say of where the key is now)
+    if (n.start > now + KeyTravel::kAhead * rate || (n.asked >= n.start && n.asked < now - rate))
+        return 0.0f;
+    KeyTravel key(now, rate, !moments.empty());
+    const auto first = std::lower_bound(done.begin(), done.end(), std::min(n.start, now) - 1.5 * rate, [](const Fingered& a, double t) { return a.start < t; });
+    for (auto it = first; it != done.end() && it->start <= now + KeyTravel::kAhead * rate; ++it)
+        if (it->key == n.key)
+            key.add(it->start, it->asked, it->strength);
+    return key.down();
+}
+
 HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
 {
     Aim a;
     a.age.fill(100.0f);
+    a.least.fill(-10.0f);
     rate = std::max(0.05, rate);
 
     // It is there from a little before its first note until a little after its last.
@@ -1213,7 +1227,7 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
         for (auto it = from; it != until; ++it) {
             const Fingered& n = done[*it];
             const auto age = (float) ((now - n.start) / rate), over = n.end < n.start ? -1.0f : (float) ((now - n.end) / rate);
-            const float fall = std::min(keyDown(age, n.strength), 1.0f - ease(over / std::clamp(0.7f * roomAfter(it), 0.03f, 0.09f))); // as the key's (scene.cpp)
+            const float fall = keyAt(n, now, rate);
             const float surface = (n.black ? kBlackTop : 0.0f) - (n.black ? 0.30f : 0.40f) * fall * n.z / kKeyLength + 0.94f * kTipFlesh[o];
             const float drop = fallOf(it), contact = pressedFor(n.strength), rise = std::clamp(0.55f * roomAfter(it), 0.030f, 0.10f);
             const float touch = std::min(strikes((age + contact + drop) / drop, n.strength), 1.0f - sprung(over / rise));
@@ -1221,7 +1235,8 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
             const float there = std::min(ease((age + contact + std::min(drop, 0.045f)) / std::min(drop, 0.045f)), 1.0f - ease(over / std::min(rise, 0.045f)));
             tip = { mix(tip.x, n.x, there), mix(tip.y, surface, touch), mix(tip.z, n.z, there) };
             touches[o] = std::max(touches[o], touch);
-            a.pressed[o] = std::max(a.pressed[o], fall);
+            a.least[o] = touch > 0.98f ? surface : a.least[o];
+            a.pressed[o] = std::max(a.pressed[o], std::min(fall, touch));
             a.holds[o] = std::max(a.holds[o], touch);
             if (age >= 0.0f) {
                 const float glow = (0.30f + 0.70f * std::exp(-age / 0.7f)) * (over < 0.0f ? 1.0f : std::exp(-over / 0.14f)) * (0.45f + 0.55f * n.strength);
@@ -1488,6 +1503,7 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
         spring(tip.x, goal.x, speed[16 + 2 * f], rate);
         spring(tip.z, goal.z, speed[17 + 2 * f], rate);
         tip.y = mix(tip.y, goal.y, 1.0f - std::exp(-step / (goal.y < tip.y ? 0.022f - 0.0125f * std::sqrt(moment.force) : 0.019f)));
+        tip.y = std::max(tip.y, a.least[f]); // (a key that comes up under it takes it along)
         a.tips[f] = tip;
     }
     const float side = hand == Hand::right ? 1.0f : -1.0f;

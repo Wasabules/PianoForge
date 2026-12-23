@@ -332,9 +332,9 @@ void HandPlan::choose(const std::vector<Note>& chord, const std::vector<Step>& f
 void HandPlan::leaves(Fingered& n, double nextStart, float nextX, bool sameKey) const
 {
     const double between = nextStart - n.start, far = std::fabs(nextX - n.x);
-    const double before = sameKey ? std::clamp(0.45 * between, 0.045, 0.24) : std::min(0.050 + 0.022 * far, 0.50 * between);
+    const double before = sameKey ? letGoBefore(between) : std::min(0.050 + 0.022 * far, 0.50 * between);
     if (n.end < n.start || n.end > nextStart - before)
-        n.end = std::max(n.start + std::min(0.05, 0.5 * between), nextStart - before);
+        n.end = std::max(n.start + (sameKey ? heldAtLeast(between) : std::min(0.05, 0.5 * between)), nextStart - before);
 }
 
 void HandPlan::place(const Note* notes, int count, const std::array<std::int8_t, 12>& fingers)
@@ -347,7 +347,7 @@ void HandPlan::place(const Note* notes, int count, const std::array<std::int8_t,
         if (!own.empty())
             if (Fingered& before = done[own.back()]; before.start < n.start - 1e-4)
                 leaves(before, n.start, x, before.key == n.key);
-        done.push_back({ n.start, n.end, x, 0.0f, std::pow((float) n.velocity / 127.0f, 1.4f), n.key, (std::uint8_t) f, isBlack(n.key) });
+        done.push_back({ n.start, n.end, x, 0.0f, std::pow((float) n.velocity / 127.0f, 1.4f), n.key, (std::uint8_t) f, isBlack(n.key), n.end });
         own.push_back(done.size() - 1);
     }
     // The other fingers still down: those that cannot stay while these play go, the sooner the farther the hand does.
@@ -722,6 +722,7 @@ void HandPlan::release(std::uint8_t key, double start, double end)
         if (done[i].key == key && std::fabs(done[i].start - start) < 1e-4) { // (the key may have been struck again since)
             if (done[i].end < done[i].start)
                 done[i].end = std::max(end, done[i].start);
+            done[i].asked = std::max(end, done[i].start);
             const std::size_t f = done[i].finger;
             const auto& own = byFinger[f];
             for (const auto& [grip, before] : { std::pair { &gripNow, done.size() }, std::pair { &gripBefore, lastChord } })

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "key_travel.hpp"
+
 #include <pianoforge/stage_channel.hpp>
 
 #include <algorithm>
@@ -34,6 +36,7 @@ struct Note {
     double start = 0.0, end = 0.0;
     std::uint8_t key = 60, velocity = 64;
     Hand hand = Hand::right;
+    bool foretold = false; // it was known before it was heard: its key is moved by the layer that knew it (Motion::keysMove)
 };
 
 /// Notes, ascending starts, and the longest of them (how far back one still sounding may have begun).
@@ -49,13 +52,15 @@ private:
 };
 
 /// Notes fall when what comes is known (a file, the autopilot); played live, they can only rise from the keys.
-enum class Motion { falling, rising, keysOnly }; // keysOnly: the keys, their sparks, no bar
+/// keysOnly: the keys, their sparks, no bar. keysMove: the keys go down and up, no more (what they throw up is another layer's).
+enum class Motion { falling, rising, keysOnly, keysMove };
 
 /// Notes on a clock of their own: a file's, at the instant it is heard, going `rate` as fast as time; or the player's.
 struct Layer {
     const NoteList* notes = nullptr;
     double now = 0.0, rate = 1.0;
     Motion motion = Motion::falling;
+    bool live = false; // each note is known once it is struck, no sooner: a key struck again comes up when it can (KeyTravel)
 };
 
 /// What the notes are made of, and with it what they throw up, and what is behind them.
@@ -180,15 +185,6 @@ struct Frame {
 };
 
 inline constexpr int kMaxLights = 64;
-
-/// A key under a finger, `age` seconds after its hammer struck (below 0: before), 0 up, 1 down: the hammer leaves as the key comes
-/// to its bottom, some 30 ms after it began to go down if it is struck hard, more than twice that if it is pressed softly.
-inline float pressedFor(float strength) noexcept { return 0.054f - 0.034f * std::sqrt(strength); }
-inline float keyDown(float age, float strength) noexcept
-{
-    const float t = std::clamp((age + pressedFor(strength) + 0.002f) / (0.074f - 0.042f * std::sqrt(strength)), 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
 
 /// What is where at an instant: from the notes alone, whatever was drawn before, so that a picture drawn live and
 /// the same one drawn again for a video, slower and finer, show the same thing. `clock`: seconds, for what moves by

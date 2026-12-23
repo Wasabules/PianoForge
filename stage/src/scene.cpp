@@ -300,6 +300,27 @@ Vec3 colourOf(const Note& n, const Look& look)
     return hsv(hue, look.saturation / 100.0f, 1.0f);
 }
 
+/// How far down each key is, by the strikes of a layer around its instant.
+static void press(const Layer& layer, std::array<float, 128>& down)
+{
+    const auto& list = layer.notes->notes();
+    const double rate = std::max(0.05, layer.rate);
+    std::array<KeyTravel, 128> keys;
+    std::array<bool, 128> moves {};
+    const auto from = std::lower_bound(list.begin(), list.end(), layer.now - rate - layer.notes->longest(), [](const Note& n, double t) { return n.start < t; });
+    for (auto it = from; it != list.end() && it->start <= layer.now + KeyTravel::kAhead * rate; ++it) {
+        if (it->key < 21 || it->key > 108 || it->foretold || (it->end >= it->start && it->end < layer.now - rate))
+            continue;
+        if (!moves[it->key])
+            keys[it->key] = KeyTravel(layer.now, rate, !layer.live);
+        moves[it->key] = true;
+        keys[it->key].add(it->start, it->end, std::pow(it->velocity / 127.0f, 1.4f));
+    }
+    for (std::size_t k = 21; k <= 108; ++k)
+        if (moves[k])
+            down[k] = std::max(down[k], keys[k].down());
+}
+
 void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, const Look& look, const Camera& camera)
 {
     out.clear();
@@ -310,6 +331,9 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
     std::array<Vec3, 128> tint {};
     for (const Layer& layer : layers) {
         if (layer.notes == nullptr)
+            continue;
+        press(layer, down);
+        if (layer.motion == Motion::keysMove)
             continue;
         const auto& list = layer.notes->notes();
         const Motion motion = layer.motion;
@@ -331,9 +355,6 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
             const float x = keyX(n.key);
             const bool black = isBlack(n.key), held = age >= 0.0f && over < 0.0f;
 
-            // The key: it goes down as the hammer leaves (the quicker the harder), and comes up.
-            const float fall = std::min(keyDown(age, strength), 1.0f - ease(over / 0.09f));
-            down[n.key] = std::max(down[n.key], fall);
             const float glow = age < 0.0f ? 0.0f : (0.35f + 0.65f * std::exp(-age / 0.9f)) * (over < 0.0f ? 1.0f : std::exp(-over / 0.16f)) * (0.45f + 0.55f * strength);
             if (glow > lit[n.key]) {
                 lit[n.key] = glow;
@@ -346,7 +367,8 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                 y0 = std::max(kStrikeLine, kStrikeLine - age * speed);
                 y1 = kStrikeLine - over * speed - 0.10f;
             } else {
-                y0 = held ? kStrikeLine : kStrikeLine + over * speed;
+                // (it parts from the key as it leaves, or two strikes of one key would be one bar)
+                y0 = held ? kStrikeLine : kStrikeLine + over * speed + std::min(0.10f, 0.35f * length * speed) * ease(over / 0.06f);
                 y1 = kStrikeLine + age * speed;
             }
             const float played = 1.0f + 1.5f * std::exp(-age / 0.22f) + 0.35f * std::exp(-age / 1.2f); // (let go, its light leaves it: it is not cut)
@@ -458,6 +480,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
         const std::size_t k = (std::size_t) key;
         const float x = keyX(key);
         const Vec3 c = tint[k];
+        lit[k] *= 0.72f + 0.28f * down[k]; // (its light comes and goes with it a little, as it is struck again and again)
         if (isBlack(key))
             out.boxes.push_back({ { x, 0.10f, 0.5f * kBlackLength + 0.02f }, 1.0f, { 0.285f, 0.42f, 0.5f * kBlackLength }, 0.085f, { c.x, c.y, c.z }, lit[k], { 0.30f * down[k], 0, 0, 0 } });
         else

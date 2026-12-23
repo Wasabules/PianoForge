@@ -73,7 +73,7 @@ struct Fingered {
     float strength = 0;       // of the strike, 0 to 1
     std::uint8_t key = 0, finger = 0;
     bool black = false;
-    double asked = 0.0;        // the end it would have, if the hand stayed by it
+    double asked = 0.0;        // the end it would have, if the hand stayed by it; live, when the key itself was let go
     float raise = 0, lead = 0; // how high the finger goes before it strikes, and how long before it is there (known music)
 };
 
@@ -111,6 +111,7 @@ public:
         std::array<Vec3, 5> tips {};     // the middle of each finger's last round
         std::array<float, 5> pressed {}; // 1: it holds its key down
         std::array<float, 5> holds {};   // the same, but let go at once: what keeps the hand by that key
+        std::array<float, 5> least {};   // no finger is in the key it is on: how high the middle of its last round is there
         std::array<float, 5> lit {};     // the light of what it plays...
         std::array<float, 5> age {};     // ...and the seconds since it struck (large: long ago)
         float missing = 0;               // how far from its key a finger is kept, the hand not being near enough
@@ -165,6 +166,7 @@ private:
     void land(std::size_t first);
     double restAt(double now) const;
     int seemsNext() const;
+    float keyAt(const Fingered& n, double now, double rate) const; // how far down its key is, by all that strikes it
     Moment momentAt(double now) const;
     static float flying(const Flight& f, double t) noexcept;
     Moment reach(double now) const { return reach(now, Way()); }

@@ -5,7 +5,7 @@
 #
 # The scene (what is where at an instant, from the notes alone) is a library apart from the drawing: tested without a
 # graphics card.
-add_library(pianoforge_scene STATIC src/scene.cpp src/hands.cpp src/hand_share.cpp src/hand_fingers.cpp src/hand_gesture.cpp src/hand_skin.cpp src/moods.cpp src/moods_drawn.cpp src/waves.cpp src/place.cpp src/session.cpp)
+add_library(pianoforge_scene STATIC src/scene.cpp src/key_travel.cpp src/hands.cpp src/hand_share.cpp src/hand_fingers.cpp src/hand_gesture.cpp src/hand_skin.cpp src/moods.cpp src/moods_drawn.cpp src/waves.cpp src/place.cpp src/session.cpp)
 target_include_directories(pianoforge_scene PUBLIC src PRIVATE ${PROJECT_SOURCE_DIR}/obs/src) # overlay.hpp
 target_include_directories(pianoforge_scene INTERFACE ${PROJECT_SOURCE_DIR}/obs/src)
 find_package(Threads REQUIRED) # the hands of a piece are planned aside (session.cpp)

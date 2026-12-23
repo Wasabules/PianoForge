@@ -156,7 +156,8 @@ setting usually has to be mirrored in several places:
   player's: where the hand should be now, `HandPlan::reach`, which `LiveHand` goes to; a thumb under the others goes no higher
   than they let it, `passUnder`; how hard a note is struck, `Moment::force`, `raiseOf`, `dropOf`, `strikes`, says from how high
   and how fast a finger comes down, how high the hand flies and how much it gives, and the key's own fall follows it,
-  `keyDown` in `scene.hpp`), `hands.cpp` the bones and how far each joint goes (`posture`). `stage_hands_test` says what looks broken (`faultsOf`: a finger away from where the hand points, over
+  `key_travel.hpp`: how a key goes down, bounces, and comes up in time to be struck again, one law for the key drawn, `press` in
+  `scene.cpp`, and the finger on it, `HandPlan::keyAt`; a live layer, `Layer::live`, learns of a strike only once it is there), `hands.cpp` the bones and how far each joint goes (`posture`). `stage_hands_test` says what looks broken (`faultsOf`: a finger away from where the hand points, over
   its neighbour or folded in two, a wrist bent...) and how natural it is on any MIDI file given, known in advance and as a
   player's; to look at them, `--eye x,y,z --toward x,y,z --lens degrees --beside left|right`, and `--live`;
   `hands_common.glsl` is their solid (its `Hand` is `HandShape`, field for field), `hand.frag.glsl` their glass and what each

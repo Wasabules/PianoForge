@@ -1064,6 +1064,21 @@ Coût, en 1080p, tout lissé 4 fois, dans un passage dense, sur la GTX 1660 Ti M
 
 Coût, en 1080p, dans un passage dense, sur la GTX 1660 Ti Max-Q : de 2,9 à 5,0 ms par image, contours seuls lissés ; de 4,8 à 8,6 ms, tout lissé 4 fois (Storm est la plus chère), donc comme les anciens fonds plats, sur les 16,7 que laisse un direct à 60 images par seconde. Sur la puce Intel (UHD 630), en 720p sans lissage, de 16 à 31 ms : Glass seule (9 ms) y tient 60 images par seconde.
 
+**Piano 3D : une touche qui remonte et qui rebondit (23 décembre 2026).** À l'usage : en rejouant plusieurs fois la même touche, on ne la voyait pas remonter entre deux appuis. Mesuré à 60 images par seconde, c'était vrai : relâchée 20 ms avant la frappe suivante, elle ne remontait que de 15 % au mieux, et de rien du tout dans un fichier dont les notes se touchent. Chaque note faisait descendre la touche pour son compte, et l'on gardait la plus basse ; or une touche mettait 90 ms à remonter.
+
+*Une seule loi, pour la touche et pour le doigt* (`key_travel.hpp`), qui regarde toutes les frappes d'une même touche autour de l'instant. Une touche de piano à queue doit remonter d'au moins un tiers de sa course pour rejouer, celle d'un piano droit presque entièrement ([Askenfelt et Jansson, KTH](https://www.speech.kth.se/music/5_lectures/askenflt/timing.html)). *Musique connue* : la touche est lâchée à temps pour la frappe suivante, quoi qu'en dise le fichier, remonte jusqu'en haut et se retrouve en bas quand la note sonne, jusqu'à dix fois par seconde. *En direct* : une frappe n'est connue qu'une fois faite, et un clavier n'annonce le relâchement que lorsque la touche est déjà à mi-course, souvent une ou deux images avant la frappe suivante. La touche remonte donc plus vite (55 ms) et, si l'on n'a pas eu le temps de la voir, elle continue un instant après la frappe (38 ms au plus) avant de retomber. Le son, lui, n'attend pas.
+
+| la même touche en direct, hauteur vue entre deux frappes, au moins (60 images par seconde) | avant | après |
+|---|---|---|
+| relâchée à l'instant de la frappe | 0 % | 80 % |
+| relâchée 20 ms avant | 4 % | 88 % |
+| relâchée 40 ms avant | 18 % | 73 % |
+| relâchée 60 ms avant | 49 % | 96 % |
+
+*Le rebond.* Frappée franchement, la touche rebondit un peu sur son feutre, puis en haut quand on la lâche ; jouée doucement, non. Son ampleur (un sixième, puis un cinquième de la course au plus fort) est choisie à l'œil, plus grande que nature : un vrai rebond ferait moins d'un pixel.
+
+*La musique dont les notes montent.* Quand un fichier est joué avec « Always rising », ses touches bougent d'après la partition, comme les mains, et non d'après les notes entendues : sinon un doigt qui sait serait en bas avant sa touche.
+
 **Le plugin VST3 (7 novembre 2026).** PianoForge dans un DAW (`plugin/`, JUCE, format VST3).
   - *Le même son que l'application.* Le plugin joue la même chaîne : le moteur modal, la salle et la position d'écoute (casque compris), le limiteur.
     - Il suit la même règle de fréquence : au-delà de 50 kHz, le moteur tourne à 44,1 ou 48 kHz et `pf::Upsampler` remonte le son. La latence, 127 échantillons à 192 kHz, est annoncée à l'hôte ; elle est nulle sinon.

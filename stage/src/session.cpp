@@ -241,8 +241,10 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
         std::vector<Note> list;
         own.clear();
         for (const auto& p : played) {
-            if (!falls || !p.ofTheMusic)
+            if (!falls || !p.ofTheMusic) {
                 list.push_back(p.note);
+                list.back().foretold = wasUnderWay && p.ofTheMusic;
+            }
             if (!wasUnderWay || !p.ofTheMusic)
                 own.push_back(p.note);
         }
@@ -252,9 +254,10 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
     }
     layers.clear();
     const double song = heard = songAt(feedFrame);
-    if (falls)
-        layers.push_back({ &score, song, transport.speed, Motion::falling });
-    layers.push_back({ &live, now, 1.0, falls ? Motion::keysOnly : Motion::rising });
+    // The music's keys move as the hands that know it play them, even where its notes rise once they are heard.
+    if (wasUnderWay)
+        layers.push_back({ &score, song, transport.speed, falls ? Motion::falling : Motion::keysMove });
+    layers.push_back({ &live, now, 1.0, falls ? Motion::keysOnly : Motion::rising, true });
 
     pfobs::KeyView keys;
     if (look.range < 0.0f) { // following: the keys to come, or those played lately

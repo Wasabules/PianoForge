@@ -18,7 +18,7 @@ inline float driveOf(const std::vector<Layer>& layers)
     constexpr double kForget = 1.8;
     double sum = 0.0;
     for (const Layer& layer : layers) {
-        if (layer.notes == nullptr)
+        if (layer.notes == nullptr || layer.motion == Motion::keysMove) // (those are heard in another layer)
             continue;
         const double rate = std::max(0.05, layer.rate);
         for (const Note& n : layer.notes->notes()) {
