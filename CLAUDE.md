@@ -130,7 +130,12 @@ setting usually has to be mirrored in several places:
   (`moods.cpp`, `living.frag.glsl` the notes, `panel.frag.glsl` the places, `keys.frag.glsl` the keys) are numbered
   by `Mood` in `scene.hpp`, whose order the application's list (`Stage::moodNames`) and the settings follow; from `summer`
   on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`, `drawn_panel.frag.glsl`). `mood_turn.hpp`: the change from
-  one to another, and the mood that comes when it is played hard. The virtual hands (`--hands 40`), in the order
+  one to another, and the mood that comes when it is played hard. The strikes' waves (`waves.cpp`: how each mood's goes out,
+  `lawOf`; what leaps up where two of them meet, `meetings`; which others each stops against, `settle`) share one air:
+  `air.frag.glsl` draws once a frame, in the notes' plane, by how much each point of it is pushed, how pressed it is, how hard
+  two fronts stand against each other (head on, neither goes through the other: they are never added up as pictures), and
+  everything else reads that picture (`airAt`, `airOver` in `common.glsl`): `waves.frag.glsl`, what each mood makes of them,
+  the places, the notes, the sprites, the keys. An effect that spreads from a strike goes there, not in rings of its own. The virtual hands (`--hands 40`), in the order
   they are made: `hand_share.cpp` which hand plays what (the least costly sequence for two hands, by the costs of
   `obs/src/hand_share.hpp`, which the OBS keyboard uses too, one chord at a time; two staves are two hands unless
   `twoHandsIn` finds that no two hands would play them so, and a hand does not go over the other for a few notes),
@@ -139,7 +144,9 @@ setting usually has to be mirrored in several places:
   by one, each with what may come after it, `guesses`), `hand_gesture.cpp` the movement (known music: the smoothest curve
   through the whole piece, solved in advance, then again side by side, once each hand knows where the other is, `makeWay`; a
   player's: where the hand should be now, `HandPlan::reach`, which `LiveHand` goes to; a thumb under the others goes no higher
-  than they let it, `passUnder`), `hands.cpp` the bones and how far each joint goes (`posture`). `stage_hands_test` says what looks broken (`faultsOf`: a finger away from where the hand points, over
+  than they let it, `passUnder`; how hard a note is struck, `Moment::force`, `raiseOf`, `dropOf`, `strikes`, says from how high
+  and how fast a finger comes down, how high the hand flies and how much it gives, and the key's own fall follows it,
+  `keyDown` in `scene.hpp`), `hands.cpp` the bones and how far each joint goes (`posture`). `stage_hands_test` says what looks broken (`faultsOf`: a finger away from where the hand points, over
   its neighbour or folded in two, a wrist bent...) and how natural it is on any MIDI file given, known in advance and as a
   player's; to look at them, `--eye x,y,z --toward x,y,z --lens degrees --beside left|right`, and `--live`;
   `hands_common.glsl` is their solid (its `Hand` is `HandShape`, field for field), `hand.frag.glsl` their glass and what each

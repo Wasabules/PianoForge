@@ -266,12 +266,21 @@ included, about 25 ms on an Intel UHD 630 (the outlines alone smoothed). It draw
 The mood changes what the notes are made of, what a strike throws up, the place behind the keyboard and how the keys are
 dressed: glass (the plain one), water, fire, nature (vines that flower as they play), cosmos, storm (lightning down to
 the keys), ice and snow, liquid gold, liquid neon, cherry blossom. A chord strikes harder than its notes one by one. The
-two hands keep their own colours in all of them, and a picture stays under 6 ms on the same GeForce.
+two hands keep their own colours in all of them, and a picture stays under 5 ms on the same GeForce, the outlines alone smoothed.
 
 Seven more are drawn, flat and in tones, as an animated film's pictures: summer sky (carp streamers before a sky of high
 clouds), festival (paper lanterns, and each strike a small firework over the river), comet (nightfall over a lake), tide
 (lights over a sea that a small train crosses), magic (ribbons, hearts and a magic circle), aura (energy, speed lines, the
 ground that cracks) and concert (light bars, a wall of light, a crowd).
+
+In every mood but the plain glass, a strike sends out a wave, the wider, the quicker and the brighter the harder the key is
+struck, and all the waves are in one same air. Where two meet, neither goes through the other: they bend, press against each
+other and stand, a wall of light between them, and what the mood is made of leaps up along it: drops, embers, petals, shards
+of ice, hearts, a bolt of lightning. What is in that air goes with it: the notes shake as a wave passes, the sky and the
+stars bend, the lake and the sea ripple, the grass bows, and the lacquer of the keys mirrors it. Each mood makes its waves of
+something else: clouds of a nebula, flames, frost, tubes of light, rings on the water, smoke, strokes of a brush.
+
+![Two notes whose waves meet, in six moods](docs/images/stage-waves.jpg)
 
 A mood gives way to the next in a second and a half, the new one rising from the keys. It changes with the list, with Page
 Down and Page Up, or from the piano with two gestures (*Tour...* says which moods they go through), and by itself: *When
@@ -297,6 +306,11 @@ is broken from the bass up, and what comes sooner than an arm could be there wai
 hand points where its forearm does; rather than strain, a finger slides along its key, and lets it go when the hand has to
 leave. Where the two hands meet they sit side by side, each reaching with its nearest finger, a free thumb tucked along its
 own hand; one goes over the other only where the music is truly written so.
+
+How hard each note is struck shows in the hand, live too. Soft, a finger is laid on its key and presses it: in a scale it
+leaves it by some 2 cm, and comes down at a quarter of a metre a second. Loud, it is thrown at the key from 5 cm, six times
+as fast; in a chord the whole hand goes up, falls with it, gives under the blow and springs back. And the key itself goes down
+as fast as it is struck.
 
 Played live, nobody knows your next note nor your fingers: the hands follow your keys as they go down, a finger stays on
 what you hold, and they are ready for what most often comes next, a scale that goes on or a passage you have already played;
@@ -328,7 +342,7 @@ and flicker. `--light 80` is the notes' light.) Each lamp more costs 0.3 to 0.5 
 
 *Smoothing* is the anti-aliasing: off, the outlines alone (4 or 8 points a pixel), or everything (the same, each point drawn
 for itself), which also calms the thin lines of light between the keys, the reflections and the notes. "Everything, 4x", the
-one to begin with, takes 2 to 6 ms a picture in 1080p on the same GeForce, 8x 4 to 10 ms. A card that cannot follow falls
+one to begin with, takes 3 to 9 ms a picture in 1080p on the same GeForce, 8x up to 14 ms. A card that cannot follow falls
 back to the outlines by itself, and the window says so.
 
 The keys take the notes' light and mirror them, the black ones above all: *Reflections*, in the stream look, says how much.

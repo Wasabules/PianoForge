@@ -1029,6 +1029,27 @@ Les pianistes lèvent un doigt de 22 à 26 mm en moyenne, l'enfoncement compris 
 
 Dans les ambiances les plus chères (Storm, Cherry blossom), avec leurs propres lampes, 5,4 ms sans les mains et 7,5 avec des mains de peau, sur les 16,7 que laisse un direct à 60 images par seconde. La puce Intel (UHD 630, en 720p) met 12 ms sans les mains, 15 avant ; avec elles 39, toujours trop.
 
+**Piano 3D : des ondes qui se répondent, et la force d'une note dans la main (23 décembre 2026).** À l'usage : les ondes des frappes étaient des anneaux posés l'un sur l'autre, sans rapport entre eux ; et une note douce et une note forte avaient presque le même geste.
+
+*Un seul air.* Chaque frappe envoie un front qui s'éloigne de sa touche. Avant, chaque front était une image, et on additionnait les images. Désormais, une fois par image, un seul calcul remplit une carte du plan des notes (`air.frag.glsl`, 1 024 × 256 points) : de combien l'air y est poussé, à quel point il est comprimé, avec quelle force deux fronts s'y affrontent, et leurs couleurs. Trois règles suffisent. Un front traverse un air que les autres ont déjà déplacé, donc il se courbe en les croisant, et une note frappée dans le sillage d'une autre est portée par elle. Là où deux fronts arrivent de face au même instant, il y a un mur. Et chacun reste de son côté : une première version les laissait passer, affaiblis, et l'œil y voyait encore deux anneaux superposés. Le processeur dit à chaque onde contre laquelle elle s'arrête à gauche et à droite (`settle`, dans `waves.cpp`) : la première venue de face qui soit assez forte, si bien qu'une note douce entre deux fortes n'arrête personne. Deux ondes se pressent donc comme deux bulles, sauf en néon et en magie, où les deux lignes n'en font plus qu'une. À mi-chemin de deux touches frappées ensemble, une seconde après, l'image gagne plus de deux fois la lumière des deux ondes prises seules, et au-delà il ne reste rien du bleu de l'autre (un test vérifie les deux).
+
+*Tout lit la même carte.* Ce que chaque ambiance fait de ses ondes (un gaz, des flammes, du givre, des tubes de lumière, un filet de reflets sur l'eau), le ciel et l'horizon qui se courbent, le lac et la mer qui ondulent, l'herbe qui se couche, les notes secouées au passage, la laque des touches. Comme le reste de la scène, c'est une fonction de l'instant : les fronts se déduisent des frappes récentes, trente-deux au plus, et le plus faible s'efface avant d'être laissé de côté. Une vidéo redessinée plus finement montre donc la même chose que le direct.
+
+*Ce qui jaillit.* L'instant où deux fronts se touchent se calcule. Un éclat, puis des gouttes, des braises, des pétales, des éclats de glace ou un éclair montent le long du mur tant que les deux fronts s'y pressent, et jamais à travers le front d'une troisième note.
+
+*La force dans la main.* Chez les pianistes, un doigt monte d'autant plus haut que la note est forte (r = 0,73), et commence à redescendre d'autant plus tard ([Dalla Bella et Palmer, 2011](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0020518)). Ici, une note douce est posée : le doigt quitte à peine sa touche et l'enfonce. Une note forte est jetée : il monte haut et tombe de plus en plus vite, l'avant-bras avec lui ; dans un accord toute la main s'élève, cède sous le coup et rebondit. La touche suit : enfoncée en une trentaine de millisecondes si elle est frappée, en plus du double si elle est pressée. En direct, on suppose la prochaine note aussi forte que les dernières : c'est la hauteur où attendent les doigts.
+
+| pp, mf, f, ff (vélocités 28, 64, 96 et 120) | avant | après |
+|---|---|---|
+| gamme : d'où tombe un doigt | 32, 34, 37, 39 mm | 23, 33, 42, 50 mm |
+| à quelle vitesse, au plus | 0,8, 0,8, 0,9, 1,0 m/s | 0,25, 0,5, 1,1, 1,4 m/s |
+| accords : d'où tombent les doigts | 39, 44, 48, 52 mm | 29, 46, 64, 78 mm |
+| jusqu'où monte la main | 44, 46, 48, 50 mm | 42, 49, 57, 62 mm |
+| en direct, une gamme | 34, 29, 30, 30 mm | 22, 28, 36, 43 mm |
+| en direct, des accords | 33 mm, toujours | 23, 32, 42, 50 mm |
+
+Coût, en 1080p, tout lissé 4 fois, dans un passage dense, sur la GTX 1660 Ti Max-Q : de 0,1 à 0,7 ms de plus par image selon l'ambiance (Cosmos vers 6,9 ms, Storm vers 8,6, Neon 4,1), rien pour Glass. On ne calcule la carte que là où des ondes sont arrivées.
+
 **Le plugin VST3 (7 novembre 2026).** PianoForge dans un DAW (`plugin/`, JUCE, format VST3).
   - *Le même son que l'application.* Le plugin joue la même chaîne : le moteur modal, la salle et la position d'écoute (casque compris), le limiteur.
     - Il suit la même règle de fréquence : au-delà de 50 kHz, le moteur tourne à 44,1 ou 48 kHz et `pf::Upsampler` remonte le son. La latence, 127 échantillons à 192 kHz, est annoncée à l'hôte ; elle est nulle sinon.
