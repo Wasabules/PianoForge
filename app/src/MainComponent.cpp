@@ -24,7 +24,7 @@ enum MenuId {
     // File
     kRecord = 1, kRecordMidi, kSaveTake, kTakes, kOpenRecordings, kOpenTakes, kChangeCorpus, kQuit, kOpenMidi, kRecordAtFirstNote,
     // Player
-    kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kExportMidi, kAutopilot, kSpeed = 100,
+    kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kExportMidi, kAutopilot, kMakeVideo, kSpeed = 100,
     // Engine
     kEngineReference = 20, kEngineModal, kEngineModalB, kChooseProfileB, kMatchLevels, kEngineOption = 30, kEngineSettings = 50, kRoomToggle, kRoomSettings, kHeadphones, kToneSettings,
     // Audio
@@ -208,7 +208,7 @@ MainComponent::MainComponent()
         DesktopIntegration::Hooks h;
         h.sounding = [this] {
             const int voices = modalSelected() ? modal.activeVoices.load() : player.activeVoices.load();
-            return voices > 0 || host.filePlayer.isPlaying() || host.improviser.isPlaying() || host.live.recording();
+            return voices > 0 || host.filePlayer.isPlaying() || host.improviser.isPlaying() || host.live.recording() || (videoPanel != nullptr && videoPanel->running());
         };
         h.player = [this] { return playerState(); };
         h.commands.play = [this] { if (playerBar != nullptr && !host.filePlayer.isPlaying()) playerBar->togglePlay(); };
@@ -236,6 +236,23 @@ MainComponent::MainComponent()
     stagePanel = std::make_unique<StagePanel>(*stage);
     stagePanel->onColours = [this] { showSettings(SettingsPanel::Section::streamLook); };
     stagePanel->addKeyListener(this); // the player's shortcuts there too
+    stagePanel->onVideo = [this] { showVideo(); };
+    videoPanel = std::make_unique<VideoPanel>(*stage, host, *settings);
+    videoPanel->sound = [this](juce::String& error) {
+        const double live = host.currentRate(), rate = live == 44100.0 || live == 48000.0 ? live : 48000.0;
+        auto job = renderAsHeard(host.filePlayer.asPlayed(rate), rate);
+        if (job.profile == nullptr && job.bank == nullptr)
+            error = "No engine to play it with yet: the piano is loading";
+        job.fullLevel = true; // (what is watched has to be heard: its loudest moment at -1 dB)
+        return job;
+    };
+    videoPanel->onDone = [this](const VideoExport::Result& r) {
+        if (r.stopped)
+            return;
+        showMessage(r.ok ? "The video " + r.file.getFileName() + " is there, in " + r.file.getParentDirectory().getFullPathName() : "The video could not be made: " + r.trouble, r.ok ? theme::good : theme::bad);
+        if (r.ok && desktop != nullptr)
+            desktop->saved("Made the video " + r.file.getFileName());
+    };
     gesturesPanel->onMessage = [this](const juce::String& text) { showMessage(text, theme::good); };
     gesturesPanel->onChanged = [this] { refreshGestureKeys(); };
     keyboardInput.onGesture = [safe = juce::Component::SafePointer<MainComponent>(this)](int action, double start) {
@@ -428,6 +445,8 @@ MainComponent::~MainComponent()
     host.playback.release();
     settingsWindow.reset(); // its content shows the panels: gone before them
     settingsPanel.reset();
+    videoWindow.reset();
+    videoPanel.reset(); // (a film not finished is dropped)
     stageWindow.reset();
     stagePanel.reset();
     streamLookPanel.reset();
@@ -524,6 +543,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
         menu.addSeparator();
         menu.addItem(item(kAutopilot, "Autopilot (an engine improvises)...", "Ctrl+I", host.improviser.isPlaying()));
         menu.addItem(item(kExportMidi, exporting ? "Stop the export" : "Export as sound (WAV, FLAC, MP3...)", {}, false, fileLoaded || exporting));
+        menu.addItem(item(kMakeVideo, "Make a video, with the 3D piano (YouTube, Shorts)...", {}, videoPanel->running(), fileLoaded || videoPanel->running()));
         menu.addItem(item(kCloseMidi, "Close the MIDI file", {}, false, fileLoaded));
         break;
     }
@@ -695,6 +715,7 @@ void MainComponent::menuItemSelected(int id, int)
     case kChangeCorpus: chooseCorpus(); break;
     case kQuit: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
     case kExportMidi: showExportMenu(); break;
+    case kMakeVideo: showVideo(); break;
     case kAutopilot: showWindow(improviserWindow, "Autopilot", *improviserPanel); break;
     case kEngineReference: selectEngine(false); break;
     case kEngineModal: selectModalProfile(false); break;
@@ -738,6 +759,12 @@ void MainComponent::showWindow(std::unique_ptr<ToolWindow>& window, const juce::
     if (window == nullptr)
         window = std::make_unique<ToolWindow>(title, content, *this);
     window->show();
+}
+
+VideoPanel& MainComponent::showVideo()
+{
+    showWindow(videoWindow, "Make a video", *videoPanel);
+    return *videoPanel;
 }
 
 juce::Component& MainComponent::showStage()
@@ -1886,11 +1913,17 @@ void MainComponent::showExportMenu()
     menu.addSeparator();
     const bool full = properties.getUserSettings()->getBoolValue("exportFullLevel", true);
     menu.addItem(100, "Full level: the loudest moment at -1 dB (off: the volume as heard)", true, full);
+    menu.addSeparator();
+    menu.addItem(101, "As a video, with the 3D piano (YouTube, Shorts)...");
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(playerBar->exportTarget()),
                        [safe = juce::Component::SafePointer<MainComponent>(this), full](int id) {
                            auto* self = safe.getComponent();
                            if (self == nullptr || id == 0)
                                return;
+                           if (id == 101) {
+                               self->showVideo();
+                               return;
+                           }
                            if (id == 100) {
                                self->properties.getUserSettings()->setValue("exportFullLevel", !full);
                                self->properties.saveIfNeeded();

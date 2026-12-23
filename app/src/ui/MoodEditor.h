@@ -45,6 +45,7 @@ private:
     void exportFile();
     void chooseFile();
     void choosePicture();
+    void chooseVideo();
     void startPlace();
     void removeMood();
     void went(const juce::String& trouble); // said, when there is one

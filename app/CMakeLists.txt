@@ -47,6 +47,8 @@ target_sources(PianoForgeApp PRIVATE
     src/Moods.cpp
     src/ui/MoodEditor.cpp
     src/ui/StagePanel.cpp
+    src/VideoExport.cpp
+    src/ui/VideoPanel.cpp
     src/ui/GalleryPanel.cpp
     src/ui/LevelStrip.cpp
     src/ui/NamingDialog.cpp

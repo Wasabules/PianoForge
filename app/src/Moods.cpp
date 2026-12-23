@@ -201,6 +201,10 @@ void Moods::readFolder(const juce::File& folder, StageMoodEntry::From from)
     e.about = text(read.about);
     e.base = read.base;
     e.made = read.to;
+    if (from == StageMoodEntry::From::own)
+        e.video = text(read.video);
+    else if (e.made.place == pf::StageMood::kVideo)
+        e.made.place = -1.0f;
     e.folder = folder;
     e.id = idOf(e.key);
     written[e.key] = file.getLastModificationTime();
@@ -292,7 +296,7 @@ pf::StageMoodTuned Moods::forStage(const StageMoodEntry& e) const
     if (e.folder != juce::File() && t.to.place >= pf::StageMood::kPicture) {
         if (const auto place = e.folder.getChildFile("place.glsl"); t.to.place == pf::StageMood::kShader && place.existsAsFile())
             put(place, t.place);
-        put(shownPicture(e), t.picture);
+        put(t.to.place == pf::StageMood::kVideo ? (juce::File::isAbsolutePath(e.video) ? juce::File(e.video) : juce::File()) : shownPicture(e), t.picture);
     }
     return t;
 }
@@ -358,6 +362,7 @@ pf::StageMoodFile Moods::fileOf(const StageMoodEntry& e)
     f.author = e.author.toStdString();
     f.licence = e.licence.toStdString();
     f.about = e.about.toStdString();
+    f.video = e.video.toStdString();
     f.base = e.base;
     f.to = e.made;
     return f;
@@ -401,6 +406,7 @@ bool Moods::poll(const juce::StringArray& current)
                 e->author = text(read.author);
                 e->licence = text(read.licence);
                 e->about = text(read.about);
+                e->video = text(read.video);
                 changed = true;
             }
         }
@@ -456,7 +462,7 @@ juce::String Moods::add(const StageMoodParcel& parcel, bool withPlace, juce::Str
     file.name = freeName(text(file.name)).toStdString();
     if (file.to.place == pf::StageMood::kShader && (!withPlace || parcel.place.isEmpty()))
         file.to.place = -1.0f;
-    if (file.to.place == pf::StageMood::kPicture && parcel.picture.isEmpty())
+    if ((file.to.place == pf::StageMood::kPicture && parcel.picture.isEmpty()) || (file.to.place == pf::StageMood::kVideo && file.video.empty()))
         file.to.place = -1.0f;
     const auto folder = newFolder(text(file.name));
     if (const auto made = folder.createDirectory(); made.failed())
@@ -525,6 +531,20 @@ juce::String Moods::setPicture(const juce::String& key, const juce::File& pictur
     return {};
 }
 
+juce::String Moods::setVideo(const juce::String& key, const juce::File& video)
+{
+    auto* e = own(key);
+    if (e == nullptr)
+        return "This mood is not one of yours";
+    const auto path = video.getFullPathName();
+    if (path.getNumBytesAsUTF8() >= sizeof(pf::StageMoodTuned::picture) || path.containsAnyOf("\r\n\t"))
+        return "The name of this video, with its folders, is too long, or has something odd in it: put it elsewhere";
+    e->video = path;
+    unwritten.addIfNotAlreadyThere(key);
+    tunedAt = juce::Time::getMillisecondCounter();
+    return {};
+}
+
 juce::String Moods::startPlace(const juce::String& key)
 {
     const auto* e = own(key);
@@ -541,6 +561,9 @@ juce::String Moods::exportTo(const juce::String& key, const juce::File& file) co
         return "This mood is no longer there";
     auto as = fileOf(*e);
     as.to = numbers(*e);
+    as.video.clear();
+    if (as.to.place == pf::StageMood::kVideo)
+        as.to.place = -1.0f;
     juce::ZipFile::Builder zip;
     const auto now = juce::Time::getCurrentTime();
     const auto put = [&](const void* data, std::size_t size, const char* name) { zip.addEntry(new juce::MemoryInputStream(data, size, true), 9, name, now); };
@@ -594,6 +617,9 @@ juce::String Moods::open(const juce::File& file, StageMoodParcel& out)
         return "This is not a mood of the 3D piano: there is no mood.txt in it";
     if (!pf::moodFrom(std::string(static_cast<const char*>(words.getData()), words.getSize()), out.file, error))
         return "This mood cannot be read: " + juce::String(error);
+    out.file.video.clear(); // (nobody says from elsewhere which file of this computer is to be read)
+    if (out.file.to.place == pf::StageMood::kVideo)
+        out.file.to.place = -1.0f;
     for (const char* name : { "picture.jpg", "picture.png" })
         if (out.pictureName.isEmpty() && read(name, kMostPicture, out.picture)) {
             const juce::TemporaryFile kept(".picture");

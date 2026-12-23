@@ -24,6 +24,7 @@ public:
     ~StagePanel() override;
 
     std::function<void()> onColours; // the button to the colours and lights (the stream look's)
+    std::function<void()> onVideo;   // to the making of a video (VideoPanel.h)
 
     void resized() override;
     void paint(juce::Graphics&) override;
@@ -54,7 +55,7 @@ private:
     SkinButton skin;
     LampButton lamp;
     juce::ToggleButton rise { "Always rising" }, hands { "Hands" };
-    juce::TextButton colours { "Colours and lights..." }, tour { "Tour..." }, customise { "Customise" }, full { "Full screen" };
+    juce::TextButton colours { "Colours and lights..." }, tour { "Tour..." }, customise { "Customise" }, film { "Make a video..." }, full { "Full screen" };
     bool bare = false; // full screen: the picture alone
 };
 

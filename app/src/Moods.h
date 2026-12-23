@@ -18,6 +18,7 @@ struct StageMoodEntry {
     enum class From { stage, gallery, own };
     juce::String key;   // in the settings: "fire", "gallery/rainy-window", "own/evening"
     juce::String name, author, licence, about;
+    juce::String video; // of one of one's own: where its video is on this computer
     From from = From::stage;
     int base = 0;       // the stage's mood it is (made from)
     pf::StageMood made; // how it is tuned to begin with
@@ -57,8 +58,11 @@ public:
     juce::String describe(const juce::String& key, const juce::String& name, const juce::String& author, const juce::String& licence, const juce::String& about);
     bool remove(const juce::String& key); // to the recycle bin
     juce::String setPicture(const juce::String& key, const juce::File& picture);
+    juce::String setVideo(const juce::String& key, const juce::File& video); // it stays where it is
     juce::String startPlace(const juce::String& key); // writes a small one to begin with, if there is none
 
+    /// To a file for others. A video does not go with it: it is large, seldom one's own to give, and its place on this computer is
+    /// nobody's business.
     juce::String exportTo(const juce::String& key, const juce::File& file) const;
     static juce::String open(const juce::File& file, StageMoodParcel& out);
     /// Without its place when `withPlace` is false (somebody else's program for the graphics card).

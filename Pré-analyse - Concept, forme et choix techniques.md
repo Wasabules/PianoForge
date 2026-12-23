@@ -1097,6 +1097,20 @@ Coût, en 1080p, dans un passage dense, sur la GTX 1660 Ti Max-Q : de 2,9 à 5,0
 
 L'exemple fourni, une ville derrière une vitre mouillée où chaque note allume un halo, tient en 2,5 ms par image, contre 1,4 pour Glass (les contours seuls lissés, sans les mains). Sur la puce Intel (UHD 630, en 720p), 14 ms.
 
+*Faire une vidéo (23 décembre 2026).* « Make a video » écrit le morceau du lecteur en un film, avec le son. Les images sont celles de la fenêtre, faites une par une par le même code (`Session`), sur une horloge à part qui part dix secondes avant : la vue, les mains et l'ambiance sont alors installées. Aucune image n'est sautée, même sur une machine lente. Le son est rendu d'abord, comme pour un export. Il tombe sur les touches à 4 ms près, mesuré par le test sur un clic, passages compris.
+
+FFmpeg écrit le fichier. Il n'est ni livré ni lié à PianoForge : c'est un programme à part, cherché sur l'ordinateur, et la fenêtre dit comment l'installer s'il manque. Les encodeurs de la carte graphique sont essayés d'abord, puis celui du processeur.
+
+| 5 s de film en 1080p60 (GTX 1660 Ti Max-Q, machine occupée par ailleurs) | temps | taille |
+|---|---|---|
+| H.264 | 7,6 s | 16 Mo |
+| avec flou de mouvement (6 images en une) | 23,4 s | 16 Mo |
+| fond transparent (ProRes 4444) | 25,9 s | 352 Mo |
+
+Pour le montage, le fond peut être transparent, vert, bleu ou noir. Le ProRes 4444 a été retenu parce que tous les logiciels de montage courants le lisent avec sa transparence. Là où presque rien ne couvre l'image, la couleur est lissée par blocs : sinon l'arrondi y fait un bruit qui multipliait la taille par quatre.
+
+*Une vidéo comme décor.* Une ambiance peut avoir une vidéo derrière le piano : une boucle, ou un clip calé sur le morceau, avec la seconde où il commence et sa vitesse. Elle reste où elle est sur l'ordinateur et n'est jamais envoyée avec l'ambiance. Sa luminosité est réglée comme celle d'une image vue à l'écran, avant la courbe du film : réglée après, un blanc réduit au tiers restait blanc et cachait les notes. Une vidéo choisie commence à 35 %.
+
 *La galerie.* Le dossier `moods/` du dépôt est livré avec PianoForge. Une ambiance proposée y entre après relecture, parce que son lieu tournera sur la carte de tout le monde ; elle dit son auteur et sa licence.
 
 **Le plugin VST3 (7 novembre 2026).** PianoForge dans un DAW (`plugin/`, JUCE, format VST3).

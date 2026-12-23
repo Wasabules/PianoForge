@@ -7,6 +7,7 @@
 #include "StreamLook.h"
 
 #include <pianoforge/stage_channel.hpp>
+#include <pianoforge/stage_film.hpp>
 
 #include <juce_data_structures/juce_data_structures.h>
 
@@ -63,6 +64,12 @@ public:
     /// Its state in words, for the window: starting, the graphics card and its pace, or what is wrong.
     juce::String status() const;
     pf::StageChannel& channel() noexcept { return link; }
+
+    /// What a film of the player's file would show (VideoExport.h): its notes, its speed, the look as it is now.
+    pf::StageFilm film() const;
+    /// What a video file is, asked of the program (a tenth of a second); what is wrong with it, or nothing.
+    struct Video { int width = 0, height = 0; double fps = 0.0, seconds = 0.0; bool sound = false; };
+    static juce::String lookAt(const juce::File& video, Video& out);
 
 private:
     void start();

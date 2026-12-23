@@ -29,7 +29,8 @@ its length.
   </tr>
 </table>
 
-**The 3D piano** (Ctrl+B): the notes to come fall as lit glass on a lacquered keyboard, here and in OBS, wide or upright.
+**The 3D piano** (Ctrl+B): the notes to come fall as lit glass on a lacquered keyboard, here, in OBS and in videos made for YouTube,
+wide or upright.
 
 ![The 3D piano](docs/images/stage.jpg)
 
@@ -168,6 +169,7 @@ not run it yet.
 | Audio thread | the driver's | PipeWire's or JACK's (realtime); ALSA's made realtime (the user's limit, or rtkit) | Core Audio's |
 | Stream output (a second device) | WASAPI | ALSA | Core Audio |
 | MP3 export | Media Foundation | LAME, when installed (libmp3lame) | LAME, when installed (Homebrew's lame) |
+| Videos | FFmpeg, when installed (`winget install Gyan.FFmpeg`) | FFmpeg, when installed (the .deb and .rpm suggest it) | FFmpeg, when installed (`brew install ffmpeg`) |
 | Settings | %APPDATA%\PianoForge | ~/.config/PianoForge | ~/Library/Application Support/PianoForge |
 | Updates | the installer, from the app | as it was installed | as it was installed |
 | Installer | Inno Setup | `cmake --install` (menu entry, icons); .deb and .rpm by `cpack` | none yet (nor signing) |
@@ -199,6 +201,18 @@ Export (beside Open, or Player > Export as sound) writes the file as sound, in W
 Opus, faster than it plays and without playing it: the piano as it is set at that moment (engine, room, tone), the tracks,
 the transposition and the speed chosen. At full level by default, its loudest moment at -1 dB; otherwise at the volume
 heard, through the limiter. The button shows the progress, and stops the export.
+
+**Make a video** (Player > Make a video, or the button under the 3D piano) writes the file as a film of the 3D piano with its
+sound, ready for YouTube: the mood, the hands, the colours and the camera as they are in its window, the piano as it is heard.
+The whole piece, or 15 seconds to 3 minutes from where the player is; in 1080p, 1440p or 4K, upright for Shorts and TikTok, or
+square; 60 or 30 pictures a second, with a camera's motion blur or not. No picture is skipped, however slow the computer. On a
+GeForce GTX 1660 Ti Max-Q, a film in 1080p takes about as long as it lasts, the motion blur some three times that.
+To put the piano over a film of yours, *Background* leaves nothing behind it: transparent (ProRes 4444 in a .mov, for DaVinci
+Resolve, Premiere, Final Cut, Kdenlive or Shotcut; 3 to 4 GB a minute), or green, blue or black for the editors that remove a
+colour. The other way round, a mood can have a video of yours behind the piano (*Customise > Place > A video of yours*), a wood
+fire that goes round or a clip in step with the piece: the film has both, and the clip's sound under the piano's if you want it.
+The videos are written by FFmpeg, a free program that does not come with PianoForge: the window says whether it is there, and
+how to install it.
 
 Player > Autopilot (Ctrl+I) has an engine improvise: from what was just played, from the MIDI file open in the player
 (taking over from where it is, or after its first half minute), or from nothing. How many notes, how loud and how
@@ -260,9 +274,9 @@ and sparkles are the stream look's. A double click (or F11) fills the screen. In
 the same at the canvas's size, wide or upright, over a camera if its background is transparent, in step with the sound.
 It is drawn by a program of its own, `pianoforge-stage`, on the strongest graphics card (on a laptop with two, whichever
 OBS runs on), only while someone watches: about 4 ms a picture in 1080p on a GeForce GTX 1660 Ti Max-Q, the copy back
-included, about 25 ms on an Intel UHD 630 (the outlines alone smoothed). It draws a file by itself too, to raw pictures for ffmpeg:
-`pianoforge-stage --midi piece.mid --size 1080x1920 --samples 16 --raw - | ffmpeg -f rawvideo -pix_fmt bgra -s 1080x1920
--r 60 -i - piece.mp4` (16 pictures averaged into each: motion blur, a lens's depth of field; `--mood fire` and so on).
+included, about 25 ms on an Intel UHD 630 (the outlines alone smoothed). It makes a video by itself too:
+`pianoforge-stage --midi piece.mid --size 1080x1920 --samples 16 --mood fire --film piece.mp4 --sound piece.wav` (16 pictures
+averaged into each: motion blur, a lens's depth of field).
 
 The mood changes what the notes are made of, what a strike throws up, the place behind the keyboard and how the keys are
 dressed: glass (the plain one), water (a reef under the sea), fire (a plain of lava and its volcano), nature (vines that
@@ -309,8 +323,8 @@ it: the one that is there stays meanwhile, and the picture holds still for about
 flies (petals, stars, lanterns, hearts... how many, how large, how far, how long, in what colour), what drifts in the air, the
 force and the length of the waves, the place behind (that of another mood, none, darker, in other colours, slower, out of focus),
 the lights, a colour for each hand, and lamps for that mood alone. It is kept, mood by mood; *Original* puts everything back.
-*Save as...* makes a mood of your own of it, in the list with the others, in the tour and in *When loud*. It may have a picture of
-yours behind the piano, or a place you program yourself, in GLSL: each time the file is saved it is shown, what is wrong with it is
+*Save as...* makes a mood of your own of it, in the list with the others, in the tour and in *When loud*. It may have a picture or
+a video of yours behind the piano, or a place you program yourself, in GLSL: each time the file is saved it is shown, what is wrong with it is
 said with its line, and one too heavy for the card is drawn smaller, then put away. *More...* sends a mood to somebody in one
 `.pfmood` file, or opens one (or drop it on the window); before a place that somebody programmed, it asks. Four moods made this way
 come with it, under *From the gallery*, and yours can join them: [moods/README.md](moods/README.md) says how.

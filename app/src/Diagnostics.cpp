@@ -14,6 +14,7 @@
 #include "StreamLook.h"
 #include "ui/GalleryPanel.h"
 #include "ui/StagePanel.h"
+#include "ui/VideoPanel.h"
 #include "ui/NamingDialog.h"
 #include "ui/RecordingPanel.h"
 #include "ui/EnginePanel.h"
@@ -598,6 +599,8 @@ int runUiSnapshots(const juce::StringArray& arguments)
             save(mood, name);
         }
         piano.setMood("glass");
+        VideoPanel film(piano, host, settings);
+        save(film, "video");
         SkinPalette skins(piano, {});
         save(skins, "stage-skins");
         for (const auto& [name, light] : { std::pair { "stage-lamps", 0 }, std::pair { "stage-lamps-neon", 7 } }) {

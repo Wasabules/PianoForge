@@ -30,6 +30,10 @@ bool matters(const Number& n, const pf::StageMood& to)
         return to.place == M::kShader;
     if (n.of == &M::wander)
         return to.place >= M::kPicture;
+    if (n.of == &M::videoFollows || n.of == &M::videoStart || n.of == &M::videoSpeed)
+        return to.place == M::kVideo;
+    if (n.of == &M::placePace && to.place == M::kVideo) // (it has a speed of its own)
+        return false;
     if (n.of == &M::placeLight || n.of == &M::placeColour || n.of == &M::placeHue || n.of == &M::placePace || n.of == &M::placeBlur)
         return to.place != 0.0f;
     return true;
@@ -149,6 +153,17 @@ private:
             slider->setScrollWheelEnabled(false); // (the wheel goes through the list)
             slider->onValueChange = [this, s = slider.get(), &n] { editor.put(n, (float) s->getValue()); };
             r.with = std::move(slider);
+        } else if (n.kind == Number::seconds || n.kind == Number::exact) { // to be written, or found by small steps
+            auto slider = std::make_unique<juce::Slider>(juce::Slider::IncDecButtons, juce::Slider::TextBoxLeft);
+            slider->setIncDecButtonsMode(juce::Slider::incDecButtonsDraggable_Horizontal);
+            slider->setTextBoxStyle(juce::Slider::TextBoxLeft, false, 96, 22);
+            slider->setRange(n.low, n.high, 0.01);
+            slider->setNumDecimalPlacesToDisplay(2);
+            slider->setTextValueSuffix(n.kind == Number::seconds ? " s" : " %");
+            slider->setTooltip(juce::String(n.help) + ". Written, or changed by hundredths with the two buttons (held, and dragged sideways: faster)");
+            slider->setScrollWheelEnabled(false);
+            slider->onValueChange = [this, s = slider.get(), &n] { editor.put(n, (float) s->getValue()); };
+            r.with = std::move(slider);
         } else if (n.kind == Number::yes) {
             auto toggle = std::make_unique<juce::ToggleButton>();
             toggle->setTooltip(n.help);
@@ -172,6 +187,7 @@ private:
                 box->addItem("The mood's own", idOf(-1));
                 box->addItem("None: a plain panel", idOf(0));
                 box->addItem("A picture of yours...", idOf(pf::StageMood::kPicture));
+                box->addItem("A video of yours...", idOf(pf::StageMood::kVideo));
                 box->addItem("Programmed (GLSL)...", idOf(pf::StageMood::kShader));
                 box->addSectionHeading("Of another mood");
                 moods(1);
@@ -182,6 +198,8 @@ private:
                 const float v = (float) (b->getSelectedId() - 2);
                 if (n.kind == Number::place && v == pf::StageMood::kPicture)
                     editor.choosePicture();
+                else if (n.kind == Number::place && v == pf::StageMood::kVideo)
+                    editor.chooseVideo();
                 else if (n.kind == Number::place && v == pf::StageMood::kShader)
                     editor.startPlace();
                 else
@@ -208,6 +226,9 @@ private:
     {
         addButton("Another picture...", "A JPEG or a PNG, a photograph or a drawing. A copy of it goes with the mood", [this] { editor.choosePicture(); }, "The place behind",
                   [](const pf::StageMood& to) { return to.place == pf::StageMood::kPicture; });
+        addButton("Another video...", "A wood fire that goes round and round, or a clip in step with the piece. It stays where it is on this computer: the mood only "
+                                      "says where, and it is not sent with it. Needs FFmpeg", [this] { editor.chooseVideo(); }, "The place behind",
+                  [](const pf::StageMood& to) { return to.place == pf::StageMood::kVideo; });
         addButton("Show place.glsl", "The text of the place, in its folder: open it with any text editor. Each time it is saved, it is shown here", [this] { editor.startPlace(); }, "The place behind",
                   [](const pf::StageMood& to) { return to.place == pf::StageMood::kShader; });
     }
@@ -381,6 +402,38 @@ void MoodEditor::choosePicture()
                 if (trouble.isEmpty()) {
                     auto to = safe->stage.moods().numbers(safe->shown());
                     to.place = pf::StageMood::kPicture;
+                    safe->stage.tune(safe->shown().key, to);
+                }
+                safe->went(trouble);
+            }
+            safe->refresh();
+        });
+    });
+}
+
+void MoodEditor::chooseVideo()
+{
+    needOwn([safe = juce::Component::SafePointer<MoodEditor>(this)] {
+        if (safe == nullptr)
+            return;
+        safe->chooser = std::make_unique<juce::FileChooser>("The video behind the piano", juce::File::getSpecialLocation(juce::File::userMoviesDirectory), "*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.mpg;*.mpeg;*.ts;*.gif");
+        safe->chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe](const juce::FileChooser& fc) {
+            if (safe == nullptr)
+                return;
+            if (const auto file = fc.getResult(); file != juce::File()) {
+                Stage::Video is;
+                auto trouble = Stage::lookAt(file, is);
+                if (trouble.isEmpty())
+                    trouble = safe->stage.moods().setVideo(safe->shown().key, file);
+                if (trouble.isEmpty()) {
+                    auto to = safe->stage.moods().numbers(safe->shown());
+                    if (to.place != pf::StageMood::kVideo) {
+                        // What lasts as long as a song is taken for a clip, in step with the piece; the rest goes round and round by itself.
+                        to.videoFollows = is.seconds > 60.0 && is.seconds < 900.0 ? 1.0f : 0.0f;
+                        to.wander = 0.0f; // (it moves already)
+                        to.placeLight = 35.0f; // (as bright as it was filmed, a fire or a clip hides the notes in front of it)
+                    }
+                    to.place = pf::StageMood::kVideo;
                     safe->stage.tune(safe->shown().key, to);
                 }
                 safe->went(trouble);

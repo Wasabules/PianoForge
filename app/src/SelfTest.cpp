@@ -25,6 +25,7 @@
 #include "Stage.h"
 #include "StreamLook.h"
 #include "TakeRecorder.h"
+#include "VideoExport.h"
 
 #include <pianoforge/modal_engine.hpp>
 
@@ -167,6 +168,37 @@ void checkMoods(Report& r)
         const auto stands = juce::ImageFileFormat::loadFrom(byHand.picture.getData(), byHand.picture.getSize());
         r.check(goes && gone.find("GPShome") == std::string::npos && gone.find("Exif") == std::string::npos && stands.getWidth() == 320 && stands.getHeight() == 480,
                 "moods: a photograph put in the folder by hand is sent without what it says of itself");
+
+        // A video stays where it is: the mood says where, and neither is sent, nor taken from what is sent.
+        const auto clip = base.getChildFile("my clip, with a comma.mp4");
+        clip.replaceWithText("(no video, but nobody looks here)");
+        const auto kept_ = moods.setVideo(key, clip);
+        to = moods.numbers(*moods.find(key));
+        to.place = pf::StageMood::kVideo;
+        to.videoFollows = 1.0f;
+        to.videoStart = 12.34f;
+        to.videoSpeed = 101.25f;
+        moods.tune(key, to);
+        moods.flush();
+        Moods again(settings);
+        const auto* with = again.find(key);
+        StageMoodParcel bare_, stranger;
+        const bool out_ = moods.exportTo(key, sent).isEmpty() && Moods::open(sent, bare_).isEmpty();
+        juce::MemoryBlock whole;
+        sent.loadFileAsData(whole);
+        const auto theirs = pf::textOf(bare_.file);
+        {
+            juce::ZipFile::Builder zip;
+            const std::string text = "name = A stranger\nbase = fire\nplace = video\nvideo = " + clip.getFullPathName().toStdString() + "\n";
+            zip.addEntry(new juce::MemoryInputStream(text.data(), text.size(), true), 9, "mood.txt", juce::Time::getCurrentTime());
+            juce::MemoryOutputStream all;
+            zip.writeToStream(all, nullptr);
+            sent.replaceWithData(all.getData(), all.getDataSize());
+        }
+        const bool taken = Moods::open(sent, stranger).isEmpty();
+        r.check(kept_.isEmpty() && with != nullptr && again.numbers(*with) == to && juce::String::fromUTF8(again.forStage(*with).picture) == clip.getFullPathName() && out_ && theirs.find("clip") == std::string::npos
+                    && bare_.file.to.place == -1.0f && taken && stranger.file.video.empty() && stranger.file.to.place == -1.0f,
+                "moods: a video behind stays on this computer: one's own mood says where it is, one that is sent does not");
 
         // What anybody may send.
         const auto zipped = [&](std::initializer_list<std::pair<const char*, juce::MemoryBlock>> entries) {
@@ -1996,6 +2028,55 @@ int runSelfTest(const juce::StringArray& arguments)
         r.check(ok && stopped, "MIDI file exported as sound: " + juce::String(notes) + " notes " + (asSet ? "as the player is set" : "NOT AS SET") + "; "
                                    + lines.joinIntoString("; ") + "; cancelled: " + (stopped ? "no file left" : "A FILE LEFT"));
         dir.deleteRecursively();
+    }
+
+    // 8 bis. A video of the 3D piano, small and short, with that same sound; and one that is stopped, of which nothing stays.
+    if (const auto tools = VideoExport::toolsHere(); !tools.there || !folder.getParentDirectory().getChildFile("modal-profile.bin").existsAsFile())
+        r.line("       (no video: FFmpeg, the 3D piano's program or a modal profile is not here)");
+    else {
+        VideoExport::Job job;
+        std::string error;
+        job.sound.profile = pf::loadModalProfile(folder.getParentDirectory().getChildFile("modal-profile.bin").getFullPathName().toStdString(), error);
+        job.sound.sampleRate = fs;
+        job.sound.fullLevel = true;
+        for (int i = 0; i < 4; ++i) {
+            job.sound.sequence.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8) 64), 0.25 * i);
+            job.sound.sequence.addEvent(juce::MidiMessage::noteOff(1, 60), 0.25 * i + 0.2);
+            job.film.notes.push_back({ 0.25 * i, 0.25 * i + 0.2, 60, 64 });
+        }
+        job.film.width = 320;
+        job.film.height = 180;
+        job.film.fps = 30;
+        job.film.begin = -0.5;
+        job.film.seconds = 2.0;
+        job.film.fadeIn = job.film.fadeOut = 0.2;
+        const auto films = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-selftest-film");
+        films.deleteRecursively();
+        films.createDirectory();
+        job.target = films.getChildFile("a film, 100%.mp4");
+        VideoExport video;
+        const auto one = video.make(job);
+        Stage::Video is;
+        const auto trouble = one.ok ? Stage::lookAt(job.target, is) : one.trouble;
+        if (one.trouble.contains("cannot draw"))
+            r.line("       (no video: nothing draws here)");
+        else {
+            r.check(one.ok && trouble.isEmpty() && is.width == 320 && is.height == 180 && std::abs(is.fps - 30.0) < 0.01 && std::abs(is.seconds - 2.0) < 0.05 && is.sound && films.getNumberOfChildFiles(juce::File::findFiles) == 1,
+                    "video: a film of the 3D piano with its sound, by " + tools.encoder + (trouble.isEmpty() ? juce::String() : ": " + trouble));
+            job.target = films.getChildFile("stopped.mp4");
+            job.film.seconds = 600.0;
+            std::atomic<bool> over { false };
+            std::thread stops([&] {
+                while (video.progress() < 0.121f && !over.load()) // (its pictures begun)
+                    juce::Thread::sleep(5);
+                video.stop();
+            });
+            const auto none = video.make(job);
+            over = true;
+            stops.join();
+            r.check(none.stopped && !none.ok && films.getNumberOfChildFiles(juce::File::findFiles) == 1, "video: one that is stopped leaves nothing behind it" + (none.trouble.isEmpty() ? juce::String() : ": " + none.trouble));
+        }
+        films.deleteRecursively();
     }
 
     // 9. Modal engine, when the corpus state has a modal profile (forge export).

@@ -218,11 +218,14 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     smoothing.onChange = [this] { stage.set(Stage::Setting::smoothing, smoothing.getSelectedId() - 1.0); };
     colours.setTooltip("The colours, lights, bloom, reflections and sparkles are the stream look's, shared with the OBS keyboard");
     colours.onClick = [this] { if (onColours) onColours(); };
+    film.setTooltip("The file in the player, as it is shown here and as it is heard, in a video: for YouTube, upright for Shorts, or with nothing behind the piano, for "
+                    "a video editor");
+    film.onClick = [this] { if (onVideo) onVideo(); };
     full.setTooltip("The picture alone over the whole screen (F11, or a double click on it); Escape to come back");
     full.onClick = [this] { toggleFullScreen(); };
     status.setColour(juce::Label::textColourId, theme::dim);
     status.setFont(theme::font(12.0f));
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsBody, &skin, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &full, &status })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsBody, &skin, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &film, &full, &status })
         addAndMakeVisible(c);
     showHands();
     setSize(1100, 700);
@@ -361,7 +364,7 @@ void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
 void StagePanel::resized()
 {
     auto b = getLocalBounds();
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &full, &status, &ahead, &aheadLabel,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &film, &full, &status, &ahead, &aheadLabel,
                                                                         &pitch, &pitchLabel })
         c->setVisible(!bare);
     showHands();
@@ -383,6 +386,8 @@ void StagePanel::resized()
         full.setBounds(first.removeFromRight(90).reduced(0, 2));
         first.removeFromRight(6);
         colours.setBounds(first.removeFromRight(150).reduced(0, 2));
+        first.removeFromRight(6);
+        film.setBounds(first.removeFromRight(116).reduced(0, 2));
         hands.setBounds(third.removeFromLeft(72));
         handsOf.setBounds(third.removeFromLeft(96).reduced(0, 1));
         const auto dial = third.removeFromLeft(110);

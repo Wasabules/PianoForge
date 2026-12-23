@@ -226,6 +226,33 @@ void Stage::poll()
         start();
 }
 
+pf::StageFilm Stage::film() const
+{
+    pf::StageFilm f;
+    f.look = lookNow();
+    f.speed = host.filePlayer.getSpeed();
+    if (const auto file = host.filePlayer.sequence())
+        f.notes = pf::stage::notesOf(*file, [this](int p) { return host.filePlayer.partEnabled(p); }, host.filePlayer.getTranspose());
+    settings.getValue("stageCard").copyToUTF8(f.card, sizeof f.card);
+    return f;
+}
+
+juce::String Stage::lookAt(const juce::File& video, Video& out)
+{
+    out = {};
+    juce::ChildProcess asked;
+    if (!program().existsAsFile() || !asked.start(juce::StringArray { program().getFullPathName(), "--video-is", video.getFullPathName() }, juce::ChildProcess::wantStdOut))
+        return "The 3D piano's program (pianoforge-stage) is not beside PianoForge";
+    const auto said = asked.readAllProcessOutput().trim();
+    if (said.startsWith("wrong "))
+        return "This video cannot be used: " + said.fromFirstOccurrenceOf(" ", false, false);
+    const auto words = juce::StringArray::fromTokens(said, false);
+    if (words.size() < 6 || words[0] != "video")
+        return "This video cannot be used";
+    out = { words[1].getIntValue(), words[2].getIntValue(), words[3].getDoubleValue(), words[4].getDoubleValue(), words[5] == "sound" };
+    return {};
+}
+
 juce::File Stage::program()
 {
     if (const auto named = juce::SystemStats::getEnvironmentVariable("PIANOFORGE_STAGE", {}); named.isNotEmpty())

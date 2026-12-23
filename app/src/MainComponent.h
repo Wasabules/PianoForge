@@ -16,6 +16,7 @@
 #include "ui/GestureKeyboard.h"
 #include "ui/GesturesPanel.h"
 #include "ui/StagePanel.h"
+#include "ui/VideoPanel.h"
 #include "ui/StreamLookPanel.h"
 #include "StreamLook.h"
 #include "ui/AudioPanel.h"
@@ -77,6 +78,7 @@ public:
     /// --window-snapshot: the sound off (silence on the output), the MIDI file opened playing, so that its keys light.
     void playForSnapshot();
     juce::Component& showStage(); // the 3D piano's window; its content
+    VideoPanel& showVideo(); // "Make a video", opened
     /// Whether this PianoForge answers later starts (shown in Settings > Desktop).
     void setInstanceAnswering(bool answering);
     bool loadMidi(const juce::File& file);
@@ -215,6 +217,8 @@ private:
     std::unique_ptr<Stage> stage;                     // the 3D piano: its music, its look, its program
     std::unique_ptr<StagePanel> stagePanel;           // its window's content
     std::unique_ptr<ToolWindow> stageWindow;
+    std::unique_ptr<VideoPanel> videoPanel;           // a film of it: "Make a video"
+    std::unique_ptr<ToolWindow> videoWindow;
     int streamLookTicks = 0, desktopTicks = 0;
     bool outputWasBluetooth = false; // Linux: the output PipeWire plays on was Bluetooth at the last look
     std::unique_ptr<GalleryPanel> galleryPanel;
