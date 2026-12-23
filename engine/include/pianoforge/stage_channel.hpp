@@ -4,6 +4,7 @@
 
 #include "piano_placement.hpp"
 #include "stage_lights.hpp"
+#include "stage_mood.hpp"
 
 #include <cstdint>
 #include <string>
@@ -44,6 +45,7 @@ struct StageLook {
     float offsetMs = 0;    // the pictures later (positive) than the sound
     float undertone = 0;   // the skin's: leaning to the rose (to -100) or to the gold (to 100)
     StageLight lamp;       // the light of the place (stage_lights.hpp)
+    StageMoodTuned tuned, tunedLoud; // how the mood is tuned, and the one that takes over (stage_mood.hpp)
     bool operator==(const StageLook&) const = default;
 };
 

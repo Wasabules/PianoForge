@@ -102,11 +102,14 @@ inline constexpr GLenum
     GL_FRAMEBUFFER_COMPLETE = 0x8CD5,
     GL_MAP_READ_BIT = 0x1,
     GL_TIME_ELAPSED = 0x88BF,
+    GL_TIMESTAMP = 0x8E28,
+    GL_SRGB8 = 0x8C41,
     GL_QUERY_RESULT = 0x8866,
     GL_SYNC_GPU_COMMANDS_COMPLETE = 0x9117,
     GL_SYNC_FLUSH_COMMANDS_BIT = 0x1,
     GL_TIMEOUT_EXPIRED = 0x911B,
-    GL_PACK_ALIGNMENT = 0xD05;
+    GL_PACK_ALIGNMENT = 0xD05,
+    GL_UNPACK_ALIGNMENT = 0xCF5;
 
 extern void (PF_GLAPI* glActiveTexture)(GLenum);
 extern void (PF_GLAPI* glAttachShader)(GLuint, GLuint);
@@ -151,6 +154,7 @@ extern void (PF_GLAPI* glDrawElementsInstanced)(GLenum, GLsizei, GLenum, const v
 extern void (PF_GLAPI* glEnable)(GLenum);
 extern void (PF_GLAPI* glEnableVertexAttribArray)(GLuint);
 extern void (PF_GLAPI* glEndQuery)(GLenum);
+extern void (PF_GLAPI* glQueryCounter)(GLuint, GLenum);
 extern GLsync (PF_GLAPI* glFenceSync)(GLenum, GLbitfield);
 extern void (PF_GLAPI* glFinish)();
 extern void (PF_GLAPI* glFlush)();

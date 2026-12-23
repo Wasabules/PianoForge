@@ -26,11 +26,28 @@ struct Air { // where something light goes: thrown, slowed by the air, lifted or
     }
 };
 
+/// What a mood that is tuned (pf::StageMood) makes of whatever is thrown into the air: other things in the place of its own, larger
+/// or smaller, of another colour. Those that are no matter (a flash, a ring, lightning, smoke) stay as they are.
+struct Dye {
+    int shape = 0;          // of pf::kStageMoodShapes (0: each its own)
+    float size = 1.0f, tint = 0.0f;
+    Vec3 colour;            // the brightest of its three at 1
+    bool plain() const noexcept { return shape == 0 && size == 1.0f && tint == 0.0f; }
+    void on(Vec3 p, float& size, Vec3& way, SpriteKind& kind, Vec3& colour, float seed) const; // (moods.cpp)
+};
+
+/// As a mood is tuned: of what a strike throws up, or of what drifts in the air, which is `usual` there; `many`: how many there are of it
+/// for one of that.
+Dye dyeOf(const pf::StageMood& to, bool air, SpriteKind usual, float& many) noexcept;
+
 struct Painter {
     Frame& out;
     float reach;
+    Dye dye {};
     void put(Vec3 p, float size, Vec3 way, SpriteKind kind, Vec3 colour, float light, float seed) const
     {
+        if (!dye.plain())
+            dye.on(p, size, way, kind, colour, seed);
         if (light > 0.003f && p.y < reach + 1.0f && p.y > -2.0f)
             out.sprites.push_back({ { p.x, p.y, p.z }, size, { way.x, way.y, way.z }, (float) kind, { colour.x * light, colour.y * light, colour.z * light }, seed });
     }

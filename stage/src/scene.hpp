@@ -67,9 +67,8 @@ struct Layer {
 /// From `summer` on they are drawn, flat and in tones, as an animated film's pictures: carp streamers under a summer sky,
 /// lanterns and fireworks, a comet at nightfall, wisps over the tide, ribbons and a magic circle, an aura, a concert.
 enum class Mood { glass, water, fire, nature, cosmos, storm, ice, gold, neon, blossom, summer, festival, comet, tide, magic, aura, concert };
-inline constexpr const char* kMoodNames[] = { "glass", "water", "fire", "nature", "cosmos", "storm", "ice", "gold", "neon", "blossom",
-                                              "summer", "festival", "comet", "tide", "magic", "aura", "concert" };
-inline constexpr int kMoods = 17;
+inline constexpr const auto& kMoodNames = pf::kStageMoodNames;
+inline constexpr int kMoods = pf::kStageMoods;
 inline constexpr bool drawn(Mood mood) noexcept { return mood >= Mood::summer; }
 
 /// The look (pianoforge/stage_channel.hpp), and what depends on who watches.
@@ -77,9 +76,25 @@ struct Look : pf::StageLook {
     bool transparent = false; // no panel: over a camera's picture
     bool placed = false;      // over a real piano in it: no keyboard either, only its keys' light
     float room = 1.0f;        // and how much of the mood's air fills that picture
+    // Whether the mood's own picture or program can be shown behind the piano is known once it was tried (Renderer::dress).
+    bool ownPlace = false;
+    double airLag = 0.0, placeLag = 0.0; // what drifts, and the place, on their clocks: this much later than their pace alone would have them
 };
 
 inline Mood moodOf(const Look& look) noexcept { return !(look.mood >= 0.5f) || look.mood >= (float) kMoods - 0.5f ? Mood::glass : (Mood) (int) (look.mood + 0.5f); }
+
+/// What is behind the piano: nothing (a plain panel: the glass's), the place of one of the moods, by its number, or the picture or
+/// the program that this one brings.
+inline constexpr int kNoPlace = 0, kOwnPicture = (int) pf::StageMood::kPicture, kOwnShader = (int) pf::StageMood::kShader;
+inline int placeOf(const Look& look) noexcept
+{
+    const float p = look.tuned.to.place;
+    const bool own = p == pf::StageMood::kPicture || p == pf::StageMood::kShader;
+    return own && look.ownPlace ? (int) p : own || p < -0.5f || p >= (float) kMoods - 0.5f ? (int) moodOf(look) : (int) (p + 0.5f);
+}
+/// The clocks of what drifts in the air and of the place: each at its own pace.
+inline double airClock(const Look& look, double clock) noexcept { return clock * (look.tuned.to.airPace / 100.0f) + look.airLag; }
+inline double placeClock(const Look& look, double clock) noexcept { return clock * (look.tuned.to.placePace / 100.0f) + look.placeLag; }
 
 /// The part of the keyboard shown, in white keys from A0.
 struct View { float first = 0.0f, count = kWhiteKeys; };

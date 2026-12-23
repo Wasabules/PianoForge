@@ -5,7 +5,8 @@
 layout(std140) uniform PlaceBlock {
 	vec4 standing;     // where one stands: x to the right, y up, z away, in metres; how much of it is seen, a tangent
 	vec4 facing;       // which way (its cosine, its sine), the height of the horizon in the window, how much is being played
-	vec4 framing;      // the window's foot in the picture, the picture's shape (wide over tall)
+	vec4 framing;      // the window's foot in the picture, the picture's shape (wide over tall); of one's own picture, its shape (0: none), how much
+	                   // the camera wanders
 	vec4 flash;        // what bursts there, as a light on all of it
 	vec4 spread;       // what the picture of the far away covers: how wide each way, from where up to where (tangents)
 	vec4 happening[16];

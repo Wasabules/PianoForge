@@ -48,12 +48,15 @@ Renderer::~Renderer()
     dropSized();
     for (GLuint p : { pKeys, pPanel, pNote, pLiving, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pDrawn, pTurn, pHand, pHandShade, pSkin, pAir, pWaves, pWindow, pOutline })
         glDeleteProgram(p);
-    for (PlaceShaders& p : pPlaces) {
-        glDeleteProgram(p.near_);
-        glDeleteProgram(p.far_);
-        glDeleteProgram(p.draws);
-        drop(p.ground);
-    }
+    for (PlaceShaders& p : pPlaces)
+        drop(p);
+    drop(pPicturePlace);
+    for (OwnPlace& o : ownPlaces)
+        forget(o);
+    for (OwnPicture& o : ownPictures)
+        if (o.tex != 0)
+            glDeleteTextures(1, &o.tex);
+    glDeleteQueries(8, &ownTimes[0][0]);
     const GLuint buffers[] = { meshBuffer, meshIndex, instances, spriteBuffer, frameBlock, lightBlock, handBlock, skinBuffer, skinIndex, skinBlock, waveBlock, placeBlock };
     glDeleteBuffers(12, buffers);
     const GLuint arrays[] = { meshVao, spriteVao, emptyVao, skinVao };
@@ -271,6 +274,7 @@ bool Renderer::start(std::string& error)
     pair(handShadeFbo, handShade, kShadeWidth, kShadeDepth);
     pair(airFbo, air, kAirWidth, kAirHeight);
     glGenQueries(4, queries);
+    glGenQueries(8, &ownTimes[0][0]);
     return true;
 }
 
@@ -309,7 +313,7 @@ void Renderer::drop(Target& t)
 
 void Renderer::dropSized()
 {
-    for (Target* t : { &flat, &mirrorKeys, &opaque, &picture, &sum, &output, &before, &turned, &place, &placeOnce, &distant, &far_[0].seen, &far_[0].next, &far_[1].seen, &far_[1].next })
+    for (Target* t : { &flat, &mirrorKeys, &opaque, &picture, &sum, &output, &before, &turned, &place, &placeOnce, &distant, &placeSoft, &far_[0].seen, &far_[0].next, &far_[1].seen, &far_[1].next })
         drop(*t);
     for (FarAway& f : far_)
         f = {};
@@ -525,7 +529,12 @@ bool Renderer::ready(Mood mood)
 {
     prepare(mood);
     const PlaceShaders& p = pPlaces[(std::size_t) mood];
-    if (mood == Mood::glass || p.made || !compilesAside)
+    return mood == Mood::glass || p.made || compiled(p);
+}
+
+bool Renderer::compiled(const PlaceShaders& p) const
+{
+    if (!compilesAside)
         return true;
     for (const GLuint one : { p.near_, p.far_, p.draws }) {
         GLint done = 1;
@@ -553,6 +562,14 @@ Renderer::PlaceShaders& Renderer::placeShaders(Mood mood)
         wrong = std::string(kMoodNames[(std::size_t) mood]) + ": " + error;
         std::fprintf(stderr, "%s\n", wrong.c_str());
     }
+    layGround(p);
+    return p;
+}
+
+/// The ground of a place that has one, drawn once and for all.
+void Renderer::layGround(PlaceShaders& p)
+{
+    std::string error;
     if (p.draws != 0) {
         if (target(p.ground, 1024, 1024, GL_RGBA32F, false, error)) {
             glBindFramebuffer(GL_FRAMEBUFFER, p.ground.fbo);
@@ -565,29 +582,28 @@ Renderer::PlaceShaders& Renderer::placeShaders(Mood mood)
         glDeleteProgram(p.draws);
         p.draws = 0;
     }
-    return p;
 }
 
 /// What is far away in a place, as it is now or was a moment ago.
-Renderer::FarAway& Renderer::farAway(Mood mood, double now, PlaceShaders& with, const void* frame, std::size_t frameSize, const void* placed, std::size_t placeSize, std::array<float, 4> range)
+Renderer::FarAway& Renderer::farAway(int mood, double now, double pace, PlaceShaders& with, const void* frame, std::size_t frameSize, const void* placed, std::size_t placeSize, std::array<float, 4> range)
 {
     constexpr int kStrips = 48;
     FarAway* found = nullptr;
     for (FarAway& f : far_)
-        if (f.mood == (int) mood)
+        if (f.mood == mood)
             found = &f;
     if (found == nullptr)
         found = far_[0].used <= far_[1].used ? &far_[0] : &far_[1];
     FarAway& f = *found;
     f.used = placesDrawn;
     const int fw = std::min(w + w / 3, 4096), fh = std::clamp((int) ((float) fw * (range[2] - range[1]) / (2.0f * range[0])), 64, 4096);
-    const bool anew = f.mood != (int) mood || f.range != range || f.seen.w != fw || f.seen.h != fh || std::fabs(now - f.from) > 2.0;
+    const bool anew = f.mood != mood || f.range != range || f.seen.w != fw || f.seen.h != fh || std::fabs(now - f.from) > 2.0 * std::max(1.0, pace);
     std::string error;
     if (f.seen.w != fw || f.seen.h != fh) {
         target(f.seen, fw, fh, GL_RGBA16F, false, error);
         target(f.next, fw, fh, GL_RGBA16F, false, error);
     }
-    f.mood = (int) mood;
+    f.mood = mood;
     f.range = range;
     if (anew)
         f.strips = 0;
@@ -629,10 +645,17 @@ Renderer::FarAway& Renderer::farAway(Mood mood, double now, PlaceShaders& with, 
 }
 
 /// The place behind the piano, in a picture of its own: what flies far away in it, the place, what flies nearer.
-void Renderer::drawPlace(const Frame& f, Mood mood, const Camera& camera, const void* shared, std::size_t size)
+void Renderer::drawPlace(const Frame& f, const Look& look, double now, const Camera& camera, const void* shared, std::size_t size)
 {
+    // Which: a mood's, one that somebody programmed, or a picture.
+    const int which = placeOf(look);
+    OwnPlace* const own = which == kOwnShader ? &ownPlace(look.tuned.place) : nullptr;
+    const OwnPicture* const shownThere = which >= kMoods ? ownPicture(look.tuned.picture) : nullptr;
+    PlaceShaders& with = own != nullptr ? own->shown : which == kOwnPicture ? picturePlace() : placeShaders((Mood) which);
+    const int mood = own != nullptr ? 1000 + own->serial : which, coarse = own != nullptr ? own->coarse : 1;
     FrameBlock b {};
     std::memcpy(&b, shared, std::min(size, sizeof b));
+    b.misc[0] = (float) std::fmod(placeClock(look, now), 3600.0); // (at its own pace)
     b.misc[1] = (float) place.w;
     b.misc[2] = (float) place.h;
     // The window's foot in the picture: over the ledge that the notes stand on.
@@ -640,7 +663,7 @@ void Renderer::drawPlace(const Frame& f, Mood mood, const Camera& camera, const 
     const float deep = vp[3] * camera.eye.x + vp[7] * 0.2f + vp[11] * -0.1f + vp[15], high = vp[1] * camera.eye.x + vp[5] * 0.2f + vp[9] * -0.1f + vp[13];
     const float foot = std::clamp(0.5f + 0.5f * high / std::max(deep, 1e-3f), 0.0f, 0.8f), shape = (float) w / (float) h;
     const Scenery& from = f.scenery;
-    PlaceBlock p { { from.eye.x, from.eye.y, from.eye.z, from.tall }, { std::cos(from.turn), std::sin(from.turn), from.level, from.energy }, { foot, shape, 0.0f, 0.0f },
+    PlaceBlock p { { from.eye.x, from.eye.y, from.eye.z, from.tall }, { std::cos(from.turn), std::sin(from.turn), from.level, from.energy }, { foot, shape, shownThere != nullptr ? shownThere->shape : 0.0f, look.tuned.to.wander / 100.0f },
                    { from.flash.x, from.flash.y, from.flash.z, from.shown }, {}, {} };
     // What the far away covers: the window and what it may come to show as one sways and turns. How far down goes by steps of
     // the eye's height: following its sway, it would be another picture each time, and drawn whole (some 20 ms).
@@ -649,7 +672,7 @@ void Renderer::drawPlace(const Frame& f, Mood mood, const Camera& camera, const 
         float apart = 0.0f;
         for (std::size_t i = 0; i < range.size(); ++i)
             apart = std::max(apart, std::fabs(known.range[i] - range[i]));
-        if (known.mood == (int) mood && apart < 0.01f)
+        if (known.mood == mood && apart < 0.01f)
             range = known.range;
     }
     std::copy(range.begin(), range.end(), p.spread);
@@ -688,18 +711,32 @@ void Renderer::drawPlace(const Frame& f, Mood mood, const Camera& camera, const 
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     placesDrawn++;
-    PlaceShaders& with = placeShaders(mood);
-    const GLuint farther = with.far_ != 0 ? farAway(mood, b.misc[0], with, &b, sizeof b, &p, sizeof p, range).seen.tex : 0;
+    const bool timed = own != nullptr && !own->fresh;
+    if (own != nullptr) { // what it takes, as the card says three pictures later
+        if (const int of = own->serial * 4 + own->coarse; ownTimedFor != of) {
+            ownTimedFor = of;
+            ownTimed = 0;
+        }
+        if (timed)
+            glQueryCounter(ownTimes[ownTimed & 3u][0], GL_TIMESTAMP);
+    }
+    const GLuint farther = with.far_ != 0 ? farAway(mood, b.misc[0], look.tuned.to.placePace / 100.0, with, &b, sizeof b, &p, sizeof p, range).seen.tex : 0;
     glBindFramebuffer(GL_FRAMEBUFFER, distant.fbo);
     glViewport(0, 0, distant.w, distant.h);
     glClear(GL_COLOR_BUFFER_BIT);
     fly(from.distant);
 
-    const bool smooth = whole && samples > 1;
-    glBindFramebuffer(GL_FRAMEBUFFER, smooth ? placeOnce.fbo : place.fbo);
-    glViewport(0, 0, place.w, place.h);
+    const bool smooth = whole && samples > 1 && coarse == 1;
+    glBindFramebuffer(GL_FRAMEBUFFER, smooth || coarse > 1 ? placeOnce.fbo : place.fbo);
+    glViewport(0, 0, place.w / coarse, place.h / coarse);
     glClear(GL_COLOR_BUFFER_BIT);
-    share(b);
+    if (coarse > 1) {
+        FrameBlock small = b;
+        small.misc[1] = (float) (place.w / coarse);
+        small.misc[2] = (float) (place.h / coarse);
+        share(small);
+    } else
+        share(b);
     const GLuint shader = with.near_;
     use(shader);
     image(shader, "cloud", 0, cloud, GL_TEXTURE_3D);
@@ -708,8 +745,38 @@ void Renderer::drawPlace(const Frame& f, Mood mood, const Camera& camera, const 
     image(shader, "distant", 3, distant.tex);
     image(shader, "map", 4, with.ground.tex);
     image(shader, "farAway", 5, farther);
+    if (which >= kMoods)
+        image(shader, "picture", 6, shownThere != nullptr ? shownThere->tex : 0);
     glBindVertexArray(emptyVao);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (own != nullptr && own->fresh) {
+        FrameBlock small = b;
+        small.misc[1] = (float) std::max(1, w / 8);
+        small.misc[2] = (float) std::max(1, h / 8);
+        share(small);
+        tryOwn(*own);
+        share(b);
+        glViewport(0, 0, place.w, place.h);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+    if (own == nullptr || !own->heavy)
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (coarse > 1) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, placeOnce.fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, place.fbo);
+        glBlitFramebuffer(0, 0, place.w / coarse, place.h / coarse, 0, 0, place.w, place.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, place.fbo);
+        glViewport(0, 0, place.w, place.h);
+    }
+    if (timed) {
+        glQueryCounter(ownTimes[ownTimed & 3u][1], GL_TIMESTAMP);
+        if (++ownTimed >= 4) {
+            GLuint64 at[2] {};
+            for (int i = 0; i < 2; ++i)
+                glGetQueryObjectui64v(ownTimes[ownTimed & 3u][i], GL_QUERY_RESULT, &at[i]);
+            if (at[1] > at[0])
+                weigh(*own, (float) ((double) (at[1] - at[0]) * 1e-6));
+        }
+    }
     if (smooth) { // its outlines
         glBindFramebuffer(GL_FRAMEBUFFER, place.fbo);
         use(pOutline);
@@ -719,12 +786,23 @@ void Renderer::drawPlace(const Frame& f, Mood mood, const Camera& camera, const 
     fly(from.nearby);
     std::memcpy(&b, shared, sizeof b);
     share(b);
+    if (look.tuned.to.placeBlur > 0.0f) { // out of focus: from halves of it, which hold the light of many of its points
+        std::string error;
+        if (placeSoft.w != std::max(1, w / 2) || placeSoft.h != std::max(1, h / 2))
+            target(placeSoft, std::max(1, w / 2), std::max(1, h / 2), GL_RGBA16F, true, error);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, place.fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, placeSoft.fbo);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, placeSoft.w, placeSoft.h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindTexture(GL_TEXTURE_2D, placeSoft.tex);
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
 }
 
 void Renderer::scene(const Frame& f, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly)
 {
     const Mood mood = moodOf(look);
-    if (mood != Mood::glass && !camera.placed) { // the camera held by hand, hardly: what is in the notes' plane stays, the rest passes behind
+    const int behind = placeOf(look);
+    if ((mood != Mood::glass || behind != kNoPlace) && !camera.placed) { // the camera held by hand, hardly: what is in the notes' plane stays, the rest passes behind
         const float t = (float) std::fmod(now, 3600.0);
         lx += 0.55f * std::sin(0.31f * t) + 0.22f * std::sin(0.73f * t + 1.0f);
         ly += 0.30f * std::sin(0.23f * t + 2.0f) + 0.14f * std::sin(0.61f * t);
@@ -851,9 +929,9 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glUniform1i(glGetUniformLocation(pKeys, "keys"), 1);
         boxes(f.boxes, false);
     };
-    const bool window = mood != Mood::glass && !look.transparent;
+    const bool window = behind != kNoPlace && !look.transparent;
     if (window)
-        drawPlace(f, mood, camera, &b, sizeof b);
+        drawPlace(f, look, now, camera, &b, sizeof b);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(1);
     glEnable(GL_CULL_FACE);
@@ -889,8 +967,14 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         use(p);
         if (window) {
             image(p, "placePicture", 5, place.tex);
-            glUniform1f(glGetUniformLocation(p, "bends"), mood == Mood::tide ? 0.25f : mood == Mood::aura ? 1.3f : drawn(mood) ? 0.6f : 1.0f);
-            glUniform1f(glGetUniformLocation(p, "dims"), mood == Mood::fire ? 0.92f : mood == Mood::tide || mood == Mood::water ? 0.25f : drawn(mood) ? 0.45f : 0.72f);
+            const Mood there = behind < kMoods ? (Mood) behind : mood; // (what one brings is bent as its mood's own would be)
+            glUniform1f(glGetUniformLocation(p, "bends"), there == Mood::tide ? 0.25f : there == Mood::aura ? 1.3f : drawn(there) ? 0.6f : 1.0f);
+            glUniform1f(glGetUniformLocation(p, "dims"), behind >= kMoods ? 0.6f : there == Mood::fire ? 0.92f : there == Mood::tide || there == Mood::water ? 0.25f : drawn(there) ? 0.45f : 0.72f);
+            const pf::StageMood& to = look.tuned.to;
+            const bool graded = to.placeLight != 100.0f || to.placeColour != 100.0f || to.placeHue != 0.0f;
+            glUniform4f(glGetUniformLocation(p, "grade"), to.placeLight / 100.0f, to.placeColour / 100.0f, to.placeHue * 0.01745329f, graded ? 1.0f : 0.0f);
+            glUniform1f(glGetUniformLocation(p, "blur"), 0.0004f * std::clamp(to.placeBlur, 0.0f, 100.0f));
+            image(p, "placeSoft", 6, placeSoft.tex);
         }
         image(p, "notesPicture", 0, flat.tex);
         image(p, "keysMirrored", 1, mirrorKeys.tex);
@@ -928,7 +1012,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         image(pWaves, "cloud", 2, cloud, GL_TEXTURE_3D);
         // Over a place that is bright of itself (lava, a lit street, the evening sky): each as measured on two strikes that meet.
         constexpr float kOver[kMoods] = { 1.0f, 1.4f, 2.5f, 1.6f, 1.25f, 2.2f, 1.6f, 1.6f, 2.2f, 2.0f, 1.8f, 2.0f, 1.4f, 1.3f, 2.2f, 1.6f, 1.5f };
-        glUniform1f(glGetUniformLocation(pWaves, "over"), look.transparent ? 1.0f : kOver[(std::size_t) mood]);
+        glUniform1f(glGetUniformLocation(pWaves, "over"), look.transparent ? 1.0f : behind >= kMoods ? 1.7f : kOver[(std::size_t) behind]);
         constexpr float kTorn = 1.4f; // (by how much what they are made of is blown about: waves.frag.glsl)
         glUniform4f(glGetUniformLocation(pWaves, "reach"), std::max(camera.left, airReach[0] - kTorn), std::min(camera.right_, airReach[1] + kTorn), airReach[2], std::min(kAirHigh, airReach[3] + kTorn));
         glBindVertexArray(emptyVao);
@@ -1029,11 +1113,10 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
 }
 
 void Renderer::draw(const std::function<void(Frame&, double, const Look&)>& build, double now, const Look& look, const Camera& camera, const Quality& quality,
-                    Mood from, float progress)
+                    const Look* former, float progress)
 {
-    const bool turning = progress < 1.0f && from != moodOf(look);
-    Look old = look;
-    old.mood = (float) (int) from;
+    const bool turning = progress < 1.0f && former != nullptr;
+    const Look& old = turning ? *former : look;
     glBeginQuery(GL_TIME_ELAPSED, queries[queryAt & 3u]);
     const int n = std::max(1, quality.samples);
     GLuint result = turning ? turned.tex : picture.tex;

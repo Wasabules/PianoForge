@@ -15,6 +15,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -309,6 +310,83 @@ int main(int argc, char** argv)
         channel.setLook([] { pf::StageLook l; l.smoothing = 1; return l; }());
     }
 
+    // What a mood brings: a picture; a place somebody programmed, shown as it is written again, kept as it was when what is written
+    // is wrong, and put away when no card could follow it. (The window's left and right, over the notes: how red, green, blue.)
+    {
+        namespace fs = std::filesystem;
+        const fs::path folder = fs::temp_directory_path() / (name + "Mood");
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+        const auto write = [&](const char* file, const std::string& what) { std::ofstream(folder / file, std::ios::binary) << what; };
+        std::string points = "P6\n# made by a test\n64 36\n255\n";
+        for (int i = 0; i < 64 * 36; ++i)
+            points += i % 64 < 32 ? std::string("\xe0\x10\x10", 3) : std::string("\x10\x10\xe0", 3);
+        write("picture.ppm", points);
+        const std::string gives = "// a remark\nvec3 place()\n{\n\treturn ";
+        write("place.glsl", gives + "vec3(0.0, 0.6, 0.0);\n}\n");
+        pf::StageLook look;
+        look.smoothing = 1;
+        const auto brought = [&](float place, std::uint32_t id) {
+            look.tuned = {};
+            look.tuned.id = id;
+            look.tuned.to.place = place;
+            const auto put = [&](const char* file, char (&to)[sizeof look.tuned.place]) { const auto path = (folder / file).u8string(); std::copy(path.begin(), path.end(), to); };
+            put("place.glsl", look.tuned.place);
+            put("picture.ppm", look.tuned.picture);
+            channel.setLook(look);
+        };
+        const auto side = [&](bool right) {
+            std::array<double, 3> sum {}; // red, green, blue
+            for (std::size_t y = 40; y < 140; ++y)
+                for (std::size_t x = right ? 560 : 20; x < (right ? 620u : 80u); ++x)
+                    for (std::size_t k = 0; k < 3; ++k)
+                        sum[k] += pixels[(y * 640 + x) * 4 + 2 - k] / 6000.0;
+            return sum;
+        };
+        std::uint32_t tall = 540;
+        const auto until = [&](const std::function<bool()>& there) { // (compiled, tried, and the mood wholly come)
+            tall += 2;
+            const auto asked = std::chrono::steady_clock::now();
+            while (std::chrono::steady_clock::now() - asked < 40s) {
+                demand(640, tall, (1.3 + 0.0001 * tall) * 48000);
+                if (take(8.0) && picture.height == tall && there())
+                    return true;
+                std::this_thread::sleep_for(14ms);
+            }
+            return false;
+        };
+        const auto says = [&](const char* what) { float unused = 0; return channel.status(unused).find(what) != std::string::npos; };
+        brought(pf::StageMood::kPicture, 1);
+        const bool pictured = until([&] { const auto l = side(false), r = side(true); return l[0] > 90 && l[2] < 60 && r[2] > 90 && r[0] < 60; });
+        std::printf("       a picture, red then blue: at the left %.0f %.0f %.0f, at the right %.0f %.0f %.0f\n", side(false)[0], side(false)[1], side(false)[2], side(true)[0], side(true)[1], side(true)[2]);
+        check(pictured, "one's own picture behind the piano, the right way round");
+        brought(pf::StageMood::kShader, 2);
+        check(until([&] { return side(false)[1] > 90 && side(false)[0] < 60; }), "a place somebody programmed");
+        std::this_thread::sleep_for(300ms); // (a file's date may be no finer than that)
+        write("place.glsl", gives + "vec3(0.6, 0.0, 0.0);\n}\n");
+        check(until([&] { return side(false)[0] > 90 && side(false)[1] < 60; }), "written again, it is another");
+        std::this_thread::sleep_for(300ms);
+        write("place.glsl", gives + "vec3(0.0, nothing, 0.0);\n}\n");
+        const bool told = until([&] { return says("line 4"); });
+        float unused = 0;
+        std::printf("       %s\n", channel.status(unused).c_str());
+        check(told && until([&] { return side(false)[0] > 90; }), "what is wrong is told, with its line, and the last one stays");
+        std::this_thread::sleep_for(300ms);
+        write("place.glsl", "vec3 place()\n{\n\tvec3 c = vec3(q, time());\n\tfor (int i = 0; i < 400000; i++) c = fract(sin(c.yzx * 1.7) * 43.1);\n\treturn c;\n}\n");
+        const bool away = until([&] { return says("too much"); });
+        std::printf("       %s\n", channel.status(unused).c_str());
+        check(away && until([&] { return side(false)[0] < 60; }), "what no card could follow is put away");
+        std::this_thread::sleep_for(300ms);
+        write("place.glsl", gives + "vec3(0.0, 0.6, 0.0);\n}\n");
+        check(until([&] { return side(false)[1] > 90; }), "and tried again once it is changed");
+        until([&] { return !fs::exists(folder / "place.glsl.trying"); });
+        check(!fs::exists(folder / "place.glsl.trying"), "no note is left beside it, once it is known to be harmless");
+        look = {};
+        look.smoothing = 1;
+        arrive(look, 600, true);
+        fs::remove_all(folder);
+    }
+
     // OBS's pace: a demand each 60th of a second, each answered before the next.
     int answered = 0, exact = 0;
     demand(1280, 720, 0.0);
@@ -343,6 +421,8 @@ int main(int argc, char** argv)
 #endif
         std::fflush(stdout);
         check(std::system(all.c_str()) == 0, "every mood drawn, whole");
+        if (argc > 3) // and those that come with PianoForge
+            check(std::system((all.substr(0, all.size() - (all.back() == '"' ? 1 : 0)) + " \"" + argv[3] + "\"" + (all.back() == '"' ? "\"" : "")).c_str()) == 0, "those of the gallery too");
     }
 #if !defined(_WIN32)
     // A file drawn as for a video. At that instant a ray stops right in the middle of a note's glass, where it has no

@@ -4,8 +4,11 @@
 
 #include "gl.hpp"
 #include "hand_skin.hpp"
+#include "mood_turn.hpp"
 #include "scene.hpp"
 
+#include <chrono>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <vector>
@@ -41,13 +44,20 @@ public:
     /// Whether a mood can come without a wait (its shaders are asked for if they were not); and one that must be able to at any
     /// time, made as soon as it is ready.
     bool ready(Mood mood);
-    void keepReady(Mood mood) { if (ready(mood) && mood != Mood::glass) placeShaders(mood); }
+    bool ready(const Worn& worn);
+    void keepReady(const Worn& worn);
+    /// Whether the picture or the place that the look's mood brings can be shown, said in the look (Look::ownPlace) before a scene is
+    /// built of it: its file read again if it was written since (own_place.cpp).
+    void dress(Look& look);
+    /// What there is to say of it: what is wrong with it, or that it is too heavy.
+    std::string note(const Look& look) const;
+    bool patient = false; ///< a video waits for its pictures: no place is too heavy
 
     /// Draws the picture at `now`; `build` fills the scene at an instant in a look (called once a sample). On the way from
-    /// another mood (`progress` under 1), both are drawn, and the new one rises over the old one: twice the work, for the
-    /// time it takes.
+    /// another mood (`former`, its look; `progress` under 1), both are drawn, and the new one rises over the old one: twice the work,
+    /// for the time it takes.
     void draw(const std::function<void(Frame&, double, const Look&)>& build, double now, const Look& look, const Camera& camera, const Quality& quality,
-              Mood from = Mood::glass, float progress = 1.0f);
+              const Look* former = nullptr, float progress = 1.0f);
 
     /// The picture's bytes, BGRA (premultiplied when transparent), its top row first, width x height x 4: asked for now, had at a
     /// later call (the card is not waited for). `finish`: all that was asked for, now.
@@ -79,11 +89,14 @@ private:
     bool compilesAside = false;
     std::string wrong;
     void prepare(Mood mood);
+    bool compiled(const PlaceShaders& p) const;
+    void layGround(PlaceShaders& p);
+    void drop(PlaceShaders& p);
     PlaceShaders& placeShaders(Mood mood);
     /// The far away of a place, in a picture that covers more than the window: drawn again strip by strip behind the one that is
     /// seen, since clouds and mountains hardly move in half a second.
     struct FarAway {
-        int mood = -1;
+        int mood = -1; ///< (or a place that a mood brings: past them)
         Target seen, next;
         double from = -1e9; ///< the instant that `next` is drawn at
         int strips = 0;     ///< how many of them are drawn
@@ -91,8 +104,36 @@ private:
         std::vector<unsigned char> frame, place; ///< the frame and the place as they were then
         std::uint64_t used = 0;
     };
-    FarAway& farAway(Mood mood, double now, PlaceShaders& with, const void* frame, std::size_t frameSize, const void* place, std::size_t placeSize, std::array<float, 4> range);
-    void drawPlace(const Frame& frame, Mood mood, const Camera& camera, const void* shared, std::size_t size);
+    FarAway& farAway(int mood, double now, double pace, PlaceShaders& with, const void* frame, std::size_t frameSize, const void* place, std::size_t placeSize, std::array<float, 4> range);
+    void drawPlace(const Frame& frame, const Look& look, double now, const Camera& camera, const void* shared, std::size_t size);
+    /// A place that a mood brings (own_place.cpp): what is drawn, what was written since and is being compiled, what it costs.
+    struct OwnPlace {
+        std::string path, trouble;
+        std::filesystem::file_time_type written {};
+        std::chrono::steady_clock::time_point looked {};
+        PlaceShaders shown, coming;
+        std::uint64_t mark = 0, used = 0;
+        int serial = 0, coarse = 1, measured = 0; ///< coarse: drawn at one over this of its size
+        float ms = 0.0f;
+        bool noted = false, fresh = false, heavy = false;
+    };
+    struct OwnPicture { std::string path; GLuint tex = 0; float shape = 0.0f; std::uint64_t used = 0; };
+    std::array<OwnPlace, 3> ownPlaces; // the mood shown, the one it leaves, the one that may take over
+    std::array<OwnPicture, 3> ownPictures;
+    PlaceShaders pPicturePlace;
+    std::uint64_t ownUses = 0;
+    int ownSerials = 0;
+    GLuint ownTimes[4][2] {};
+    unsigned ownTimed = 0;
+    int ownTimedFor = 0; // (its serial and how coarse: what was measured of another says nothing)
+    OwnPlace& ownPlace(const std::string& path);
+    const OwnPicture* ownPicture(const std::string& path);
+    PlaceShaders& picturePlace();
+    void readOwn(OwnPlace& o);
+    void tend(OwnPlace& o);
+    void tryOwn(OwnPlace& o);
+    void weigh(OwnPlace& o, float ms);
+    void forget(OwnPlace& o);
     void scene(const Frame& frame, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly);
 
     int w = 0, h = 0;
@@ -104,7 +145,7 @@ private:
     HandScan scan;
     int meshCount = 0;
     GLuint msFbo = 0, msColour = 0, msDepth = 0, mirrorDepth = 0;
-    Target flat, mirrorKeys, opaque, picture, sum, output, before, turned, place, placeOnce, distant; // place: what is behind the piano; placeOnce: the same before its outlines are smoothed
+    Target flat, mirrorKeys, opaque, picture, sum, output, before, turned, place, placeOnce, distant, placeSoft; // place: what is behind the piano; placeOnce: the same before its outlines are smoothed; placeSoft: at half its size, out of focus
     GLuint keyLightFbo = 0, keyLight[2] {}, handShadeFbo = 0, handShade[2] {}, airFbo = 0, air[2] {}, cloud = 0;
     std::array<float, 4> airReach {}; // where there is any wave: from left to right, from low to high
     std::vector<Target> bloom;

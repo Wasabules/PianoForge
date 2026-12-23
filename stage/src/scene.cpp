@@ -3,6 +3,7 @@
 #include "scene.hpp"
 
 #include "moods.hpp"
+#include "painter.hpp"
 #include "random.hpp"
 
 #include <pianoforge/midi_sequence.hpp>
@@ -326,6 +327,12 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
     out.clear();
     const float power = look.light / 60.0f, amount = look.sparkles / 50.0f;
     const Mood mood = moodOf(look);
+    const pf::StageMood& to = look.tuned.to;
+    const bool flies = mood != Mood::glass || to.flies > 0.5f; // (the glass's own sparks are below)
+    const int place = placeOf(look);
+    float crowd = 1.0f;
+    const Dye dye = dyeOf(to, false, SpriteKind::spark, crowd);
+    const double longer = std::max(1.0, 0.01 * (double) std::max(to.life, to.waveLife)); // what is thrown up, or sent out, may outlast its strike by more
     const float speed = (camera.top - kStrikeLine) / std::max(0.3f, look.secondsAhead); // of the notes, keys a second
     std::array<float, 128> down {}, lit {};
     std::array<Vec3, 128> tint {};
@@ -339,7 +346,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
         const Motion motion = layer.motion;
         const double now = layer.now, rate = std::max(0.05, layer.rate);
         const double ahead = (motion == Motion::falling ? look.secondsAhead + 0.3 : 0.05) * rate;
-        const double since = (5.0 + (motion == Motion::rising ? look.secondsAhead : 0.0)) * rate; // (a firework lasts as long)
+        const double since = (5.0 * longer + (motion == Motion::rising ? look.secondsAhead : 0.0)) * rate; // (a firework lasts as long)
         const auto from = std::lower_bound(list.begin(), list.end(), now - since - layer.notes->longest(), [](const Note& n, double t) { return n.start < t; });
         for (auto it = from; it != list.end() && it->start <= now + ahead; ++it) {
             const Note& n = *it;
@@ -387,7 +394,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                 out.shock += 0.45f * flash;
                 out.pulse = out.pulse + colour * flash;
             }
-            if (mood != Mood::glass) {
+            if (flies || place != kNoPlace) {
                 // Struck with others, it strikes harder: the chord's force, and which of its notes speaks for it.
                 float chord = 0.0f;
                 bool lowest = true;
@@ -405,8 +412,9 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                         }
                 if (age >= 0.0f && age < 5.0f)
                     out.struck.push_back({ x, age, strength * (1.0f + 0.12f * std::min(chord, 5.0f)), colour, seedOf(n), n.start, lowest });
-                throwUp(out, mood, { x, y0, y1, speed, age, over, length, strength, black, motion == Motion::falling, motion != Motion::keysOnly, colour, seedOf(n), chord, lowest },
-                        power, amount, camera);
+                if (flies)
+                    throwUp(out, look, { x, y0, y1, speed, age, over, length, strength, black, motion == Motion::falling, motion != Motion::keysOnly, colour, seedOf(n), chord, lowest },
+                            power, amount, camera);
             }
             if (age < 0.0f)
                 continue;
@@ -424,7 +432,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                                         { colour.x * shaft, colour.y * shaft, colour.z * shaft }, (float) (seedOf(n) % 997u) / 997.0f });
 
             // The sparks: a spray at the strike, then embers rising while the key is held. Each follows a law of time.
-            if (mood != Mood::glass)
+            if (flies)
                 continue;
             const auto spark = [&](Random& r, float t, float life, float vx, float vy, float vz, float light0, float size) {
                 const float drag = 2.0f, phase = 6.28f * r.uniform(), sway = 0.10f + 0.16f * r.uniform(), rate = 2.0f + 2.5f * r.uniform();
@@ -438,25 +446,30 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                 const float k = t / life, twinkle = 0.7f + 0.3f * std::sin(22.0f * t + phase * 5.0f);
                 const float l = light0 * std::pow(1.0f - k, 1.4f) * twinkle * power;
                 const float white = 0.25f * (1.0f - k);
-                out.sprites.push_back({ { p.x, p.y, p.z }, size * (1.0f - 0.45f * k), { p.x - q.x, p.y - q.y, p.z - q.z }, 0.0f,
-                                        { l * (colour.x + white), l * (colour.y + white), l * (colour.z + white) }, phase });
+                float large = size * (1.0f - 0.45f * k);
+                Vec3 went { p.x - q.x, p.y - q.y, p.z - q.z }, tone { l * (colour.x + white), l * (colour.y + white), l * (colour.z + white) };
+                SpriteKind kind = SpriteKind::spark;
+                if (!dye.plain())
+                    dye.on(p, large, went, kind, tone, phase);
+                out.sprites.push_back({ { p.x, p.y, p.z }, large, { went.x, went.y, went.z }, (float) kind, { tone.x, tone.y, tone.z }, phase });
             };
-            if (age < 2.6f) {
+            const float pace = 100.0f / std::max(to.life, 1.0f), gone = age * pace, reach = to.reach / 100.0f, thrown = amount * crowd * (to.thrown / 100.0f), left = amount * crowd * (to.trail / 100.0f);
+            if (gone < 2.6f) {
                 Random r(seedOf(n) ^ 0x5bd1e995u);
-                const int count = (int) std::lround(amount * (8.0f + 46.0f * strength));
+                const int count = (int) std::lround(thrown * (8.0f + 46.0f * strength));
                 for (int i = 0; i < count; ++i) {
                     const float u = r.uniform(), late = 0.10f * r.uniform(), life = 0.45f + 1.7f * u * u, side = r.normal(), depth = r.normal();
-                    const float up = (1.5f + 8.5f * r.uniform()) * (0.45f + 0.75f * strength), bright = 2.0f + 16.0f * u * strength, size = 0.022f + 0.022f * r.uniform();
+                    const float up = (1.5f + 8.5f * r.uniform()) * (0.45f + 0.75f * strength) * reach, bright = 2.0f + 16.0f * u * strength, size = 0.022f + 0.022f * r.uniform();
                     Random own(r.next());
-                    if (age > late && age - late < life)
-                        spark(own, age - late, life, side * (0.8f + 0.8f * strength), up, 0.9f * depth, bright, size);
+                    if (gone > late && gone - late < life)
+                        spark(own, gone - late, life, side * (0.8f + 0.8f * strength) * reach, up, 0.9f * depth, bright, size);
                 }
             }
-            const float each = 0.05f / std::max(0.05f, amount);
+            const float each = 0.05f / std::max(0.05f, left);
             const float heldFor = std::min(age, length);
-            for (int i = std::max(0, (int) ((age - 1.6f) / each)); amount > 0.0f && (float) i * each < heldFor; ++i) {
+            for (int i = std::max(0, (int) ((age - 1.6f / pace) / each)); left > 0.0f && (float) i * each < heldFor; ++i) {
                 Random r(seedOf(n) * 7919u + (std::uint32_t) i);
-                const float t = age - (float) i * each, life = 0.6f + 1.0f * r.uniform();
+                const float t = (age - (float) i * each) * pace, life = 0.6f + 1.0f * r.uniform();
                 const float side = r.normal(), up = 1.0f + 2.6f * r.uniform(), depth = r.normal(), size = 0.014f + 0.016f * r.uniform();
                 if (t < life)
                     spark(r, t, life, 0.45f * side, up, 0.5f * depth, 1.2f + 4.0f * strength * std::exp(-age / 2.0f), size);
@@ -464,10 +477,10 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
         }
     }
 
-    meetings(out, mood, power, amount);
-    settle(out.waves, mood);
-    if (mood != Mood::glass && !look.transparent && !camera.placed)
-        behind(out, mood, clock, power, amount, camera);
+    meetings(out, look, power, amount);
+    settle(out.waves, look);
+    if (place != kNoPlace && !look.transparent && !camera.placed)
+        behind(out, look, placeClock(look, clock), power, amount, camera);
 
     // The nearest lights to the keys are the ones that count when there are too many.
     if ((int) out.lights.size() > kMaxLights) {
@@ -493,12 +506,12 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
     for (float side : { -1.0f, 1.0f }) // the cheeks
         out.boxes.push_back({ { mid + side * (mid + 1.55f), -0.35f, 3.3f }, 2.0f, { 1.5f, 1.15f, 4.4f }, 0.16f, { 0.008f, 0.008f, 0.010f }, 0, { 0, 0, 0, 0 } });
 
-    if (mood != Mood::glass)
-        drift(out, mood, clock, power, camera.placed ? 2.2f * amount * std::clamp(look.room, 0.0f, 2.0f) : amount, camera);
+    if (flies || to.airShape > 0.5f)
+        drift(out, look, airClock(look, clock), power, camera.placed ? 2.2f * amount * std::clamp(look.room, 0.0f, 2.0f) : amount, camera);
 
     // Motes in the air, lit by what plays near them (the shader sees to it).
     Random r(77u);
-    for (int i = 0; i < 260; ++i) {
+    for (int i = 0, n = (int) std::lround(260.0f * std::clamp(look.tuned.to.air / 100.0f, 0.0f, 1.0f)); i < n; ++i) { // (none in an air that is wanted empty)
         const float x = -2.0f + 56.0f * r.uniform(), y = r.uniform(), z = 0.2f + 4.5f * r.uniform(), rise = 0.012f + 0.03f * r.uniform(), phase = 6.28f * r.uniform();
         const float h = std::fmod(y + (float) std::fmod(clock * rise, 1.0), 1.0f), sway = 0.4f * std::sin((float) std::fmod(clock, 6283.0) * 0.21f + phase);
         out.sprites.push_back({ { x + sway, 0.5f + h * (camera.top + 2.0f), z }, 0.016f + 0.02f * r.uniform(), { 0, 0, 0 }, 2.0f, { 1, 1, 1 }, phase });

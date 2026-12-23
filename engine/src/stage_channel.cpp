@@ -49,7 +49,8 @@ struct Guarded {
     }
 };
 
-/// The look as the channel has always had it: all of it but the lamp, which came later and has a place of its own.
+/// The look as the channel has always had it: all of it but the lamp and how the moods are tuned, which came later and have places
+/// of their own.
 struct LookButLamp {
     unsigned char bytes[offsetof(StageLook, lamp)];
 };
@@ -86,7 +87,9 @@ struct StageChannelHeader {
     std::uint32_t scoreCount;
     std::atomic<std::uint64_t> pictures; // published so far: the newest is in slot (pictures - 1) % kSlots
     Slot slots[StageChannel::kSlots];
-    Guarded<StageLight> lamp; // (after all the rest, where nothing was: an OBS plugin older than it still finds its pictures)
+    // (after all the rest, where nothing was: an OBS plugin older than these still finds its pictures)
+    Guarded<StageLight> lamp;
+    Guarded<StageMoodTuned> tuned[2]; // the mood shown, the one that takes over
 };
 
 namespace {
@@ -94,6 +97,7 @@ namespace {
 constexpr char kMagic[8] = { 'P', 'F', 'S', 'T', 'A', 'G', 'E', '5' };
 // (what an OBS plugin already installed reads must stay where it is)
 static_assert(std::is_standard_layout_v<StageLook> && sizeof(LookButLamp) == 116 && sizeof(Guarded<LookButLamp>) == 120 && offsetof(StageChannelHeader, transport) == 128 && sizeof(StageChannelHeader) <= 4096);
+static_assert(std::is_trivially_copyable_v<StageMoodTuned>);
 constexpr std::size_t page(std::size_t n) { return (n + 4095) & ~(std::size_t) 4095; }
 constexpr std::size_t kScoreOffset = page(sizeof(StageChannelHeader));
 constexpr std::size_t kPixelsOffset = kScoreOffset + page((std::size_t) StageChannel::kMaxNotes * sizeof(StageNote));
@@ -135,6 +139,8 @@ void StageChannel::setLook(const StageLook& l) noexcept
     if (header == nullptr)
         return;
     header->lamp.write(l.lamp);
+    header->tuned[0].write(l.tuned);
+    header->tuned[1].write(l.tunedLoud);
     LookButLamp rest;
     std::memcpy(rest.bytes, &l, sizeof rest);
     header->look.write(rest);
@@ -241,18 +247,30 @@ bool StageChannel::stillWhole(const Picture& p) const noexcept
 
 bool StageChannel::look(std::uint32_t& serial, StageLook& out) const noexcept
 {
-    // Both counters only go up: their sum tells a change of either.
-    if (header == nullptr || header->look.sequence.load(std::memory_order_acquire) + header->lamp.sequence.load(std::memory_order_acquire) == serial)
+    // The counters only go up: their sum tells a change of any.
+    if (header == nullptr)
+        return false;
+    const std::atomic<std::uint32_t>* const counters[] = { &header->look.sequence, &header->lamp.sequence, &header->tuned[0].sequence, &header->tuned[1].sequence };
+    std::uint32_t sum = 0;
+    for (const auto* c : counters)
+        sum += c->load(std::memory_order_acquire);
+    if (sum == serial)
         return false;
     LookButLamp rest;
-    StageLight lamp;
-    const std::uint32_t s = header->look.read(rest), l = header->lamp.read(lamp);
-    if (s == 0 || (l == 0 && header->lamp.sequence.load(std::memory_order_acquire) != 0)) // nothing yet, or being written: next time
+    StageLook whole;
+    const auto later = [](const auto& part, auto& to, std::uint32_t& at) { // what an application older than it never wrote stays as it is made
+        at = part.read(to);
+        return at != 0 || part.sequence.load(std::memory_order_acquire) == 0;
+    };
+    std::uint32_t at[4] {};
+    at[0] = header->look.read(rest);
+    if (at[0] == 0 || !later(header->lamp, whole.lamp, at[1]) || !later(header->tuned[0], whole.tuned, at[2]) || !later(header->tuned[1], whole.tunedLoud, at[3])) // nothing yet, or being written: next time
         return false;
-    out = {};
-    std::memcpy(static_cast<void*>(&out), rest.bytes, sizeof rest);
-    out.lamp = lamp;
-    serial = s + l;
+    std::memcpy(static_cast<void*>(&whole), rest.bytes, sizeof rest);
+    for (StageMoodTuned* t : { &whole.tuned, &whole.tunedLoud })
+        t->place[sizeof t->place - 1] = t->picture[sizeof t->picture - 1] = 0;
+    out = whole;
+    serial = at[0] + at[1] + at[2] + at[3];
     return true;
 }
 

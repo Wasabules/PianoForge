@@ -16,12 +16,12 @@ namespace {
 /// A blast first jumps (`burst` keys, most of it in `rush` seconds), then goes on as a sound does (`pace` keys a second),
 /// thicker and weaker the farther it is, for `life` seconds.
 struct WaveLaw {
-    float life, burst, rush, pace, thick, spread;
+    float life, burst, rush, pace, thick, spread, force = 1.0f;
     float radius(float t, float hard) const { return 0.15f + burst * hard * (1.0f - std::exp(-t / rush)) + pace * std::sqrt(hard) * t; }
     float strength(float t, float hard) const
     {
         const float left = 1.0f - t / life;
-        return t < 0.0f || left <= 0.0f ? 0.0f : hard * std::min(1.0f, t / 0.02f) * left * left / (1.0f + 0.05f * radius(t, hard));
+        return t < 0.0f || left <= 0.0f ? 0.0f : force * hard * std::min(1.0f, t / 0.02f) * left * left / (1.0f + 0.05f * radius(t, hard));
     }
 };
 
@@ -45,6 +45,20 @@ WaveLaw lawOf(Mood mood) noexcept
         case Mood::concert: return { 1.6f, 1.6f, 0.10f, 5.0f, 0.30f, 0.14f };
         default: return { 1.9f, 2.3f, 0.13f, 3.6f, 0.34f, 0.42f };
     }
+}
+
+/// The same, as the mood is tuned.
+WaveLaw lawOf(const Look& look) noexcept
+{
+    const pf::StageMood& to = look.tuned.to;
+    WaveLaw law = lawOf(moodOf(look));
+    law.life *= to.waveLife / 100.0f;
+    law.burst *= to.waveSpeed / 100.0f;
+    law.pace *= to.waveSpeed / 100.0f;
+    law.thick *= to.waveWide / 100.0f;
+    law.spread *= to.waveWide / 100.0f;
+    law.force = to.waveForce / 100.0f;
+    return law;
 }
 
 /// What leaps up where two waves meet: how it falls (keys a second a second), how wide, what it is made of.
@@ -74,22 +88,25 @@ Leap leapOf(Mood mood) noexcept
 
 } // namespace
 
-void sendWave(Frame& out, Mood mood, const Strike& s, float hard)
+void sendWave(Frame& out, const Look& look, const Strike& s, float hard)
 {
-    const WaveLaw law = lawOf(mood);
-    const bool burst = mood == Mood::festival; // (it leaves the firework, not the key)
+    const Mood mood = moodOf(look);
+    const WaveLaw law = lawOf(look);
+    const bool burst = mood == Mood::festival && fliesAs(look) == mood; // (it leaves the firework, not the key)
     const float t = s.age - (burst ? kBurstLate : 0.0f), strength = law.strength(t, hard);
     if (mood == Mood::glass || strength <= 0.0f)
         return;
-    const float y = kStrikeLine + (burst ? burstHeight(s, hard) : 0.0f);
+    const float y = kStrikeLine + (burst ? burstHeight(s, hard * (look.tuned.to.reach / 100.0f)) : 0.0f);
     out.waves.push_back({ s.x, y, law.radius(t, hard), strength, { s.colour.x, s.colour.y, s.colour.z }, (law.thick + law.spread * t) * (0.7f + 0.3f * std::sqrt(hard)), { -1.0f, -1.0f }, t, hard });
     out.sources.push_back({ s.x, y, t, hard, s.colour, s.seed });
 }
 
-void meetings(Frame& out, Mood mood, float power, float amount)
+void meetings(Frame& out, const Look& look, float power, float amount)
 {
+    const Mood mood = moodOf(look);
+    amount *= look.tuned.to.waveMeet / 100.0f;
     constexpr float kLife = 1.0f, kWall = 0.45f; // how long, at most: a spark; the wall it leaves from
-    const WaveLaw law = lawOf(mood);
+    const WaveLaw law = lawOf(look);
     const Leap leap = leapOf(mood);
     auto& all = out.sources;
     std::sort(all.begin(), all.end(), [](const WaveSource& a, const WaveSource& b) { return a.x < b.x; });
@@ -158,7 +175,7 @@ void meetings(Frame& out, Mood mood, float power, float amount)
         }
 }
 
-void settle(std::vector<Wave>& waves, Mood mood)
+void settle(std::vector<Wave>& waves, const Look& look)
 {
     if (waves.size() > (std::size_t) kMaxWaves) {
         std::nth_element(waves.begin(), waves.begin() + kMaxWaves, waves.end(), [](const Wave& a, const Wave& b) { return a.strength > b.strength; });
@@ -170,7 +187,7 @@ void settle(std::vector<Wave>& waves, Mood mood)
     std::sort(waves.begin(), waves.end(), [](const Wave& a, const Wave& b) { return a.x < b.x; });
     // On each side the first that is hard enough to stop it, else the hardest. Whether two met does not change with time: they did
     // unless the later of them was struck where the other's front had already been, which then carries it on.
-    const WaveLaw law = lawOf(mood);
+    const WaveLaw law = lawOf(look);
     const int count = (int) waves.size();
     for (int i = 0; i < count; ++i)
         for (int side = 0; side < 2; ++side) {

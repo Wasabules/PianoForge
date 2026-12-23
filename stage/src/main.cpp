@@ -17,12 +17,58 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <string>
+#include <thread>
 
 using namespace pf::stage;
+
+namespace {
+
+/// A mood by its name, or by the folder that somebody made one in (mood.txt, and beside it place.glsl, picture.ppm).
+bool moodCalled(const std::string& name, Worn& out, std::string& error)
+{
+    for (int m = 0; m < kMoods; ++m)
+        if (name == kMoodNames[m]) {
+            out = {};
+            out.mood = (Mood) m;
+            return true;
+        }
+    namespace fs = std::filesystem;
+    std::error_code ignored;
+    const fs::path folder = fs::is_directory(name, ignored) ? fs::path(name) : fs::path(name).parent_path();
+    std::ifstream in(folder / "mood.txt", std::ios::binary);
+    if (!in) {
+        error = "no mood called \"" + name + "\", nor a folder with a mood.txt";
+        return false;
+    }
+    pf::StageMoodFile file;
+    if (!pf::moodFrom({ std::istreambuf_iterator<char>(in), {} }, file, error)) {
+        error = (folder / "mood.txt").string() + ": " + error;
+        return false;
+    }
+    for (const std::string& line : file.strange)
+        std::fprintf(stderr, "%s: not understood: %s\n", (folder / "mood.txt").string().c_str(), line.c_str());
+    out = {};
+    out.mood = (Mood) file.base;
+    out.tuned.to = file.to;
+    out.tuned.id = 1u;
+    for (const char c : fs::absolute(folder).lexically_normal().string())
+        out.tuned.id = (out.tuned.id ^ (unsigned char) c) * 16777619u;
+    const auto beside = [&](const char* what, char (&to)[sizeof out.tuned.place]) {
+        const auto path = fs::absolute(folder / what).u8string();
+        if (path.size() < sizeof to && fs::exists(folder / what, ignored))
+            std::copy(path.begin(), path.end(), to);
+    };
+    beside("place.glsl", out.tuned.place);
+    beside("picture.ppm", out.tuned.picture);
+    return true;
+}
+
+} // namespace
 
 int main(int argc, char** argv)
 {
@@ -41,19 +87,36 @@ int main(int argc, char** argv)
             std::printf("%s\n", name.c_str());
         return 0;
     }
+    if (options.count("mood-numbers") != 0) { // what a mood.txt may say, for its guide (moods/README.md)
+        const char* part = "";
+        for (const pf::StageMoodNumber& n : pf::kStageMoodNumbers) {
+            if (std::strcmp(part, n.part) != 0)
+                std::printf("\n### %s\n\n| | from | to | |\n|---|---|---|---|\n", part = n.part);
+            const auto asMade = (double) (pf::StageMood {}.*n.of);
+            const bool counted = n.kind == pf::StageMoodNumber::share || n.kind == pf::StageMoodNumber::degrees || n.kind == pf::StageMoodNumber::metres;
+            if (counted)
+                std::printf("| `%s` | %g | %g | %s. (%g) |\n", n.key, (double) n.low, (double) n.high, n.help, asMade);
+            else
+                std::printf("| `%s` | %s | | %s. (%s) |\n", n.key,
+                            n.kind == pf::StageMoodNumber::yes ? "`yes`, `no`" : n.kind == pf::StageMoodNumber::shape ? "a shape" : n.kind == pf::StageMoodNumber::mood ? "a mood" : "a mood, `none`, `picture`, `shader`", n.help,
+                            n.kind == pf::StageMoodNumber::yes ? "`no`" : "`own`");
+        }
+        return 0;
+    }
     if (options.count("serve") != 0)
         return serve(text("card", ""));
     const std::string midi = text("midi", "");
     if (midi.empty()) {
         std::fprintf(stderr, "pianoforge-stage --midi file.mid [--size 1080x1920] [--from s] [--seconds s] [--fps 60] [--samples n]\n"
                              "                 [--keys first-last] [--ahead s] [--pitch degrees] [--card name] [--rising] [--transparent]\n"
-                             "                 [--mood glass|water|fire|nature|cosmos|storm|ice|gold|neon|blossom] [--left hue] [--right hue]\n"
+                             "                 [--mood glass|water|fire|nature|cosmos|storm|ice|gold|neon|blossom|summer|festival|comet|tide|magic|aura|concert, or the folder of\n"
+                             "                  one's own (moods/README.md)] [--tune \"thrown=200; shape=petal\"] [--left hue] [--right hue]\n"
                              "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
                              "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
                              "                 [--hands 40 [--skin amber, or 50,45]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
                              "                 [--light 60 (the notes')] [--lamp candles, or shadows/power,warmth,hue,tint,side,height,nearness,softness,flicker/... (each mood's own)]\n"
                              "                 [--eye x,y,z --toward x,y,z [--lens degrees] [--beside left|right (that hand followed)]]\n"
-                             "                 --raw - | --bench\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
+                             "                 --raw - | --bench | --moods [folder] (each mood drawn once: which are wrong)\npianoforge-stage --mood-numbers\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
         return 2;
     }
     std::ifstream in(midi, std::ios::binary);
@@ -73,14 +136,28 @@ int main(int argc, char** argv)
     look.secondsAhead = (float) number("ahead", 3.0);
     look.pitch = (float) number("pitch", look.pitch);
     look.transparent = options.count("transparent") != 0;
-    const auto moodNamed = [](const std::string& name, float otherwise) {
-        for (int m = 0; m < kMoods; ++m)
-            if (name == kMoodNames[m])
-                return (float) m;
-        return otherwise;
+    const auto wear = [&](const std::string& name, float& mood, pf::StageMoodTuned& tuned) {
+        Worn worn;
+        if (!moodCalled(name, worn, error)) {
+            std::fprintf(stderr, "%s\n", error.c_str());
+            return false;
+        }
+        mood = (float) (int) worn.mood;
+        tuned = worn.tuned;
+        return true;
     };
-    look.mood = moodNamed(text("mood", "glass"), 0.0f);
-    look.moodLoud = moodNamed(text("loud", ""), -1.0f);
+    if (!wear(text("mood", "glass"), look.mood, look.tuned) || (options.count("loud") != 0 && !wear(text("loud", ""), look.moodLoud, look.tunedLoud)))
+        return 1;
+    if (options.count("tune") != 0) { // over what it is
+        pf::StageMoodFile tuned;
+        std::string lines = std::string("name = tuned\nbase = glass\n") + pf::textOf(look.tuned.to) + ";" + text("tune", "");
+        std::replace(lines.begin(), lines.end(), ';', '\n');
+        if (!pf::moodFrom(lines, tuned, error) || !tuned.strange.empty()) {
+            std::fprintf(stderr, "--tune: %s\n", error.empty() ? tuned.strange.front().c_str() : error.c_str());
+            return 1;
+        }
+        look.tuned.to = tuned.to;
+    }
     look.moodForce = (float) number("force", look.moodForce);
     look.room = (float) number("room", 1.0);
     look.smoothing = (float) number("smoothing", look.smoothing);
@@ -113,12 +190,13 @@ int main(int argc, char** argv)
         }
         look.lamp = named->light;
     }
-    std::vector<std::pair<double, float>> changes; // --then fire@20,blossom@28.5: another mood from a second of the piece on
+    std::vector<std::pair<double, Worn>> changes; // --then fire@20,blossom@28.5: another mood from a second of the piece on
     for (std::string all = text("then", ""); !all.empty();) {
         const std::string one = all.substr(0, all.find(','));
         all = all.size() > one.size() ? all.substr(one.size() + 1) : std::string {};
         if (const auto at = one.find('@'); at != std::string::npos)
-            changes.push_back({ std::atof(one.c_str() + at + 1), moodNamed(one.substr(0, at), look.mood) });
+            if (Worn worn; moodCalled(one.substr(0, at), worn, error))
+                changes.push_back({ std::atof(one.c_str() + at + 1), worn });
     }
     look.hueLeft = (float) number("left", look.hueLeft);
     look.hueRight = (float) number("right", look.hueRight);
@@ -131,6 +209,7 @@ int main(int argc, char** argv)
         return 1;
     }
     std::fprintf(stderr, "%s, %d x %d\n", (const char*) glGetString(GL_RENDERER), width, height);
+    renderer.patient = !options.count("live");
     NoteList notes;
     notes.set(withHands(notesOf(*sequence), look));
     look.hands = options.count("hands") != 0 ? (float) std::clamp(number("hands", 40), 1.0, 100.0) : 0.0f; // (alone: as many as by default)
@@ -219,12 +298,33 @@ int main(int argc, char** argv)
         std::vector<std::uint8_t> bytes((std::size_t) width * (std::size_t) height * 4);
         int bad = 0;
         double before = -1.0;
-        for (int m = 0; m < kMoods; ++m)
-            renderer.ready((Mood) m); // (asked for together)
-        for (int m = 0; m < kMoods; ++m) {
+        std::vector<std::pair<std::string, Worn>> all;
+        if (const std::string folder = text("moods", ""); folder.empty())
+            for (int m = 0; m < kMoods; ++m)
+                all.push_back({ kMoodNames[m], { (Mood) m, {} } });
+        else { // those made there, a folder each
+            std::error_code ignored;
+            for (const auto& entry : std::filesystem::directory_iterator(folder, ignored))
+                if (Worn worn; std::filesystem::exists(entry.path() / "mood.txt", ignored)) {
+                    if (moodCalled(entry.path().string(), worn, error))
+                        all.push_back({ entry.path().filename().string(), worn });
+                    else {
+                        std::fprintf(stderr, "WRONG %s\n", error.c_str());
+                        ++bad;
+                    }
+                }
+            std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            bad += all.empty() ? 1 : 0;
+        }
+        for (const auto& [name, worn] : all)
+            renderer.ready(worn); // (asked for together)
+        for (const auto& [name, worn] : all) {
             const auto start = std::chrono::steady_clock::now();
-            Look one = look;
-            one.mood = (float) m;
+            while (!renderer.ready(worn))
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            Look one = wearing(look, worn);
+            renderer.dress(one);
+            const std::string note = renderer.note(one);
             renderer.draw(build, number("from", 0), one, camera, {});
             renderer.request();
             renderer.fetch(bytes.data(), true);
@@ -241,15 +341,16 @@ int main(int argc, char** argv)
                 dark += most > 8 ? 0 : 1;
             }
             light /= 3.0 * width * height;
-            const bool right = dark == 0 && std::fabs(light - before) > 1e-6 && renderer.trouble().empty() && glGetError() == 0;
+            const bool right = dark == 0 && std::fabs(light - before) > 1e-6 && renderer.trouble().empty() && note.empty() && glGetError() == 0;
             before = light;
             bad += right ? 0 : 1;
-            std::fprintf(stderr, "%s %-9s %.0f ms, light %.1f, %d dark parts of 48\n", right ? "right" : "WRONG", kMoodNames[m],
-                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), light, dark);
+            std::fprintf(stderr, "%s %-9s %.0f ms, light %.1f, %d dark parts of 48%s%s\n", right ? "right" : "WRONG", name.c_str(),
+                         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), light, dark, note.empty() ? "" : "; ", note.c_str());
         }
         return bad;
     }
     MoodTurn mood;
+    std::string noted; // of what the mood brings
 
     const bool bench = options.count("bench") != 0;
     const int frames = (int) (seconds * fps);
@@ -268,19 +369,28 @@ int main(int argc, char** argv)
     for (int i = 0; i < frames && !lost; ++i) {
         const double t = from + i / fps;
         for (const auto& [at, to] : changes)
-            if (t >= at)
-                look.mood = to;
+            if (t >= at) {
+                look.mood = (float) (int) to.mood;
+                look.tuned = to.tuned;
+            }
         mood.follow(look, look.moodLoud >= -0.5f ? driveOf({ { &notes, t, 1.0, motion } }) : 0.0f, t,
-                    played ? [&](Mood m) { return renderer.ready(m); } : std::function<bool(Mood)> {}); // (a video waits for it)
+                    [&](const Worn& m) { while (!played && !renderer.ready(m)) std::this_thread::sleep_for(std::chrono::milliseconds(5)); return renderer.ready(m); }); // (a video waits for it)
         if (played)
             play(t);
         else if (elsewhere)
             hands = { leftHand.at(t), rightHand.at(t) };
         if (elsewhere)
             lookFrom();
-        Look shown = look;
-        shown.mood = (float) (int) mood.mood();
-        renderer.draw(build, t, shown, camera, quality, mood.from(), mood.progress());
+        Look shown = wearing(look, mood.now()), former = wearing(look, mood.before());
+        for (Look* l : { &former, &shown }) {
+            l->transparent = look.transparent;
+            l->placed = look.placed;
+            l->room = look.room;
+            renderer.dress(*l);
+        }
+        if (const std::string note = renderer.note(shown); note != noted)
+            std::fprintf(stderr, "%s\n", (noted = note).c_str());
+        renderer.draw(build, t, shown, camera, quality, &former, mood.progress());
         renderer.request();
         while (i - written >= 1 && renderer.fetch(pixels.data(), true)) // one picture behind: the card works while this one is copied
             put();

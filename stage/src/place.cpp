@@ -820,12 +820,34 @@ void blossom(Frame& out, double clock, float power, float amount)
     }
 }
 
+/// A place that somebody programmed is told of the last strikes, the newest first: where across the picture (-1 to 1), seconds
+/// since, how hard, 1 (there is one); then its colour and a number drawn by lot (place_own.glsl).
+void strikesThere(Frame& out, const Camera& c)
+{
+    const auto across = [&c](float x) {
+        const Vec3 d = Vec3 { x, 0.5f, kNotePlane } - c.eye;
+        return (d.x * c.right.x + d.y * c.right.y + d.z * c.right.z) / std::max(0.1f, (d.x * c.forward.x + d.y * c.forward.y + d.z * c.forward.z) * c.tanX);
+    };
+    std::vector<const Struck*> last;
+    for (const Struck& s : out.struck)
+        last.push_back(&s);
+    std::sort(last.begin(), last.end(), [](const Struck* a, const Struck* b) { return a->age != b->age ? a->age < b->age : a->x < b->x; });
+    for (std::size_t i = 0; i < std::min<std::size_t>(last.size(), out.scenery.happening.size() / 2); ++i) {
+        const Struck& s = *last[i];
+        out.scenery.happening[2 * i] = { across(s.x), s.age, s.hard, 1.0f };
+        out.scenery.happening[2 * i + 1] = { s.colour.x, s.colour.y, s.colour.z, (float) (s.seed % 1009u) / 1009.0f };
+    }
+}
+
 } // namespace
 
-void behind(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera)
+void behind(Frame& out, const Look& look, double clock, float power, float amount, const Camera& camera)
 {
     Scenery& p = out.scenery;
+    const int which = placeOf(look);
+    const Mood mood = which < kMoods ? (Mood) which : Mood::glass; // (glass: one that somebody made)
     const float t = (float) std::fmod(clock, 3600.0);
+    power = std::max(power, 1e-4f); // (what is seen there by daylight is divided by it, and stays as it is when the notes are dark)
     float played = 0.0f;
     for (const Struck& s : out.struck)
         played += std::min(s.hard, 1.5f) * (1.0f - std::exp(-s.age / 0.25f)) * std::exp(-s.age / 1.5f);
@@ -854,7 +876,13 @@ void behind(Frame& out, Mood mood, double clock, float power, float amount, cons
     case Mood::gold: stand({ 0.0f, 6.6f, 0.0f }, 0.84f, 0.340f, { 5.5f, 0.9f, 2.0f }); p.turn = 0.050f * std::sin(0.043f * t); break;
     case Mood::neon: stand({ 0.0f, 6.4f, 0.0f }, 0.80f, 0.290f, { 3.6f, 1.1f, 0.0f }); p.turn = 0.045f * std::sin(0.071f * t); break;
     case Mood::blossom: stand({ 0.0f, 3.1f, 0.0f }, 0.80f, 0.280f, { 2.4f, 0.4f, 1.2f }); p.turn = 0.040f * std::sin(0.047f * t); break;
-    default: stand({ 0.0f, 3.0f, 0.0f }, 0.80f, 0.300f, { 3.0f, 0.5f, 1.0f }); break;
+    default: {
+        const pf::StageMood& to = look.tuned.to;
+        const float way = to.wander / 100.0f;
+        stand({ 0.0f, to.eyeHigh, 0.0f }, to.seen / 100.0f, to.horizon / 100.0f, { 3.0f * way, 0.5f * way * std::min(1.0f, to.eyeHigh / 3.0f), 1.0f * way });
+        p.turn = 0.045f * way * std::sin(0.049f * t);
+        strikesThere(out, camera);
+    }
     }
     const float shape = camera.tanX / camera.tanY;
     if (shape < 1.0f) // upright, a little more of it is seen

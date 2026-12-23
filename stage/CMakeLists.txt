@@ -26,7 +26,7 @@ add_custom_command(OUTPUT ${stage_hand_header}
     COMMAND ${CMAKE_COMMAND} "-DOUT=${stage_hand_header}" "-DFILE=${CMAKE_CURRENT_SOURCE_DIR}/assets/hand.mesh" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_hand.cmake
     DEPENDS assets/hand.mesh cmake/embed_hand.cmake VERBATIM)
 
-add_executable(pianoforge_stage src/main.cpp src/serve.cpp src/renderer.cpp src/noise.cpp src/gl.cpp src/context.cpp
+add_executable(pianoforge_stage src/main.cpp src/serve.cpp src/renderer.cpp src/own_place.cpp src/noise.cpp src/gl.cpp src/context.cpp
     $<IF:$<BOOL:${WIN32}>,src/context_wgl.cpp,$<IF:$<BOOL:${APPLE}>,src/context_cgl.cpp,src/context_egl.cpp>>
     ${stage_shaders_header} ${stage_hand_header})
 set_target_properties(pianoforge_stage PROPERTIES OUTPUT_NAME pianoforge-stage)
@@ -58,7 +58,7 @@ if(BUILD_TESTING)
     # The program itself, through its channel, on whatever draws OpenGL here (skipped where nothing does).
     add_executable(stage_program_test tests/program_test.cpp)
     target_link_libraries(stage_program_test PRIVATE pianoforge_scene)
-    add_test(NAME stage_program COMMAND stage_program_test $<TARGET_FILE:pianoforge_stage> ${PROJECT_SOURCE_DIR}/media/midi/piano-midi.de/deb_clai.mid)
+    add_test(NAME stage_program COMMAND stage_program_test $<TARGET_FILE:pianoforge_stage> ${PROJECT_SOURCE_DIR}/media/midi/piano-midi.de/deb_clai.mid ${PROJECT_SOURCE_DIR}/moods)
 endif()
 
 install(TARGETS pianoforge_stage RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT pianoforge)

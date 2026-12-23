@@ -50,6 +50,7 @@ void (PF_GLAPI* glDrawElementsInstanced)(GLenum, GLsizei, GLenum, const void*, G
 void (PF_GLAPI* glEnable)(GLenum) = nullptr;
 void (PF_GLAPI* glEnableVertexAttribArray)(GLuint) = nullptr;
 void (PF_GLAPI* glEndQuery)(GLenum) = nullptr;
+void (PF_GLAPI* glQueryCounter)(GLuint, GLenum) = nullptr;
 GLsync (PF_GLAPI* glFenceSync)(GLenum, GLbitfield) = nullptr;
 void (PF_GLAPI* glFinish)() = nullptr;
 void (PF_GLAPI* glFlush)() = nullptr;
@@ -155,6 +156,7 @@ bool loadGL(void* (*get)(const char* name))
     load(glEnable, "glEnable");
     load(glEnableVertexAttribArray, "glEnableVertexAttribArray");
     load(glEndQuery, "glEndQuery");
+    load(glQueryCounter, "glQueryCounter");
     load(glFenceSync, "glFenceSync");
     load(glFinish, "glFinish");
     load(glFlush, "glFlush");

@@ -104,6 +104,7 @@ int serve(const std::string& card)
     std::uint64_t answered = 0, statusNs = 0;
     double interval = 1.0 / 60.0; // between demands, as they come
     float ms = 0.0f;
+    std::string wrong; // with what the mood brings
     // A smoothing the card cannot follow is given up for the lightest, until it is chosen again or the picture's size changes.
     float asked = -1.0f, granted = 0.0f, busy = 0.0f;
     std::uint32_t askedWidth = 0, askedHeight = 0;
@@ -115,7 +116,7 @@ int serve(const std::string& card)
         if (now - statusNs > 300'000'000ull) {
             if (!channel.wanted(kIdleSeconds) || !channel.appAlive(kIdleSeconds))
                 break;
-            channel.setStatus(name + (mood.waits() ? ", preparing the mood" : granted < asked ? ", smoothing reduced: it could not follow" : ""), ms);
+            channel.setStatus(!wrong.empty() ? wrong : name + (mood.waits() ? ", preparing the mood" : granted < asked ? ", smoothing reduced: it could not follow" : ""), ms);
             statusNs = now;
         }
         pf::StageChannel::Request request;
@@ -157,31 +158,34 @@ int serve(const std::string& card)
             return 1;
         }
         session.at(request.feedFrame, since, layers, view);
-        Look drawn;
-        static_cast<pf::StageLook&>(drawn) = look;
-        drawn.transparent = request.transparent != 0;
-        drawn.room = request.room;
         Camera camera;
-        drawn.placed = request.placed != 0 && placedCamera(camera, request.piano, renderer.width(), renderer.height());
-        if (drawn.placed)
-            drawn.transparent = true;
-        else // (corners that make no keyboard: the 3D one, which shows something is to be set)
+        const bool placed = request.placed != 0 && placedCamera(camera, request.piano, renderer.width(), renderer.height());
+        if (!placed) // (corners that make no keyboard: the 3D one, which shows something is to be set)
             camera = makeCamera(view, look.pitch, renderer.width(), renderer.height(), look.hands > 0.0f ? kBelowForHands : 0.0f);
         HandPlan::Aim left, right;
-        if (look.hands > 0.0f && !drawn.placed)
+        if (look.hands > 0.0f && !placed)
             session.handsAt(request.feedFrame, std::min(since, 0.25), left, right);
         const double clock = (double) (request.ns % 3'600'000'000'000ull) * 1e-9;
         if (look.moodLoud >= -0.5f) { // the one that may take over: made as it is chosen, not once it is played hard
             Look loud;
             loud.mood = look.moodLoud;
-            renderer.keepReady(moodOf(loud));
+            renderer.keepReady({ moodOf(loud), look.tunedLoud });
         }
-        mood.follow(look, look.moodLoud >= -0.5f ? driveOf(layers) : 0.0f, clock, [&](Mood m) { return renderer.ready(m); });
-        drawn.mood = (float) (int) mood.mood();
+        mood.follow(look, look.moodLoud >= -0.5f ? driveOf(layers) : 0.0f, clock, [&](const Worn& m) { return renderer.ready(m); });
+        const auto dressed = [&](const Worn& worn) {
+            Look l = wearing(look, worn);
+            l.transparent = placed || request.transparent != 0;
+            l.placed = placed;
+            l.room = request.room;
+            renderer.dress(l);
+            return l;
+        };
+        const Look former = dressed(mood.before()), drawn = dressed(mood.now());
+        wrong = renderer.note(drawn);
         renderer.draw([&](Frame& f, double, const Look& l) {
             buildFrame(f, layers, clock, l, camera);
             placeHands(f, left, right, l, clock);
-        }, clock, drawn, camera, {}, mood.from(), mood.progress());
+        }, clock, drawn, camera, {}, &former, mood.progress());
         renderer.request();
         if (std::uint8_t* pixels = channel.begin(request.width, request.height); pixels != nullptr && renderer.fetch(pixels, true))
             channel.publish(request.feedFrame);

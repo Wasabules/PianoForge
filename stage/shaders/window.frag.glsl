@@ -8,7 +8,27 @@ uniform sampler2D air;
 uniform sampler2D placePicture;
 uniform float bends; // by how much
 uniform float dims;  // how much of its light the place loses there
+uniform vec4 grade;  // as its mood is tuned: how bright it is, how much colour it has, by how much its colours are turned (radians); 1: any of it
+uniform float blur;  // how far from sharp, in heights of the picture
+uniform sampler2D placeSoft; // the same at half its size, and halves of that
 out vec4 colour;
+
+vec3 graded(vec3 c)
+{
+	c = max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, grade.y), 0.0) * grade.x;
+	float s = sin(grade.z), k = cos(grade.z), third = (1.0 - k) / 3.0, half_ = s * 0.57735;
+	return max(mat3(k + third, third + half_, third - half_, third - half_, k + third, third + half_, third + half_, third - half_, k + third) * c, 0.0); // about the greys
+}
+vec3 softly(vec2 at) // a lens open wide: many points of a disc, each of them soft already
+{
+	float turned = 6.2832 * hash(gl_FragCoord.xy), size = blur * misc.z, lod = max(log2(size * 0.22), 0.0);
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < 16; i++) {
+		float a = 2.39996 * float(i) + turned, r = sqrt((float(i) + 0.5) / 16.0) * size;
+		sum += min(textureLod(placeSoft, at + vec2(cos(a), sin(a)) * r / misc.yz, lod).rgb, vec3(12.0));
+	}
+	return sum / 16.0;
+}
 
 void main()
 {
@@ -17,7 +37,8 @@ void main()
 	vec2 at = gl_FragCoord.xy / misc.yz, before = eye.xy + (world.xy - eye.xy) * ((kNotes - eye.z) / (world.z - eye.z));
 	float key = abs(dFdx(world.x)) * misc.y; // how many keys the picture is wide, there
 	vec2 moved = airAt(air, before).xy, pushed = moved * bends / key;
-	vec3 c = texture(placePicture, at - pushed * vec2(1.0, misc.y / misc.z)).rgb;
+	vec3 c = blur > 0.0 ? softly(at - pushed * vec2(1.0, misc.y / misc.z)) : texture(placePicture, at - pushed * vec2(1.0, misc.y / misc.z)).rgb;
+	if (grade.w > 0.5) c = graded(c);
 	// Behind a wave the place is in its shade: over a bright one (a planet, clouds in the sun) its light would not be seen, nor
 	// where two of them stand against each other.
 	c *= 1.0 - dims * (1.0 - exp(-2.2 * dot(moved, moved))) * smoothstep(0.02, 0.35, dot(c, vec3(0.33)) + 0.10);

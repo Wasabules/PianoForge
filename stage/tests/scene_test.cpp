@@ -582,10 +582,74 @@ int main()
         l.mood = (float) Mood::water;
         turn.follow(l, 0.0f, 0.0);
         l.mood = (float) Mood::gold;
-        turn.follow(l, 0.0f, 1.0, [](Mood) { return false; });
+        turn.follow(l, 0.0f, 1.0, [](const auto&) { return false; });
         const bool waits = turn.mood() == Mood::water && turn.progress() == 1.0f;
-        turn.follow(l, 0.0f, 1.5, [](Mood) { return true; });
+        turn.follow(l, 0.0f, 1.5, [](const auto&) { return true; });
         check(waits && turn.mood() == Mood::gold && turn.progress() < 0.1f, "a mood that is not ready yet is waited for");
+    }
+
+    // A mood tuned. As it is made, nothing of it changes; and whatever is asked of it, what is drawn is still something: no number
+    // out of its mind, no crowd that a card could not hold.
+    {
+        NoteList some;
+        some.set({ { 9.2, 9.6, 48, 120, Hand::left }, { 9.6, 9.9, 60, 100, Hand::right }, { 9.7, 10.4, 72, 90, Hand::right } });
+        const auto drawnAs = [&](const pf::StageLook& l, double t = 10.0) {
+            Frame frame;
+            const Look worn = wearing(l, { moodOf([&] { Look m; static_cast<pf::StageLook&>(m) = l; return m; }()), l.tuned });
+            buildFrame(frame, { { &some, t, 1.0, Motion::falling } }, t, worn, camera);
+            return frame;
+        };
+        const auto whole = [](const Frame& frame) {
+            bool fine = frame.sprites.size() < 60000 && frame.scenery.distant.size() < 60000 && frame.scenery.nearby.size() < 60000;
+            for (const auto* list : { &frame.sprites, &frame.scenery.distant, &frame.scenery.nearby })
+                for (const Sprite& s : *list) {
+                    const float* n = reinterpret_cast<const float*>(&s);
+                    for (std::size_t i = 0; i < sizeof s / sizeof(float); ++i)
+                        fine = fine && std::isfinite(n[i]);
+                }
+            return fine;
+        };
+        std::string wrong;
+        for (int m = 0; m < kMoods; ++m)
+            for (const pf::StageMoodNumber& n : pf::kStageMoodNumbers)
+                for (const float v : { n.low, n.high }) {
+                    pf::StageLook l;
+                    l.mood = (float) m;
+                    l.tuned.to.*n.of = v;
+                    if (!whole(drawnAs(l)))
+                        wrong += std::string(" ") + kMoodNames[m] + "/" + n.key;
+                }
+        check(wrong.empty(), "every mood, each of its numbers at both its ends, is something one can draw" + wrong);
+
+        const auto tuned = [&](Mood m, const char* numbers) {
+            pf::StageLook l;
+            l.mood = (float) (int) m;
+            pf::numbersFrom(numbers, l.tuned.to);
+            return drawnAs(l);
+        };
+        const auto many = [](const Frame& frame, SpriteKind kind) {
+            return std::count_if(frame.sprites.begin(), frame.sprites.end(), [&](const Sprite& s) { return (int) std::lround(s.kind) == (int) kind; });
+        };
+        const std::size_t as = tuned(Mood::fire, "").sprites.size(), none = tuned(Mood::fire, "thrown=0; trail=0; air=0").sprites.size(), more = tuned(Mood::fire, "thrown=300; trail=300").sprites.size();
+        std::printf("       the fire: %zu sprites, %zu with nothing that flies, %zu with three times as much\n", as, none, more);
+        check(none < as / 3 && more > as + as / 2, "less or more of what flies");
+        check(many(tuned(Mood::fire, ""), SpriteKind::heart) == 0 && many(tuned(Mood::fire, "shape=heart"), SpriteKind::heart) > 5, "and of another shape");
+        check(many(tuned(Mood::glass, ""), SpriteKind::flake) == 0 && many(tuned(Mood::glass, "air-shape=snowflake"), SpriteKind::flake) > 10, "snow in the glass, where nothing drifts by itself");
+        check(tuned(Mood::fire, "place=none").scenery.distant.empty() && !tuned(Mood::fire, "").scenery.distant.empty() && !tuned(Mood::glass, "place=fire").scenery.distant.empty(), "a mood without its place, or with that of another");
+
+        // Tuned while it is shown: what drifts goes on from where it is. And two made from the same mood are two.
+        MoodTurn turn;
+        pf::StageLook l;
+        l.mood = (float) (int) Mood::ice;
+        turn.follow(l, 0.0f, 100.0);
+        const double was = airClock(wearing(l, turn.now()), 100.0);
+        l.tuned.to.airPace = 250;
+        turn.follow(l, 0.0f, 100.0);
+        const double is = airClock(wearing(l, turn.now()), 100.0), later = airClock(wearing(l, turn.now()), 101.0);
+        check(std::fabs(is - was) < 1e-3 && std::fabs(later - is - 2.5) < 1e-3 && turn.progress() == 1.0f, "tuned while it is shown, it goes on from where it is");
+        l.tuned.id = 7;
+        turn.follow(l, 0.0f, 102.0);
+        check(turn.progress() < 0.1f && turn.now().tuned.id == 7, "two moods made from the same one: one goes, the other comes");
     }
 
     // The light of the place: written and read again, those that have a name are still themselves, and each mood has its own.

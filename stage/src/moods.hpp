@@ -20,21 +20,25 @@ struct Strike {
     float chord = 0;             // the force of all that was struck with it, itself in
     bool lowest = true;          // of those, the one that speaks for them all
 };
-void throwUp(Frame& out, Mood mood, const Strike& s, float power, float amount, const Camera& camera);
+/// `look`: its mood, and how it is tuned (Look::tuned).
+void throwUp(Frame& out, const Look& look, const Strike& s, float power, float amount, const Camera& camera);
+/// The mood whose laws what flies follows: its own, unless it is tuned to those of another.
+Mood fliesAs(const Look& look) noexcept;
 /// A strike's wave in the mood's air, `hard` as it strikes (a chord's notes the harder for each other).
-void sendWave(Frame& out, Mood mood, const Strike& s, float hard);
+void sendWave(Frame& out, const Look& look, const Strike& s, float hard);
 /// What leaps up between two keys, at the instant and the place where the waves of their strikes run into each other.
-void meetings(Frame& out, Mood mood, float power, float amount);
+void meetings(Frame& out, const Look& look, float power, float amount);
 /// How high over its key a strike's own firework opens, and how long after it (Festival).
 inline float burstHeight(const Strike& s, float hard) noexcept { return 2.2f + 3.4f * s.strength * hard; }
 inline constexpr float kBurstLate = 0.16f;
 /// The strongest waves, at most kMaxWaves (the first left out takes its strength from them all, so that none goes at once),
 /// from left to right, and which others each has met head on.
-void settle(std::vector<Wave>& waves, Mood mood);
+void settle(std::vector<Wave>& waves, const Look& look);
 /// What drifts through the picture by itself.
-void drift(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera);
-/// What goes on in the place behind (place.cpp): where one stands in it, what flies there, what the music sets off.
-void behind(Frame& out, Mood mood, double clock, float power, float amount, const Camera& camera);
+void drift(Frame& out, const Look& look, double clock, float power, float amount, const Camera& camera);
+/// What goes on in the place behind (place.cpp): where one stands in it, what flies there, what the music sets off. `clock`: the
+/// place's own, which may go faster or stand still.
+void behind(Frame& out, const Look& look, double clock, float power, float amount, const Camera& camera);
 /// How a note's light wavers: a flame's, or the sun through water.
 float waver(Mood mood, double clock, std::uint32_t seed) noexcept;
 

@@ -6,7 +6,8 @@ add_library(pianoforge_engine STATIC
     src/modal_engine.cpp
     src/midi_sequence.cpp
     src/room.cpp
-    src/compressor.cpp)
+    src/compressor.cpp
+    src/stage_mood.cpp)
 # Not in a browser: the profile from a file, and the shared memories (the feed, the stream look's channel, the 3D piano's).
 if(NOT EMSCRIPTEN)
     target_sources(pianoforge_engine PRIVATE src/modal_profile_file.cpp src/audio_feed.cpp src/look_channel.cpp src/stage_channel.cpp)
@@ -58,6 +59,10 @@ if(BUILD_TESTING)
         add_executable(stream_look_test tests/stream_look_test.cpp)
         target_link_libraries(stream_look_test PRIVATE pianoforge::engine)
         add_test(NAME stream_look COMMAND stream_look_test)
+        add_executable(stage_mood_test tests/stage_mood_test.cpp)
+        target_link_libraries(stage_mood_test PRIVATE pianoforge::engine)
+        target_compile_definitions(stage_mood_test PRIVATE PIANOFORGE_MOODS="${PROJECT_SOURCE_DIR}/moods")
+        add_test(NAME stage_mood COMMAND stage_mood_test)
     endif()
     add_executable(room_test tests/room_test.cpp)
     target_link_libraries(room_test PRIVATE pianoforge::engine)
