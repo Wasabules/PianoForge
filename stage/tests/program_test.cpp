@@ -102,9 +102,17 @@ int main(int argc, char** argv)
     std::uint64_t serial = 0;
     pf::StageChannel::Picture picture;
     std::vector<std::uint8_t> pixels;
-    const auto take = [&](double seconds) { // the next picture, copied
-        const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+    // The next picture, copied. Drawn by the processor beside other work, one may take many seconds: it is asked for again
+    // meanwhile, as a viewer does, since the program leaves when nobody has for six.
+    const auto take = [&](double seconds) {
+        const auto began_ = std::chrono::steady_clock::now(), until = began_ + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
+        auto again = began_ + 500ms;
         while (std::chrono::steady_clock::now() < until) {
+            if (std::chrono::steady_clock::now() > again) {
+                again += 500ms;
+                play();
+                channel.ask(pf::StageChannel::obs, ask);
+            }
             if (channel.newest(serial, picture)) {
                 pixels.assign(picture.pixels, picture.pixels + (std::size_t) picture.width * picture.height * 4);
                 return channel.stillWhole(picture);
@@ -121,15 +129,11 @@ int main(int argc, char** argv)
         ask.transparent = transparent ? 1 : 0;
         channel.ask(pf::StageChannel::obs, ask);
     };
-    // Until a picture is as it was asked for. Drawn by the processor beside other work, one may take many seconds: it is asked for
-    // again meanwhile, since the program leaves when nobody does. When none ever comes, there is still something to read.
+    // Until a picture is as it was asked for. When none ever comes, there is still something to read.
     const auto await = [&](const std::function<bool()>& there) {
         const auto asked = std::chrono::steady_clock::now();
         while (!there() && code == -1 && std::chrono::steady_clock::now() - asked < 60s)
-            if (!take(0.5)) {
-                play();
-                channel.ask(pf::StageChannel::obs, ask);
-            }
+            take(8.0);
         pixels.resize(std::max(pixels.size(), (std::size_t) ask.width * ask.height * 4));
     };
 
