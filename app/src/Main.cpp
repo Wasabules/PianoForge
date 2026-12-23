@@ -41,6 +41,11 @@ public:
             quit();
             return;
         }
+        if (arguments.contains("--moods-check")) {
+            setApplicationReturnValue(runMoodsCheck(arguments));
+            quit();
+            return;
+        }
         if (arguments.contains("--midi-monitor")) {
             setApplicationReturnValue(runMidiMonitor(arguments));
             quit();
@@ -118,7 +123,7 @@ public:
         // --window-snapshot <file.png> [seconds] [--window-size WxH]: the window as it is after `seconds` (8 by default:
         // the profile loaded), a MIDI file given playing silently from the third second (its keys lit), saved as a PNG,
         // then quit. The README's screenshots (docs/images); with HOME pointed at a scratch folder. With --stage, the 3D
-        // piano's window opens as the piece starts, and is the one saved.
+        // piano's window opens as the piece starts, and is the one saved; with --customise, its mood taken apart beside it.
         if (const int at = arguments.indexOf("--window-snapshot"); at >= 0) {
             const juce::File file = juce::File::getCurrentWorkingDirectory().getChildFile(arguments[at + 1]);
             const double seconds = arguments[at + 2].getDoubleValue() > 0.0 ? arguments[at + 2].getDoubleValue() : 8.0;
@@ -129,7 +134,8 @@ public:
                 if (window != nullptr)
                     window->content().playForSnapshot();
                 if (window != nullptr && getCommandLineParameterArray().contains("--stage"))
-                    window->content().showStage();
+                    if (auto* piano = dynamic_cast<StagePanel*>(&window->content().showStage()); piano != nullptr && getCommandLineParameterArray().contains("--customise"))
+                        piano->editMood(true);
             });
             juce::Timer::callAfterDelay((int) (1000.0 * seconds) - 1000, [this] { // the counters again, just before
                 if (window != nullptr)

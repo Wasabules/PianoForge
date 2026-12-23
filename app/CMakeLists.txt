@@ -44,6 +44,8 @@ target_sources(PianoForgeApp PRIVATE
     src/ui/StreamLookPanel.cpp
     src/StreamLook.cpp
     src/Stage.cpp
+    src/Moods.cpp
+    src/ui/MoodEditor.cpp
     src/ui/StagePanel.cpp
     src/ui/GalleryPanel.cpp
     src/ui/LevelStrip.cpp
@@ -79,6 +81,8 @@ if(APPLE)
     add_custom_command(TARGET PianoForgeApp POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/media/midi"
                 "$<TARGET_BUNDLE_CONTENT_DIR:PianoForgeApp>/Resources/midi"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/moods"
+                "$<TARGET_BUNDLE_CONTENT_DIR:PianoForgeApp>/Resources/moods"
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${PROJECT_SOURCE_DIR}/improvisers"
                 "$<TARGET_BUNDLE_CONTENT_DIR:PianoForgeApp>/Resources/improvisers")
 endif()
@@ -200,6 +204,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES "${PROJECT_SOURCE_DIR}/NOTICE.md" DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/pianoforge" COMPONENT pianoforge)
     # The MIDI library (Player > Library, MidiLibrary.cpp finds it in <prefix>/share/pianoforge/midi).
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/media/midi/" DESTINATION "${CMAKE_INSTALL_DATADIR}/pianoforge/midi" COMPONENT pianoforge)
+    # The gallery's moods of the 3D piano (Moods.cpp finds them in <prefix>/share/pianoforge/moods).
+    install(DIRECTORY "${PROJECT_SOURCE_DIR}/moods/" DESTINATION "${CMAKE_INSTALL_DATADIR}/pianoforge/moods" COMPONENT pianoforge)
     # The autopilot's engines (Improvisers.cpp finds them in <prefix>/share/pianoforge/improvisers): their adapters and
     # their installer only, the models are downloaded by who wants them.
     install(DIRECTORY "${PROJECT_SOURCE_DIR}/improvisers" DESTINATION "${CMAKE_INSTALL_DATADIR}/pianoforge" COMPONENT pianoforge
@@ -212,3 +218,6 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             execute_process(COMMAND \${update_desktop_database} -q \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/applications\")
         endif()" COMPONENT pianoforge)
 endif()
+
+# The part of the self-test that needs neither a corpus nor a sound card: the 3D piano's moods, made, sent, opened.
+add_test(NAME application_moods COMMAND PianoForgeApp --moods-check)

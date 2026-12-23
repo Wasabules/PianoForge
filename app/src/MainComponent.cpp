@@ -1782,7 +1782,7 @@ void MainComponent::runGesture(int action, double start)
     case PianoAction::previousMood:
         stage->stepMood(action == (int) PianoAction::nextMood ? 1 : -1);
         stagePanel->reload();
-        showMessage("Gesture " + gesture + ": the 3D piano's mood, " + Stage::moodNames()[(int) stage->get(Stage::Setting::mood)], theme::good);
+        showMessage("Gesture " + gesture + ": the 3D piano's mood, " + stage->mood().name, theme::good);
         break;
     default: break;
     }

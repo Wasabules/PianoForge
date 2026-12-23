@@ -591,11 +591,18 @@ int runUiSnapshots(const juce::StringArray& arguments)
         StagePanel pianoPanel(piano);
         pianoPanel.setSize(1100, 300);
         save(pianoPanel, "stage");
+        for (const auto& [name, key] : { std::pair { "stage-mood", "fire" }, std::pair { "stage-mood-gallery", "gallery/rainy-window" } }) {
+            piano.setMood(key);
+            MoodEditor mood(piano);
+            mood.setSize(MoodEditor::kWidth, 1360);
+            save(mood, name);
+        }
+        piano.setMood("glass");
         SkinPalette skins(piano, {});
         save(skins, "stage-skins");
         for (const auto& [name, light] : { std::pair { "stage-lamps", 0 }, std::pair { "stage-lamps-neon", 7 } }) {
             piano.setLight(pf::kStageLights[light].light);
-            LampPalette lamps(piano, {});
+            LampPalette lamps(piano, LampsOf::all(piano), {});
             save(lamps, name);
         }
         TonePanel tone(modal, host, settings);

@@ -11,6 +11,7 @@
 #include "MidiFilePlayer.h"
 #include "Improviser.h"
 #include "MidiLibrary.h"
+#include "Moods.h"
 #include "OfflineRender.h"
 #include "ui/EnginePanel.h"
 #include "ui/RoomPanel.h"
@@ -31,6 +32,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <thread>
 
 namespace pf::app {
@@ -68,6 +71,119 @@ juce::AudioBuffer<float> renderNote(ReferencePlayer& p, int note, int velocity, 
         out.copyFrom(1, start, r.data(), n);
     }
     return out;
+}
+
+/// The 3D piano's moods, in a folder of their own: one of the stage's tuned and put back; one of one's own made of it, written,
+/// read again, written by hand; a photograph put in it, upright and without what the telephone wrote in it; sent and opened
+/// again; and files that are not what they say they are, refused, or held inside the folder of the moods.
+void checkMoods(Report& r)
+{
+    const auto base = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-selftest-moods");
+    base.deleteRecursively();
+    base.createDirectory();
+    {
+        juce::PropertiesFile settings(base.getChildFile("PianoForge.settings"), juce::PropertiesFile::Options());
+        Moods moods(settings);
+        const auto count = [&](StageMoodEntry::From from) { return (int) std::count_if(moods.all().begin(), moods.all().end(), [&](const auto& e) { return e.from == from; }); };
+        r.check(count(StageMoodEntry::From::stage) == pf::kStageMoods && count(StageMoodEntry::From::gallery) >= 4 && count(StageMoodEntry::From::own) == 0,
+                "moods: the stage's " + juce::String(count(StageMoodEntry::From::stage)) + ", " + juce::String(count(StageMoodEntry::From::gallery)) + " of the gallery");
+
+        auto to = moods.numbers(*moods.find("fire"));
+        to.thrown = 180;
+        to.lamp = { 1, 60, { { 40, 0, 210, 60, -50, 40, 10, 50, 0 } } };
+        moods.tune("fire", to);
+        const bool tuned = Moods(settings).numbers(*moods.find("fire")) == to && moods.tuned(*moods.find("fire")) && !moods.tuned(*moods.find("water")) && moods.forStage(*moods.find("fire")).id == 0;
+        juce::String key, twin;
+        const auto trouble = moods.saveAs("fire", "Evening / fire: 1", key);
+        moods.reset("fire");
+        const auto* mine = moods.find(key);
+        r.check(tuned && trouble.isEmpty() && mine != nullptr && moods.numbers(*mine) == to && mine->base == 2 && !moods.tuned(*moods.find("fire")) && mine->folder.getParentDirectory() == Moods::ownFolder(settings),
+                "moods: one tuned, kept in the settings; one of one's own made of it, and the first as it was" + (trouble.isEmpty() ? juce::String() : ": " + trouble));
+        if (mine == nullptr)
+            return;
+        moods.saveAs(key, "Evening / fire: 1", twin);
+        r.check(moods.find(twin) != nullptr && moods.find(twin)->name != moods.find(key)->name && moods.find(twin)->id != moods.find(key)->id && moods.find(key)->id != 0, "moods: two of the same name are two");
+
+        to.size = 210;
+        moods.tune(key, to);
+        moods.flush();
+        const auto file = moods.find(key)->folder.getChildFile("mood.txt");
+        const bool written = file.loadFileAsString().contains("size = 210");
+        file.replaceWithText(file.loadFileAsString().replace("size = 210", "size = 55"), false, false, "\n");
+        file.setLastModificationTime(juce::Time::getCurrentTime() + juce::RelativeTime::seconds(3)); // (a date no finer than a second would hide it)
+        juce::Thread::sleep(520);
+        r.check(written && moods.poll({ key }) && moods.numbers(*moods.find(key)).size == 55.0f, "moods: its file is written as it is tuned, and read again when it is written by hand");
+
+        // A photograph as a telephone writes it: lying, red at its left, and "held upright" in its Exif (6), with a place in it.
+        juce::Image photo(juce::Image::RGB, 480, 320, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g(photo);
+            g.fillAll(juce::Colours::blue);
+            g.setColour(juce::Colours::red);
+            g.fillRect(0, 0, 240, 320);
+        }
+        juce::MemoryOutputStream jpeg;
+        juce::JPEGImageFormat().writeImageToStream(photo, jpeg);
+        juce::MemoryBlock held(jpeg.getData(), jpeg.getDataSize());
+        const std::uint8_t exif[] = { 0xff, 0xe1, 0, 44, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 'G', 'P', 'S', 'h', 'o', 'm', 'e', '!', 0, 0 };
+        held.insert(exif, sizeof exif, 2);
+        const auto shot = base.getChildFile("photo.jpg");
+        shot.replaceWithData(held.getData(), held.getSize());
+        const auto put = moods.setPicture(key, shot);
+        to = moods.numbers(*moods.find(key));
+        to.place = pf::StageMood::kPicture;
+        moods.tune(key, to);
+        juce::MemoryBlock kept;
+        const auto picture = moods.find(key)->folder.getChildFile("picture.jpg");
+        picture.loadFileAsData(kept);
+        const auto upright = juce::ImageFileFormat::loadFrom(picture);
+        const std::string bytes(static_cast<const char*>(kept.getData()), kept.getSize());
+        const auto plain = juce::File(juce::String::fromUTF8(moods.forStage(*moods.find(key)).picture));
+        juce::MemoryBlock ppm;
+        plain.loadFileAsData(ppm);
+        r.check(put.isEmpty() && upright.getWidth() == 320 && upright.getHeight() == 480 && upright.getPixelAt(160, 60).getRed() > 200 && upright.getPixelAt(160, 420).getBlue() > 200
+                    && bytes.find("GPShome") == std::string::npos && ppm.getSize() == 15 + 320 * 480 * 3 && std::memcmp(ppm.getData(), "P6\n320 480\n255\n", 15) == 0,
+                "moods: a photograph put in it, upright, without what the telephone wrote in it" + (put.isEmpty() ? juce::String() : ": " + put));
+
+        // Sent, and opened again.
+        const auto sent = base.getChildFile("sent.pfmood");
+        moods.startPlace(key);
+        moods.describe(key, "Evening", "Somebody", "CC0-1.0", "Two words");
+        StageMoodParcel parcel;
+        juce::String there, without;
+        const auto out = moods.exportTo(key, sent), in = Moods::open(sent, parcel);
+        const auto added = moods.add(parcel, true, there), bare = moods.add(parcel, false, without);
+        const auto *a = moods.find(key), *b = moods.find(there), *c = moods.find(without);
+        r.check(out.isEmpty() && in.isEmpty() && added.isEmpty() && bare.isEmpty() && b != nullptr && c != nullptr && a->made == b->made && b->author == "Somebody" && b->about == "Two words" && b->name == "Evening 2"
+                    && b->folder.getChildFile("place.glsl").hasIdenticalContentTo(a->folder.getChildFile("place.glsl")) && b->folder.getChildFile("picture.jpg").hasIdenticalContentTo(a->folder.getChildFile("picture.jpg"))
+                    && !c->folder.getChildFile("place.glsl").exists(),
+                "moods: sent in a file and opened again, the same; without its place when that is not wanted" + (out + in + added + bare).trim());
+
+        // What anybody may send.
+        const auto zipped = [&](std::initializer_list<std::pair<const char*, juce::MemoryBlock>> entries) {
+            juce::ZipFile::Builder zip;
+            for (const auto& [name, data] : entries)
+                zip.addEntry(new juce::MemoryInputStream(data, true), 9, name, juce::Time::getCurrentTime());
+            juce::MemoryOutputStream all;
+            zip.writeToStream(all, nullptr);
+            const auto to_ = base.getChildFile("odd.pfmood");
+            to_.replaceWithData(all.getData(), all.getDataSize());
+            return to_;
+        };
+        const auto words = [](const std::string& s) { return juce::MemoryBlock(s.data(), s.size()); };
+        const auto good = words("name = ../../../out\nbase = fire\n");
+        std::string huge("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\1\x86\xa0\0\1\x86\xa0\x08\2\0\0\0", 29);
+        StageMoodParcel odd;
+        const bool refused = Moods::open(zipped({ { "readme.txt", good } }), odd).isNotEmpty() && Moods::open(zipped({ { "mood.txt", words("name = A\nbase = fire\n" + std::string(70000, '#')) } }), odd).isNotEmpty()
+                             && Moods::open(zipped({ { "mood.txt", good }, { "picture.png", words(huge) } }), odd).isNotEmpty()
+                             && Moods::open(zipped({ { "mood.txt", good }, { "place.glsl", words("#include \"x\"\nvec3 place() { return vec3(0.0); }") } }), odd).isNotEmpty() && Moods::open(shot, odd).isNotEmpty();
+        const auto around = base.getParentDirectory().findChildFiles(juce::File::findFilesAndDirectories, false).size();
+        juce::String outside;
+        const bool opened = Moods::open(zipped({ { "../../mood.txt", good }, { "../../../evil.sh", words("no") } }), odd).isEmpty() && moods.add(odd, true, outside).isEmpty();
+        r.check(refused && opened && moods.find(outside) != nullptr && moods.find(outside)->folder.isAChildOf(Moods::ownFolder(settings)) && base.getParentDirectory().findChildFiles(juce::File::findFilesAndDirectories, false).size() == around,
+                "moods: what is no mood is refused, and nothing is written but in the folder of the moods");
+    }
+    base.deleteRecursively();
 }
 
 /// Fades everything out and flushes the tails before the next check.
@@ -1957,6 +2073,8 @@ int runSelfTest(const juce::StringArray& arguments)
         r.line("[----]  modal engine: no modal-profile.bin next to the corpus passes (forge export)");
     }
 
+    checkMoods(r); // 8h4. The 3D piano's moods.
+
     // 9. The stream look shared with OBS (the test on OBS's side of the channel, the window's model on the other): a
     // newer look from OBS taken, an edit here sent with a newer instant, an older one from OBS answered with ours, the
     // look kept in the settings.
@@ -2005,6 +2123,14 @@ int runSelfTest(const juce::StringArray& arguments)
 
     r.line(r.passed ? "RESULT: every check passes" : "RESULT: at least one check fails");
     reportFile.replaceWithText(r.text, false, false, "\n");
+    return r.passed ? 0 : 1;
+}
+
+int runMoodsCheck(const juce::StringArray&)
+{
+    Report r;
+    checkMoods(r);
+    std::printf("%s", r.text.toRawUTF8());
     return r.passed ? 0 : 1;
 }
 

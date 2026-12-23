@@ -14,10 +14,12 @@ struct Known {
 };
 constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 }, { "stageHands", 0 }, { "stageHandsBody", 40 }, { "stageHandsOf", 1 }, { "stageSkin", 25 }, { "stageUndertone", 0 }, { "stageSmoothing", 3 }, { "stageLamp", 0 } };
 constexpr const char* kLight = "stageLight"; // the one chosen, in writing
+// Beside the numbers of the stage's moods: the moods that are not the stage's, by their keys.
+constexpr const char *kMood = "stageMoodKey", *kLoud = "stageMoodLoudKey", *kNotInTour = "stageMoodTourWithout";
 
 } // namespace
 
-Stage::Stage(juce::PropertiesFile& s, AudioHost& h, StreamLook& l) : settings(s), host(h), look(l), link(h.stageChannel()) {}
+Stage::Stage(juce::PropertiesFile& s, AudioHost& h, StreamLook& l) : settings(s), host(h), look(l), link(h.stageChannel()), library(s) {}
 
 double Stage::get(Setting s) const { return settings.getDoubleValue(kSettings[(int) s].key, kSettings[(int) s].fallback); }
 
@@ -29,8 +31,11 @@ void Stage::set(Setting s, double value)
 
 pf::StageLight Stage::light() const
 {
-    if (get(Setting::lamp) < 0.5)
-        return pf::moodLight((int) get(Setting::mood));
+    if (get(Setting::lamp) < 0.5) {
+        auto its = lightOf(mood());
+        its.own = 0.0f; // (the mood's, even when somebody gave it those lamps)
+        return its;
+    }
     pf::StageLight l;
     return pf::lightFrom(settings.getValue(kLight).toRawUTF8(), l) ? l : pf::kStageLights[0].light;
 }
@@ -41,27 +46,90 @@ void Stage::setLight(const pf::StageLight& l)
     set(Setting::lamp, 1.0);
 }
 
-const juce::StringArray& Stage::moodNames()
+const StageMoodEntry& Stage::mood() const
 {
-    static const juce::StringArray names { "Glass", "Water", "Fire", "Nature", "Cosmos", "Storm", "Ice and snow", "Liquid gold", "Liquid neon", "Cherry blossom",
-                                           "Summer sky", "Festival", "Comet", "Tide", "Magic", "Aura", "Concert" };
-    return names;
+    if (const auto* e = library.find(settings.getValue(kMood)); e != nullptr)
+        return *e;
+    return library.all()[(std::size_t) juce::jlimit(0, pf::kStageMoods - 1, (int) get(Setting::mood))];
 }
 
-bool Stage::inTour(int mood) const { return ((std::uint32_t) get(Setting::moodTour) >> mood & 1u) != 0; }
-
-void Stage::setInTour(int mood, bool in)
+const StageMoodEntry* Stage::loud() const
 {
-    const auto bits = (std::uint32_t) get(Setting::moodTour), bit = 1u << mood;
-    set(Setting::moodTour, (double) (in ? bits | bit : bits & ~bit));
+    if (get(Setting::moodLoud) < -0.5)
+        return nullptr;
+    if (const auto* e = library.find(settings.getValue(kLoud)); e != nullptr)
+        return e;
+    return &library.all()[(std::size_t) juce::jlimit(0, pf::kStageMoods - 1, (int) get(Setting::moodLoud))];
+}
+
+void Stage::setMood(const juce::String& key)
+{
+    if (const auto* e = library.find(key)) {
+        settings.setValue(kMood, e->from == StageMoodEntry::From::stage ? juce::String() : key);
+        ++serial;
+        set(Setting::mood, e->base);
+    }
+}
+
+void Stage::setLoud(const juce::String& key)
+{
+    const auto* e = library.find(key);
+    settings.setValue(kLoud, e == nullptr || e->from == StageMoodEntry::From::stage ? juce::String() : key);
+    ++serial;
+    set(Setting::moodLoud, e != nullptr ? e->base : -1);
+}
+
+void Stage::tune(const juce::String& key, const pf::StageMood& to)
+{
+    library.tune(key, to);
+    poll();
+}
+
+pf::StageLight Stage::lightOf(const StageMoodEntry& e) const
+{
+    const auto lamp = library.numbers(e).lamp;
+    return lamp.own > 0.5f ? lamp : pf::moodLight(e.base);
+}
+
+void Stage::setLightOf(const juce::String& key, const pf::StageLight& l)
+{
+    if (const auto* e = library.find(key)) {
+        auto to = library.numbers(*e);
+        to.lamp = l.own > 0.5f ? l : pf::StageLight {};
+        settings.setValue(kSettings[(int) Setting::lamp].key, 0.0); // (one light for them all would hide it)
+        tune(key, to);
+    }
+}
+
+bool Stage::inTour(const StageMoodEntry& e) const
+{
+    if (e.from == StageMoodEntry::From::stage)
+        return ((std::uint32_t) get(Setting::moodTour) >> e.base & 1u) != 0;
+    return !juce::StringArray::fromTokens(settings.getValue(kNotInTour), "|", {}).contains(e.key);
+}
+
+void Stage::setInTour(const StageMoodEntry& e, bool in)
+{
+    if (e.from == StageMoodEntry::From::stage) {
+        const auto bits = (std::uint32_t) get(Setting::moodTour), bit = 1u << e.base;
+        set(Setting::moodTour, (double) (in ? bits | bit : bits & ~bit));
+        return;
+    }
+    auto without = juce::StringArray::fromTokens(settings.getValue(kNotInTour), "|", {});
+    without.removeString(e.key);
+    if (!in)
+        without.add(e.key);
+    without.removeEmptyStrings();
+    settings.setValue(kNotInTour, without.joinIntoString("|"));
 }
 
 void Stage::stepMood(int way)
 {
-    const int count = moodNames().size(), now = (int) get(Setting::mood);
+    const auto& all = library.all();
+    const int count = (int) all.size(), now = (int) (&mood() - all.data());
     for (int i = 1; i <= count; ++i)
-        if (const int next = ((now + way * i) % count + count) % count; inTour(next)) {
-            set(Setting::mood, next);
+        if (const auto& next = all[(std::size_t) (((now + way * i) % count + count) % count)]; inTour(next)) {
+            setMood(juce::String(next.key));
             return;
         }
 }
@@ -88,8 +156,14 @@ pf::StageLook Stage::lookNow() const
     l.secondsAhead = (float) get(Setting::secondsAhead);
     l.pitch = (float) get(Setting::pitch);
     l.motion = get(Setting::alwaysRise) > 0.5 ? 1.0f : 0.0f;
-    l.mood = (float) get(Setting::mood);
-    l.moodLoud = (float) get(Setting::moodLoud);
+    const auto& shown = mood();
+    l.mood = (float) shown.base;
+    l.tuned = library.forStage(shown);
+    if (const auto* other = loud()) {
+        l.moodLoud = (float) other->base;
+        l.tunedLoud = library.forStage(*other);
+    } else
+        l.moodLoud = -1.0f;
     l.moodForce = (float) get(Setting::moodForce);
     l.hands = get(Setting::hands) > 0.5 ? (float) std::clamp(get(Setting::handsBody), 1.0, 100.0) : 0.0f;
     l.flesh = get(Setting::handsOf) > 0.5 ? 1.0f : 0.0f;
@@ -106,6 +180,8 @@ void Stage::poll()
     if (!link.isOpen())
         return;
     link.appIsHere();
+    if (library.poll({ mood().key, loud() != nullptr ? loud()->key : juce::String() }))
+        ++serial;
     if (const auto now = lookNow(); !everSent || !(now == sent)) {
         sent = now;
         everSent = true;

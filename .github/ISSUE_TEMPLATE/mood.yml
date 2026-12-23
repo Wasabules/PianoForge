@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+name: A mood for the gallery
+description: Share a mood you made for the 3D piano, to come with the next versions of PianoForge
+title: "Mood: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        In PianoForge: 3D piano > *Customise* > *More...* > *Send this one* writes a `.pfmood` file. GitHub takes only `.zip`: change the end of its name, then drop it below.
+        What is asked of a mood is in [moods/README.md](https://github.com/Wasabules/PianoForge/blob/main/moods/README.md#4-sharing-it).
+  - type: textarea
+    id: file
+    attributes:
+      label: The mood
+      description: Its file, and a picture or a short film of it if you have one
+    validations:
+      required: true
+  - type: input
+    id: author
+    attributes:
+      label: Made by
+      description: The name it will say, everybody will see it. A pseudonym will do
+    validations:
+      required: true
+  - type: dropdown
+    id: licence
+    attributes:
+      label: What others may do with it
+      options:
+        - "CC0-1.0: anything"
+        - "CC-BY-4.0: anything, as long as my name is said"
+        - "CC-BY-SA-4.0: the same, and what is made of it stays as free"
+    validations:
+      required: true
+  - type: checkboxes
+    id: mine
+    attributes:
+      label: Before sending it
+      options:
+        - label: I made it myself, its picture and its place too, or their authors allow it under that licence
+          required: true
+        - label: It has no strong flashes, and nothing sexual, hateful or violent
+          required: true

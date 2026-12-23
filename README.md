@@ -49,7 +49,7 @@ of the application; the autopilot stays the application's.
 ![The web page's settings: the hammers and the touch](docs/images/web-sound.png)
 
 The pictures come from the programs themselves: `PianoForge <piece.mid> --window-snapshot <file.png> [seconds]`
-(the window, the piece playing silently; `--stage`: the 3D piano's), `PianoForge --ui-snapshots <folder>` (the panels), the web page driven in
+(the window, the piece playing silently; `--stage`: the 3D piano's, `--customise`: with its mood taken apart), `PianoForge --ui-snapshots <folder>` (the panels), the web page driven in
 a headless browser.
 
 ## Layout
@@ -65,6 +65,7 @@ a headless browser.
 | `studies/` | Standalone computations and spikes behind design decisions (resonator precision, CPU budget, resynthesis). |
 | `plugin/` | The VST3 instrument (JUCE): the same engine, room, headphones, output tone and limiter in a host. |
 | `stage/` | The 3D piano (`pianoforge-stage`, C++ and OpenGL 4.1, no framework): glass notes falling to a lacquered keyboard, their light and reflections; a program of its own on the strongest graphics card, whose pictures go to the application's window and to OBS. |
+| `moods/` | The gallery of moods for the 3D piano: those that people made, with the guide to make one and to share it. |
 | `obs/` | OBS Studio plugin: the PianoForge sound (on speakers, as heard or dry, its own level), keyboard (lit keys and pedals, rounded notes, lights and sparkles, with the sound), 3D piano and text sources, and chapter markers in OBS's recordings; fed by the application through shared memory. |
 | `improvisers/` | The autopilot's engines (Player > Autopilot): their adapters, their installer and the protocol, for adding others. |
 | `media/midi/` | The MIDI library: 22 piano pieces by Bernd Krueger (piano-midi.de, CC BY-SA 3.0 DE), from Bach to Debussy, in Player > Library and on the web page. |
@@ -303,6 +304,19 @@ says how hard. The very first time a mood is chosen on a computer, the graphics 
 it: the one that is there stays meanwhile, and the picture holds still for about half a second before the new one rises.
 
 ![Six of the drawn moods](docs/images/stage-moods.jpg)
+
+**Moods of your own.** *Customise* takes the mood shown apart beside its picture, and all that is changed is seen at once: what
+flies (petals, stars, lanterns, hearts... how many, how large, how far, how long, in what colour), what drifts in the air, the
+force and the length of the waves, the place behind (that of another mood, none, darker, in other colours, slower, out of focus),
+the lights, a colour for each hand, and lamps for that mood alone. It is kept, mood by mood; *Original* puts everything back.
+*Save as...* makes a mood of your own of it, in the list with the others, in the tour and in *When loud*. It may have a picture of
+yours behind the piano, or a place you program yourself, in GLSL: each time the file is saved it is shown, what is wrong with it is
+said with its line, and one too heavy for the card is drawn smaller, then put away. *More...* sends a mood to somebody in one
+`.pfmood` file, or opens one (or drop it on the window); before a place that somebody programmed, it asks. Four moods made this way
+come with it, under *From the gallery*, and yours can join them: [moods/README.md](moods/README.md) says how.
+(`--mood path/to/folder` for a file drawn by itself, `--tune "shape=petal; thrown=200"` over any mood.)
+
+![A mood taken apart beside its picture](docs/images/stage-customise.jpg)
 
 *Hands* adds two hands that play what is heard, *of skin* or *of glass*. Of skin, they have their nails, the folds of their
 joints, their veins, and their tendons, that stand out as a finger goes up; the notes light them, and a finger before a

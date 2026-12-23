@@ -100,23 +100,42 @@ public:
                         }) {}
 };
 
+/// Whose light the palette below is for: that of the place whatever the mood, or that of one mood.
+struct LampsOf {
+    std::function<pf::StageLight()> light; // as it is, `own` at 0 when it is the one that comes by itself
+    std::function<void(const pf::StageLight&)> choose;
+    std::function<void(bool)> byItself; // the one that comes by itself again (true), or the last one chosen
+    juce::String name, help;            // of the button for that
+    static LampsOf all(Stage& s)
+    {
+        return { [&s] { return s.light(); }, [&s](const pf::StageLight& l) { s.setLight(l); }, [&s](bool so) { s.set(Stage::Setting::lamp, so ? 0.0 : 1.0); }, "Each mood's own light",
+                 "Each mood has a light of its own, which comes and goes with it: the flames of the fire, a moon over the tide, a pink and a blue sign "
+                 "in the neon's. Off: the one chosen here, whatever the mood" };
+    }
+    static LampsOf mood(Stage& s, const juce::String& key)
+    {
+        const auto now = [&s, key] { const auto* e = s.moods().find(key); return s.lightOf(e != nullptr ? *e : s.mood()); };
+        return { now, [&s, key](const pf::StageLight& l) { s.setLightOf(key, l); }, [&s, key, now](bool so) { auto l = now(); l.own = so ? 0.0f : 1.0f; s.setLightOf(key, l); }, "The light it came with",
+                 "The light of the stage's mood that this one is made from. Off: the one chosen here, for this mood alone" };
+    }
+};
+
 /// What it opens: the moods' own light, those that have a name, the lamps themselves to put where one likes (up to three),
 /// and the dials of the one that is held. Touching anything makes the light one's own, from what it was.
 class LampPalette final : public juce::Component {
 public:
-    LampPalette(Stage& s, std::function<void()> onChange) : stage(s), changed(std::move(onChange)), place(*this)
+    LampPalette(Stage& s, LampsOf target, std::function<void()> onChange) : stage(s), whose(std::move(target)), changed(std::move(onChange)), moods(whose.name), place(*this)
     {
         moods.onClick = [this] {
-            stage.set(Stage::Setting::lamp, moods.getToggleState() ? 0.0 : 1.0); // (the one chosen last is still there)
+            whose.byItself(moods.getToggleState());
             show();
         };
-        moods.setTooltip("Each mood has a light of its own, which comes and goes with it: the flames of the fire, a moon over the tide, a pink and a blue sign "
-                         "in the neon's. Off: the one chosen here, whatever the mood");
+        moods.setTooltip(whose.help);
         addAndMakeVisible(moods);
         for (const auto& n : pf::kStageLights) {
             lights.push_back(std::make_unique<PaletteChoice>(
                 n.name, [this, &n](juce::Graphics& g, juce::Rectangle<float> area) { paintLamp(g, area, stage, n.light); },
-                [this, &n] { const auto l = stage.light(); return l.own > 0.5f && pf::stageLightOf(l) == &n; }, [this, &n] { choose(n.light); }));
+                [this, &n] { const auto l = whose.light(); return l.own > 0.5f && pf::stageLightOf(l) == &n; }, [this, &n] { choose(n.light); }));
             addAndMakeVisible(*lights.back());
         }
         place.setTooltip("The lamps over the keyboard, seen from the stool: drag them. Low, their shades are long; high, they are under the hands");
@@ -125,7 +144,7 @@ public:
             auto& t = tabs[(std::size_t) i];
             t.setTooltip("The lamp that the dials below are for. Up to three: one more with the last button");
             t.onClick = [this, i] {
-                auto l = stage.light();
+                auto l = whose.light();
                 if (i >= count(l)) { // one more: from the other side, in another colour
                     l.lamps[i] = i == 1 ? pf::StageLamp { 38, 0, 205, 50, -l.lamps[0].side, 38, 20, 45, 0 } : pf::StageLamp { 30, 0, 330, 45, 0, 60, 20, 45, 0 };
                     held = i;
@@ -139,7 +158,7 @@ public:
         }
         remove.setTooltip("Puts out the lamp held");
         remove.onClick = [this] {
-            auto l = stage.light();
+            auto l = whose.light();
             std::rotate(l.lamps + held, l.lamps + held + 1, l.lamps + pf::StageLight::kLamps);
             l.lamps[pf::StageLight::kLamps - 1] = {};
             choose(l);
@@ -149,7 +168,7 @@ public:
         const auto alone = [this](float pf::StageLamp::*of, double v) { // the lamp held by itself, one of its numbers at v
             pf::StageLight l;
             l.shadows = 100;
-            l.lamps[0] = stage.light().lamps[held];
+            l.lamps[0] = whose.light().lamps[held];
             l.lamps[0].*of = (float) v;
             return l;
         };
@@ -158,14 +177,14 @@ public:
         dial("Power", &L::power, 1, "How strong it is. At the left end hardly there: alone, it leaves the notes to light the keys and the hands", [alone](double v) { return lampOnKey(pf::litBy(alone(&L::power, v))); });
         dial("Warmth", &L::warmth, -100, "From the blue of a clear sky, by white in the middle, to a candle", [](double v) { return lampOnKey(pf::litBy({ 1, 100, { { 60, (float) v } } })); });
         dial("Colour", &L::hue, 0, "A coloured glass before it: which colour", [](double v) { return lampOnKey(pf::litBy({ 1, 100, { { 60, 0, (float) v, 85 } } })); });
-        dial("How much", &L::tint, 0, "How much of that colour", [this](double v) { const auto now = stage.light().lamps[held]; return lampOnKey(pf::litBy({ 1, 100, { { 60, now.warmth, now.hue, (float) v } } })); });
+        dial("How much", &L::tint, 0, "How much of that colour", [this](double v) { const auto now = whose.light().lamps[held]; return lampOnKey(pf::litBy({ 1, 100, { { 60, now.warmth, now.hue, (float) v } } })); });
         dial("Nearness", &L::nearness, 0, "Far away it lights every key the same, as the sun does; near, a candle on the piano, what is about it", grey(0.30, 0.75));
         dial("Softness", &L::softness, 0, "How wide it is: a point, whose shades are cut out, to a window, whose shades hardly have an edge", grey(0.75, 0.35));
         dial("Flicker", &L::flicker, 0, "How much it trembles, and the shades with it, like a flame", grey(0.25, 0.70));
         dials.push_back(std::make_unique<Dial>("Shadows", 0.0, 100.0, grey(0.60, 0.05)));
         dials.back()->slider.setTooltip("How dark is what no lamp reaches: between the fingers, under the hands");
         dials.back()->slider.onValueChange = [this] {
-            auto l = stage.light();
+            auto l = whose.light();
             l.shadows = (float) dials.back()->slider.getValue();
             choose(l);
         };
@@ -219,7 +238,7 @@ private:
         void paint(juce::Graphics& g) override
         {
             const auto area = getLocalBounds().toFloat();
-            const auto l = palette.stage.light();
+            const auto l = palette.whose.light();
             juce::Path round;
             round.addRoundedRectangle(area, 6.0f);
             g.reduceClipRegion(round);
@@ -265,7 +284,7 @@ private:
         }
         void mouseDown(const juce::MouseEvent& e) override
         {
-            const auto l = palette.stage.light();
+            const auto l = palette.whose.light();
             float nearest = 22.0f; // the lamp under the pointer, else the one held comes there
             for (int i = 0; i < count(l); ++i)
                 if (const float d = whereIs(l.lamps[i]).getDistanceFrom(e.position); d < nearest) {
@@ -282,7 +301,7 @@ private:
         {
             const auto in = inside();
             const auto to = e.position + from;
-            auto l = palette.stage.light();
+            auto l = palette.whose.light();
             l.lamps[palette.held].side = std::round(juce::jlimit(-100.0f, 100.0f, (to.x - in.getCentreX()) / (0.5f * in.getWidth()) * 100.0f));
             l.lamps[palette.held].height = std::round(juce::jlimit(8.0f, 88.0f, 8.0f + (in.getBottom() - to.y) / in.getHeight() * 80.0f));
             palette.choose(l);
@@ -316,7 +335,7 @@ private:
         d.of = of;
         d.slider.setTooltip(help);
         d.slider.onValueChange = [this, &d] {
-            auto l = stage.light();
+            auto l = whose.light();
             auto& lamp = l.lamps[held];
             lamp.*d.of = (float) d.slider.getValue();
             if (d.of == &pf::StageLamp::hue && lamp.tint < 1.0f) // a colour is wanted: some of it, to begin with
@@ -327,12 +346,12 @@ private:
 
     void choose(const pf::StageLight& l)
     {
-        stage.setLight(l);
+        whose.choose(l);
         show();
     }
     void show()
     {
-        const auto l = stage.light();
+        const auto l = whose.light();
         const int lamps = count(l);
         held = juce::jlimit(0, std::max(0, lamps - 1), held);
         moods.setToggleState(l.own < 0.5f, juce::dontSendNotification);
@@ -353,8 +372,9 @@ private:
     }
 
     Stage& stage;
+    LampsOf whose;
     std::function<void()> changed;
-    juce::ToggleButton moods { "Each mood's own light" };
+    juce::ToggleButton moods;
     std::vector<std::unique_ptr<PaletteChoice>> lights;
     Place place;
     std::array<juce::TextButton, pf::StageLight::kLamps> tabs;

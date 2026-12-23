@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AudioHost.h"
+#include "Moods.h"
 #include "StreamLook.h"
 
 #include <pianoforge/stage_channel.hpp>
@@ -36,11 +37,24 @@ public:
     pf::StageLight light() const;
     void setLight(const pf::StageLight&); // chosen, and shown
 
-    /// The moods, in the order of the stage's own list (stage/src/scene.hpp, Mood).
-    static const juce::StringArray& moodNames();
-    /// The tour: the moods the gestures and the keys go through (a bit each in Setting::moodTour).
-    bool inTour(int mood) const;
-    void setInTour(int mood, bool in);
+    /// The moods there are: the stage's, the gallery's, one's own; and those in use, by their keys (Moods.h). The settings keep the
+    /// stage's mood they are made from beside them (Setting::mood, moodLoud): a mood that is no longer there leaves that one.
+    Moods& moods() noexcept { return library; }
+    const StageMoodEntry& mood() const;
+    const StageMoodEntry* loud() const; // that comes when it is played hard; none: the same
+    void setMood(const juce::String& key);
+    void setLoud(const juce::String& key); // nothing: the same
+    /// Tunes one, shown at once.
+    void tune(const juce::String& key, const pf::StageMood& to);
+    /// The light a mood has of its own: that of the stage's mood it is, or the lamps it was given.
+    pf::StageLight lightOf(const StageMoodEntry& mood) const;
+    void setLightOf(const juce::String& key, const pf::StageLight&); // `own` at 0: the stage's again
+    /// It counts the changes of the moods, whoever made them (a file written by hand, a gesture).
+    int moodSerial() const noexcept { return serial; }
+
+    /// The tour: the moods the gestures and the keys go through (the stage's: a bit each in Setting::moodTour).
+    bool inTour(const StageMoodEntry& mood) const;
+    void setInTour(const StageMoodEntry& mood, bool in);
     /// To the next one of the tour (+1) or the one before (-1).
     void stepMood(int way);
 
@@ -58,6 +72,8 @@ private:
     AudioHost& host;
     StreamLook& look;
     pf::StageChannel& link;
+    Moods library;
+    int serial = 0;
     pf::StageLook sent;
     bool everSent = false;
     // What the score sent was made of.

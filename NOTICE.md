@@ -77,6 +77,9 @@ in the public domain under CC0 1.0 (as its README and the asset itself say).
 
 ## The MIDI library
 
+`moods/`: each mood says its author and its licence in its `mood.txt` (CC0-1.0, CC-BY-4.0 or CC-BY-SA-4.0). Those there now are
+PianoForge's, CC0-1.0.
+
 `media/midi/piano-midi.de/`: 22 piano pieces by Bernd Krueger (Name: Bernd Krueger, Source: http://www.piano-midi.de),
 licensed under the [Creative Commons Attribution-ShareAlike 3.0 Germany License](https://creativecommons.org/licenses/by-sa/3.0/de/deed.en)
 (CC BY-SA 3.0 DE), not under the AGPL. They are his files unchanged (only their names in lower case); an adaptation

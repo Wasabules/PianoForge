@@ -11,6 +11,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -129,6 +130,16 @@ int main()
             ++many;
         }
         check(many >= 4, "the gallery's moods are there");
+        const std::string guide = whole(fs::path(PIANOFORGE_MOODS) / "README.md");
+        std::string without;
+        for (const StageMoodNumber& n : kStageMoodNumbers) // (made by `pianoforge-stage --mood-numbers`)
+            if (guide.find(std::string("| `") + n.key + "` |") == std::string::npos || guide.find(n.help) == std::string::npos)
+                without += std::string(" ") + n.key;
+        for (const auto& names_ : { std::vector<std::string>(std::begin(kStageMoodNames), std::end(kStageMoodNames)), std::vector<std::string>(std::begin(kStageMoodShapes), std::end(kStageMoodShapes)) })
+            for (const std::string& n : names_)
+                if (guide.find("`" + n + "`") == std::string::npos)
+                    without += " " + n;
+        check(without.empty(), "the guide tells of every number, mood and shape" + without);
     }
 
     std::printf("%d failure(s)\n", failures);

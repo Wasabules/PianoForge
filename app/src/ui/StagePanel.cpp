@@ -115,31 +115,25 @@ private:
     juce::VBlankAttachment vblank { this, [this] { refresh(); } };
 };
 
-StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this)), skin(s), lamp(s)
+StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this)), editor(s), skin(s), lamp(s)
 {
     addAndMakeVisible(*view);
-    const auto list = [](juce::ComboBox& box) {
-        for (int m = 0; m < Stage::moodNames().size(); ++m) {
-            if (m == 0)
-                box.addSectionHeading("Matter");
-            if (m == 10)
-                box.addSectionHeading("Drawn, as an animated film");
-            box.addItem(Stage::moodNames()[m], m + 1);
-        }
-    };
-    list(mood);
     mood.setTooltip("What the notes are made of, what a strike throws up, and the place behind the keyboard. The colours of the two hands stay "
                     "the stream look's. In OBS too");
     mood.onChange = [this] {
-        stage.set(Stage::Setting::mood, mood.getSelectedId() - 1.0);
-        lamp.repaint();
+        stage.setMood(keys[mood.getSelectedId() - 1]);
+        reload();
     };
-    loud.addItem("the same", 1000);
-    list(loud);
+    customise.setTooltip("Tunes the mood shown, beside its picture: what flies, the waves, the place behind, the lights. Makes one of your own of it, with a "
+                         "picture of yours if you like, to keep or to send");
+    customise.setClickingTogglesState(true);
+    customise.onClick = [this] { editMood(customise.getToggleState()); };
+    editor.onChange = [this] { reload(); };
+    addChildComponent(editor);
     loud.setTooltip("Another mood that takes over by itself while you play hard, and leaves once it is calm again: water that turns to storm, "
                     "a comet that turns to aura. The dial beside it says how hard");
     loud.onChange = [this] {
-        stage.set(Stage::Setting::moodLoud, loud.getSelectedId() == 1000 ? -1.0 : loud.getSelectedId() - 1.0);
+        stage.setLoud(loud.getSelectedId() == 1000 ? juce::String() : keys[loud.getSelectedId() - 1]);
         force.setEnabled(loud.getSelectedId() != 1000);
     };
     force.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -207,7 +201,7 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     lamp.setTooltip("The light on the keys and on the hands: each mood's own, or yours, of up to three lamps. The strength of each, its colour, from a "
                     "candle's to the moon's, and where it stands: the shades of the fingers fall the other way. In OBS too");
     lamp.onClick = [this] {
-        juce::CallOutBox::launchAsynchronously(std::make_unique<LampPalette>(stage, [safe = juce::Component::SafePointer<LampButton>(&lamp)] {
+        juce::CallOutBox::launchAsynchronously(std::make_unique<LampPalette>(stage, LampsOf::all(stage), [safe = juce::Component::SafePointer<LampButton>(&lamp)] {
             if (safe != nullptr)
                 safe->repaint();
         }), lamp.getScreenBounds(), nullptr);
@@ -228,7 +222,7 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     full.onClick = [this] { toggleFullScreen(); };
     status.setColour(juce::Label::textColourId, theme::dim);
     status.setFont(theme::font(12.0f));
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsBody, &skin, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &full, &status })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsBody, &skin, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &full, &status })
         addAndMakeVisible(c);
     showHands();
     setSize(1100, 700);
@@ -276,14 +270,56 @@ bool StagePanel::keyPressed(const juce::KeyPress& key)
     return false;
 }
 
+void StagePanel::listMoods()
+{
+    keys.clear();
+    for (const auto& m : stage.moods().all())
+        keys.add(m.key);
+    for (auto* box : { &mood, &loud }) {
+        box->clear(juce::dontSendNotification);
+        if (box == &loud)
+            box->addItem("the same", 1000);
+        auto from = StageMoodEntry::From::stage;
+        for (int i = 0; i < keys.size(); ++i) {
+            const auto& m = stage.moods().all()[(std::size_t) i];
+            if (i == 0)
+                box->addSectionHeading("Matter");
+            if (i == 10)
+                box->addSectionHeading("Drawn, as an animated film");
+            if (m.from != from)
+                box->addSectionHeading((from = m.from) == StageMoodEntry::From::gallery ? "From the gallery" : "Yours");
+            box->addItem(m.name, i + 1);
+        }
+    }
+}
+
 void StagePanel::reload()
 {
-    mood.setSelectedId((int) stage.get(Stage::Setting::mood) + 1, juce::dontSendNotification);
-    const int l = (int) stage.get(Stage::Setting::moodLoud);
-    loud.setSelectedId(l < 0 ? 1000 : l + 1, juce::dontSendNotification);
+    listMoods();
+    listed = stage.moodSerial();
+    mood.setSelectedId(keys.indexOf(stage.mood().key) + 1, juce::dontSendNotification);
+    const auto* l = stage.loud();
+    loud.setSelectedId(l == nullptr ? 1000 : keys.indexOf(l->key) + 1, juce::dontSendNotification);
     force.setValue(stage.get(Stage::Setting::moodForce), juce::dontSendNotification);
-    force.setEnabled(l >= 0);
+    force.setEnabled(l != nullptr);
     lamp.repaint(); // (it may be the mood's)
+    if (editor.isVisible())
+        editor.reload();
+}
+
+void StagePanel::editMood(bool open)
+{
+    customise.setToggleState(open, juce::dontSendNotification);
+    editor.setVisible(open);
+    if (open)
+        editor.reload();
+    resized();
+}
+
+void StagePanel::filesDropped(const juce::StringArray& files, int, int)
+{
+    editMood(true);
+    editor.openFile(juce::File(files[0]));
 }
 
 void StagePanel::showHands()
@@ -300,10 +336,11 @@ void StagePanel::chooseTour()
 {
     juce::PopupMenu menu;
     menu.addSectionHeader("Gone through by the gestures and Page Up / Down");
-    for (int m = 0; m < Stage::moodNames().size(); ++m)
-        menu.addItem(juce::PopupMenu::Item(Stage::moodNames()[m]).setTicked(stage.inTour(m)).setAction([safe = juce::Component::SafePointer<StagePanel>(this), m] {
+    for (const auto& m : stage.moods().all())
+        menu.addItem(juce::PopupMenu::Item(m.name).setTicked(stage.inTour(m)).setAction([safe = juce::Component::SafePointer<StagePanel>(this), key = m.key] {
             if (safe != nullptr) {
-                safe->stage.setInTour(m, !safe->stage.inTour(m));
+                if (const auto* e = safe->stage.moods().find(key))
+                    safe->stage.setInTour(*e, !safe->stage.inTour(*e));
                 safe->chooseTour(); // several at a time
             }
         }));
@@ -312,8 +349,11 @@ void StagePanel::chooseTour()
 
 void StagePanel::timerCallback()
 {
-    if (isShowing())
-        status.setText(stage.status(), juce::dontSendNotification);
+    if (!isShowing())
+        return;
+    status.setText(stage.status(), juce::dontSendNotification);
+    if (listed != stage.moodSerial())
+        reload();
 }
 
 void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
@@ -321,7 +361,7 @@ void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
 void StagePanel::resized()
 {
     auto b = getLocalBounds();
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &full, &status, &ahead, &aheadLabel,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &full, &status, &ahead, &aheadLabel,
                                                                         &pitch, &pitchLabel })
         c->setVisible(!bare);
     showHands();
@@ -332,7 +372,8 @@ void StagePanel::resized()
             row->reduce(0, 1);
         moodLabel.setBounds(first.removeFromLeft(46));
         mood.setBounds(first.removeFromLeft(140).reduced(0, 2));
-        first.removeFromLeft(10);
+        customise.setBounds(first.removeFromLeft(92).reduced(4, 2));
+        first.removeFromLeft(8);
         loudLabel.setBounds(first.removeFromLeft(76));
         loud.setBounds(first.removeFromLeft(140).reduced(0, 2));
         force.setBounds(first.removeFromLeft(80));
@@ -368,6 +409,9 @@ void StagePanel::resized()
         lampLabel.setBounds(second.removeFromLeft(50));
         lamp.setBounds(second.removeFromLeft(134).reduced(0, 1));
     }
+    editor.setVisible(customise.getToggleState() && !bare);
+    if (editor.isVisible())
+        editor.setBounds(b.removeFromRight(MoodEditor::kWidth));
     view->setBounds(b);
 }
 

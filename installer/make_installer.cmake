@@ -27,6 +27,7 @@ file(COPY_FILE "${SOURCE}/NOTICE.md" "${STAGE}/NOTICE.md")
 
 # The MIDI library (Player > Library), beside the application: its index, the files, their credits.
 file(COPY "${SOURCE}/media/midi/" DESTINATION "${STAGE}/midi")
+file(COPY "${SOURCE}/moods/" DESTINATION "${STAGE}/moods") # the 3D piano's, of the gallery
 
 # The autopilot's engines: their adapters and their installer (the models are downloaded by who wants them).
 file(COPY "${SOURCE}/improvisers/" DESTINATION "${STAGE}/improvisers" PATTERN "__pycache__" EXCLUDE PATTERN "tests" EXCLUDE)
@@ -68,6 +69,7 @@ set(allowed PianoForge.exe pianoforge-stage.exe LICENSE.txt NOTICE.md msvcp140.d
 file(GLOB_RECURSE staged RELATIVE "${STAGE}" "${STAGE}/*")
 foreach(file IN LISTS staged)
     if(NOT (file IN_LIST allowed OR file MATCHES "^midi/([^/]+/)?[^/]+\\.(mid|json|md)$"
+            OR file MATCHES "^moods/([^/]+/)?[^/]+\\.(txt|glsl|md|jpg|png)$"
             OR file MATCHES "^improvisers/.*\\.(py|json|md|txt)$")
        OR file MATCHES "corpus|profile|\\.bin$|\\.flac$|\\.wav$")
         message(FATAL_ERROR "Not for the installer: ${file}")

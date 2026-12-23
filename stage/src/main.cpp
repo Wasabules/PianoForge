@@ -91,15 +91,16 @@ int main(int argc, char** argv)
         const char* part = "";
         for (const pf::StageMoodNumber& n : pf::kStageMoodNumbers) {
             if (std::strcmp(part, n.part) != 0)
-                std::printf("\n### %s\n\n| | from | to | |\n|---|---|---|---|\n", part = n.part);
+                std::printf("\n#### %s\n\n| Key | Goes | As made | What it does |\n|---|---|---|---|\n", part = n.part);
             const auto asMade = (double) (pf::StageMood {}.*n.of);
+            const std::string help = std::string(n.help) + (std::string(n.help).back() == '.' ? "" : ".");
             const bool counted = n.kind == pf::StageMoodNumber::share || n.kind == pf::StageMoodNumber::degrees || n.kind == pf::StageMoodNumber::metres;
             if (counted)
-                std::printf("| `%s` | %g | %g | %s. (%g) |\n", n.key, (double) n.low, (double) n.high, n.help, asMade);
+                std::printf("| `%s` | %g to %g | %g | %s |\n", n.key, (double) n.low, (double) n.high, asMade, help.c_str());
             else
-                std::printf("| `%s` | %s | | %s. (%s) |\n", n.key,
-                            n.kind == pf::StageMoodNumber::yes ? "`yes`, `no`" : n.kind == pf::StageMoodNumber::shape ? "a shape" : n.kind == pf::StageMoodNumber::mood ? "a mood" : "a mood, `none`, `picture`, `shader`", n.help,
-                            n.kind == pf::StageMoodNumber::yes ? "`no`" : "`own`");
+                std::printf("| `%s` | %s | %s | %s |\n", n.key,
+                            n.kind == pf::StageMoodNumber::yes ? "`yes`, `no`" : n.kind == pf::StageMoodNumber::shape ? "a shape" : n.kind == pf::StageMoodNumber::mood ? "a mood" : "a mood, `none`, `picture`, `shader`",
+                            n.kind == pf::StageMoodNumber::yes ? "`no`" : "`own`", help.c_str());
         }
         return 0;
     }

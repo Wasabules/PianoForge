@@ -11,4 +11,7 @@ namespace pf::app {
 /// Returns 0 when every check passes.
 int runSelfTest(const juce::StringArray& arguments);
 
+/// `--moods-check`: that part of it which looks at the 3D piano's moods, alone (it needs no corpus and no sound: a ctest).
+int runMoodsCheck(const juce::StringArray& arguments);
+
 } // namespace pf::app

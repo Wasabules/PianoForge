@@ -1079,6 +1079,26 @@ Coût, en 1080p, dans un passage dense, sur la GTX 1660 Ti Max-Q : de 2,9 à 5,0
 
 *La musique dont les notes montent.* Quand un fichier est joué avec « Always rising », ses touches bougent d'après la partition, comme les mains, et non d'après les notes entendues : sinon un doigt qui sait serait en bas avant sa touche.
 
+**Piano 3D : des ambiances que l'on règle, que l'on crée et que l'on partage (23 décembre 2026).** À l'usage : dix-sept ambiances, aucune réglable, et aucun moyen d'en faire une sans toucher au code. Trois niveaux, du plus simple au plus libre.
+
+*Régler.* Une ambiance montrée, c'est l'une des dix-sept et une quarantaine de nombres (`StageMood`) : ce qui vole, ce qui flotte dans l'air, les ondes, le lieu, les lumières. La plupart sont des centièmes de ce que fait l'ambiance : à 100 partout, rien ne change. Vérifié contre la version d'avant, construite de la même façon : au plus un niveau sur 255 d'écart sur les images des dix-sept, et 68 séquences de scènes identiques. Une seule table dit le nom de chaque nombre, ses limites et ce qu'il fait ; le panneau de l'application, le fichier, la ligne de commande et le guide en sortent, et un test vérifie que le guide n'en oublie aucun.
+
+*Créer et partager.* Une ambiance à soi est un dossier : un texte court (`mood.txt`), et s'il y en a, une image et un lieu programmé. L'écrire à la main ou bouger un curseur revient au même. Pour l'envoyer, le dossier devient un seul fichier (`.pfmood`, un zip). Une photo est réencodée avant d'être gardée : redressée, réduite à 2 560 points, et sans ce que le téléphone y cache, comme l'endroit où elle a été prise.
+
+*Programmer un lieu.* Un lieu est une fonction en GLSL, la même forme que ceux du piano 3D. À chaque enregistrement du fichier, il est compilé à part ; s'il contient une erreur, le dernier qui marchait reste à l'écran et la ligne fautive est indiquée.
+
+*Ce qui vient des autres.* Un fichier reçu n'est pas de confiance. Seuls trois noms connus sont lus dans le zip, avec une taille limitée ; une image est mesurée avant d'être décodée ; et l'application prévient avant de prendre un lieu programmé par quelqu'un. Un tel lieu ne peut lire aucun fichier, mais il peut occuper la carte graphique : il est donc essayé en petit, puis chronométré.
+
+| lieu volontairement trop lourd (1080p, GTX 1660 Ti Max-Q) | ce que fait le programme |
+|---|---|
+| boucle de 1 500 pas | dessiné à la moitié de sa taille |
+| boucle de 5 000 pas | puis au tiers |
+| boucle de 14 000 pas (347 ms par image) | retiré, les notes continuent |
+
+L'exemple fourni, une ville derrière une vitre mouillée où chaque note allume un halo, tient en 2,5 ms par image, contre 1,4 pour Glass (les contours seuls lissés, sans les mains). Sur la puce Intel (UHD 630, en 720p), 14 ms.
+
+*La galerie.* Le dossier `moods/` du dépôt est livré avec PianoForge. Une ambiance proposée y entre après relecture, parce que son lieu tournera sur la carte de tout le monde ; elle dit son auteur et sa licence.
+
 **Le plugin VST3 (7 novembre 2026).** PianoForge dans un DAW (`plugin/`, JUCE, format VST3).
   - *Le même son que l'application.* Le plugin joue la même chaîne : le moteur modal, la salle et la position d'écoute (casque compris), le limiteur.
     - Il suit la même règle de fréquence : au-delà de 50 kHz, le moteur tourne à 44,1 ou 48 kHz et `pf::Upsampler` remonte le son. La latence, 127 échantillons à 192 kHz, est annoncée à l'hôte ; elle est nulle sinon.
