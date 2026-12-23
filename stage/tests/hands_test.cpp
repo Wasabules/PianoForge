@@ -48,6 +48,43 @@ std::string fingersOf(const std::vector<int>& keys, Hand hand, double each = 0.2
     return s;
 }
 
+/// How keys are struck by a hand that is at any instant as `at` says: from how high a fingertip comes down on its key (mm, the key's
+/// own way included), and how fast at the fastest (m/s); half of the strikes do more.
+template <class At>
+std::array<float, 2> strokesOf(const std::vector<Note>& notes, At&& at)
+{
+    std::vector<float> far, fast;
+    for (const Note& n : notes) {
+        const auto down = at(n.start + 0.06);
+        std::size_t finger = 0; // the one that is on it
+        for (std::size_t f = 1; f < 5; ++f)
+            if (std::fabs(down.tips[f].x - keyX(n.key)) < std::fabs(down.tips[finger].x - keyX(n.key)))
+                finger = f;
+        float top = -1e9f, bottom = 1e9f, quickest = 0, last = 0;
+        for (int i = -36; i <= 8; ++i) {
+            const float y = at(n.start + i / 120.0).tips[finger].y;
+            quickest = std::max(quickest, i > -36 ? (last - y) * 120.0f : 0.0f);
+            (i <= 0 ? top : bottom) = i <= 0 ? std::max(top, y) : std::min(bottom, y);
+            last = y;
+        }
+        far.push_back((top - bottom) * 23.5f);
+        fast.push_back(quickest * 0.0235f);
+    }
+    for (auto* all : { &far, &fast })
+        std::nth_element(all->begin(), all->begin() + (std::ptrdiff_t) all->size() / 2, all->end());
+    return { far[far.size() / 2], fast[fast.size() / 2] };
+}
+/// Something to strike: a scale, up and down two octaves, `each` seconds a note.
+std::vector<Note> scaleAt(double each)
+{
+    std::vector<Note> notes;
+    for (int i = 0; i < 29; ++i) {
+        const int step = i < 15 ? i : 28 - i;
+        notes.push_back({ 1.0 + each * i, 1.0 + each * (i + 1), (std::uint8_t) (60 + 12 * (step / 7) + std::array { 0, 2, 4, 5, 7, 9, 11 }[(std::size_t) (step % 7)]), 80, Hand::right });
+    }
+    return notes;
+}
+
 /// The angle of a finger's bones at one of its two last joints, degrees (0: straight).
 float bentAt(const HandShape& s, std::size_t f, std::size_t joint)
 {
@@ -454,6 +491,15 @@ int main(int argc, char** argv)
         }
         check(back < 0.25f && quickest < 16.0f, "its hand gliding along (at most " + std::to_string(quickest) + " keys a second, " + std::to_string(back) + " of a key back in all)");
     }
+    // Struck, not laid down: a finger comes from as high as a pianist's (26 mm the thumb, 22 the ring finger, the more the faster:
+    // Dalla Bella and Palmer, 2011) and a little higher, being seen from further away, and falls on its key.
+    {
+        const auto notes = scaleAt(0.18);
+        HandPlan plan;
+        plan.set(notes);
+        const auto [far, fast] = strokesOf(notes, [&plan](double t) { return plan.at(t); });
+        check(far > 27.0f && far < 40.0f && fast > 0.55f, "each finger comes down on its key from " + std::to_string((int) std::lround(far)) + " mm, at " + std::to_string(fast) + " m/s");
+    }
     // The same key again and again: the finger leaves it each time, the hand with it, and each stroke is a little its own.
     {
         std::vector<Note> notes;
@@ -493,6 +539,22 @@ int main(int argc, char** argv)
             const HandShape early = shapeOf(plan.at(notes[i].start - 0.05), Hand::left, 0.0);
             off = std::max(off, std::fabs(early.fingers[finger][3][0] - keyX(notes[i].key)));
         }
+        float peak = 1e9f, wait = 1e9f;
+        for (std::size_t i = 1; i < notes.size(); ++i) { // from a key to the next, how much faster than evenly, and how long before it is due
+            const float from = plan.at(notes[i - 1].start).pose.x, to = plan.at(notes[i].start).pose.x;
+            float quickest = 0, last = from;
+            double there = notes[i].start;
+            for (double t = notes[i - 1].start + 0.01; t < notes[i].start; t += 0.01) {
+                const float x = plan.at(t).pose.x;
+                quickest = std::max(quickest, std::fabs(x - last));
+                last = x;
+                if (std::fabs(x - to) > 0.1f * std::fabs(from - to))
+                    there = t;
+            }
+            peak = std::min(peak, quickest * 50.0f / std::fabs(from - to));
+            wait = std::min(wait, (float) (notes[i].start - there));
+        }
+        check(peak > 2.0f && wait > 0.10f, "a leap is thrown, not drawn (" + std::to_string(peak) + " times an even pace, there " + std::to_string((int) std::lround(1000.0f * wait)) + " ms before)");
         check(flight > 0.35f, "a leap goes over the keys (" + std::to_string(flight) + " of a key high)");
         check(off < 1.0f, "and is over its key before it falls (" + std::to_string(off) + " off, 50 ms before)");
     }
@@ -798,6 +860,25 @@ int main(int argc, char** argv)
             }
         }
         check(late < 0.4f, "played live, a finger on the key within 0.13 s (at most " + std::to_string(late) + " key off)");
+    }
+    // Struck there too, and faster: that a key goes down is known once it does.
+    {
+        const auto notes = scaleAt(0.18);
+        LiveHand hand(Hand::right);
+        std::vector<HandPlan::Aim> all;
+        for (int i = 0; i < (int) (120.0 * (notes.back().start + 0.5)); ++i) {
+            const double t = i / 120.0;
+            std::vector<Note> now;
+            for (Note n : notes)
+                if (n.start <= t) {
+                    n.end = n.end > t ? n.start - 1.0 : n.end; // (held)
+                    now.push_back(n);
+                }
+            hand.follow(now);
+            all.push_back(hand.at(t, 1.0 / 120.0));
+        }
+        const auto [far, fast] = strokesOf(notes, [&all](double t) { return all[(std::size_t) std::lround(120.0 * t)]; });
+        check(far > 24.0f && far < 40.0f && fast > 1.0f, "a scale played live: each finger down on its key from " + std::to_string((int) std::lround(far)) + " mm, at " + std::to_string(fast) + " m/s");
     }
     // The same key struck again as it has just come up, and held: the finger stays on it, what was let go was the first stroke.
     {

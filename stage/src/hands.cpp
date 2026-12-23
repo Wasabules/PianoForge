@@ -11,7 +11,6 @@ namespace pf::stage {
 namespace {
 
 float clamp01(float v) noexcept { return std::clamp(v, 0.0f, 1.0f); }
-float ease(float t) noexcept { t = clamp01(t); return t * t * (3.0f - 2.0f * t); }
 float mix(float a, float b, float t) noexcept { return a + (b - a) * t; }
 
 Vec3 operator+(Vec3 a, Vec3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }

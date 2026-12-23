@@ -66,7 +66,8 @@ struct Fingered {
     float strength = 0;       // of the strike, 0 to 1
     std::uint8_t key = 0, finger = 0;
     bool black = false;
-    double asked = 0.0; // the end it would have, if the hand stayed by it
+    double asked = 0.0;        // the end it would have, if the hand stayed by it
+    float raise = 0, lead = 0; // how high the finger goes before it strikes, and how long before it is there (known music)
 };
 
 /// Struck together: at once, or one after the other as a rolled chord is.
@@ -130,8 +131,10 @@ private:
         bool begun = false;
     };
     struct Step { Grip grip; double cost = 0; int parent = -1; std::array<std::int8_t, 12> fingers {}; };
-    /// The gesture at one instant: where the hand is and how it is held, each finger from it.
-    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0; std::array<posture::Reach, 5> fingers {}; };
+    /// The gesture at one instant: where the hand is and how it is held, each finger from it. `wrist`: how much higher than its
+    /// knuckles ask; `ready`: how high its free fingers wait (0: near the keys), when nobody knows which one comes next, and `next`,
+    /// the one that seems to (-1: none does).
+    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0, wrist = 0, ready = 0; int next = -1; std::array<posture::Reach, 5> fingers {}; };
     /// The hand in the air between two strokes.
     struct Flight { double from = 0, to = 0; float height = 0; };
 
@@ -153,6 +156,7 @@ private:
     void gesture();
     void land(std::size_t first);
     double restAt(double now) const;
+    int seemsNext() const;
     Moment momentAt(double now) const;
     static float flying(const Flight& f, double t) noexcept;
     Moment reach(double now) const { return reach(now, Way()); }
@@ -193,7 +197,7 @@ private:
     HandPlan::Moment moment;        // the hand as it is...
     HandPlan::Moment wished;        // ...and where its own notes would have it
     HandPlan::Aim shown;
-    std::array<float, 27> speed {}; // of what moves: its place, its turn, its spread, its height, its fingers, its elbow
+    std::array<float, 29> speed {}; // of what moves: its place, its turn, its spread, its height, its fingers, its elbow, its roll, its wrist
     double seen = -1e18;
     bool begun = false;
 };
