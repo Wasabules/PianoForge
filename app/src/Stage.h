@@ -27,9 +27,14 @@ public:
     void poll();
 
     /// The settings of its own (beside the stream look's colours and lights), kept in the application's.
-    enum class Setting { range, secondsAhead, pitch, alwaysRise, mood, moodLoud, moodForce, moodTour, hands, handsBody, handsOf, skin, undertone, smoothing };
+    enum class Setting { range, secondsAhead, pitch, alwaysRise, mood, moodLoud, moodForce, moodTour, hands, handsBody, handsOf, skin, undertone, smoothing, lamp };
     double get(Setting s) const;
     void set(Setting s, double value);
+
+    /// The light of the place (pianoforge/stage_lights.hpp): the one chosen (Setting::lamp at 1), or, its `own` at 0, that of
+    /// the mood.
+    pf::StageLight light() const;
+    void setLight(const pf::StageLight&); // chosen, and shown
 
     /// The moods, in the order of the stage's own list (stage/src/scene.hpp, Mood).
     static const juce::StringArray& moodNames();

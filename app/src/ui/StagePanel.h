@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../Stage.h"
+#include "LampPalette.h"
 #include "SkinPalette.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -39,9 +40,10 @@ private:
     Stage& stage;
     std::unique_ptr<View> view;
     juce::ComboBox mood, loud, range, shape, handsOf, smoothing;
-    juce::Label moodLabel { {}, "Mood" }, loudLabel { {}, "When loud" }, rangeLabel { {}, "Keys" }, aheadLabel, pitchLabel, smoothingLabel { {}, "Smoothing" }, status;
+    juce::Label moodLabel { {}, "Mood" }, loudLabel { {}, "When loud" }, rangeLabel { {}, "Keys" }, aheadLabel, pitchLabel, smoothingLabel { {}, "Smoothing" }, lampLabel { {}, "Lamps" }, status;
     juce::Slider ahead, pitch, force, handsBody;
     SkinButton skin;
+    LampButton lamp;
     juce::ToggleButton rise { "Always rising" }, hands { "Hands" };
     juce::TextButton colours { "Colours and lights..." }, tour { "Tour..." }, full { "Full screen" };
     bool bare = false; // full screen: the picture alone

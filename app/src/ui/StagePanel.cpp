@@ -115,7 +115,7 @@ private:
     juce::VBlankAttachment vblank { this, [this] { refresh(); } };
 };
 
-StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this)), skin(s)
+StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this)), skin(s), lamp(s)
 {
     addAndMakeVisible(*view);
     const auto list = [](juce::ComboBox& box) {
@@ -130,7 +130,10 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     list(mood);
     mood.setTooltip("What the notes are made of, what a strike throws up, and the place behind the keyboard. The colours of the two hands stay "
                     "the stream look's. In OBS too");
-    mood.onChange = [this] { stage.set(Stage::Setting::mood, mood.getSelectedId() - 1.0); };
+    mood.onChange = [this] {
+        stage.set(Stage::Setting::mood, mood.getSelectedId() - 1.0);
+        lamp.repaint();
+    };
     loud.addItem("the same", 1000);
     list(loud);
     loud.setTooltip("Another mood that takes over by itself while you play hard, and leaves once it is calm again: water that turns to storm, "
@@ -201,6 +204,14 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
                 safe->repaint();
         }), skin.getScreenBounds(), nullptr);
     };
+    lamp.setTooltip("The light on the keys and on the hands: each mood's own, or yours, of up to three lamps. The strength of each, its colour, from a "
+                    "candle's to the moon's, and where it stands: the shades of the fingers fall the other way. In OBS too");
+    lamp.onClick = [this] {
+        juce::CallOutBox::launchAsynchronously(std::make_unique<LampPalette>(stage, [safe = juce::Component::SafePointer<LampButton>(&lamp)] {
+            if (safe != nullptr)
+                safe->repaint();
+        }), lamp.getScreenBounds(), nullptr);
+    };
     smoothing.addItem("off", 1);
     smoothing.addItem("outlines, 4x", 2);
     smoothing.addItem("outlines, 8x", 3);
@@ -217,7 +228,7 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     full.onClick = [this] { toggleFullScreen(); };
     status.setColour(juce::Label::textColourId, theme::dim);
     status.setFont(theme::font(12.0f));
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsBody, &skin, &smoothingLabel, &smoothing, &colours, &full, &status })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsBody, &skin, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &full, &status })
         addAndMakeVisible(c);
     showHands();
     setSize(1100, 700);
@@ -272,6 +283,7 @@ void StagePanel::reload()
     loud.setSelectedId(l < 0 ? 1000 : l + 1, juce::dontSendNotification);
     force.setValue(stage.get(Stage::Setting::moodForce), juce::dontSendNotification);
     force.setEnabled(l >= 0);
+    lamp.repaint(); // (it may be the mood's)
 }
 
 void StagePanel::showHands()
@@ -309,7 +321,7 @@ void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
 void StagePanel::resized()
 {
     auto b = getLocalBounds();
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &smoothingLabel, &smoothing, &colours, &full, &status, &ahead, &aheadLabel,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &full, &status, &ahead, &aheadLabel,
                                                                         &pitch, &pitchLabel })
         c->setVisible(!bare);
     showHands();
@@ -348,10 +360,13 @@ void StagePanel::resized()
         shape.setBounds(second.removeFromLeft(150).reduced(0, 1));
         second.removeFromLeft(12);
         aheadLabel.setBounds(second.removeFromLeft(82));
-        ahead.setBounds(second.removeFromLeft(190));
+        ahead.setBounds(second.removeFromLeft(170));
         second.removeFromLeft(12);
         pitchLabel.setBounds(second.removeFromLeft(62));
-        pitch.setBounds(second.removeFromLeft(190));
+        pitch.setBounds(second.removeFromLeft(170));
+        second.removeFromLeft(12);
+        lampLabel.setBounds(second.removeFromLeft(50));
+        lamp.setBounds(second.removeFromLeft(134).reduced(0, 1));
     }
     view->setBounds(b);
 }

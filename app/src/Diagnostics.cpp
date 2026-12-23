@@ -593,6 +593,11 @@ int runUiSnapshots(const juce::StringArray& arguments)
         save(pianoPanel, "stage");
         SkinPalette skins(piano, {});
         save(skins, "stage-skins");
+        for (const auto& [name, light] : { std::pair { "stage-lamps", 0 }, std::pair { "stage-lamps-neon", 7 } }) {
+            piano.setLight(pf::kStageLights[light].light);
+            LampPalette lamps(piano, {});
+            save(lamps, name);
+        }
         TonePanel tone(modal, host, settings);
         save(tone, "tone-and-dynamics");
         {

@@ -12,7 +12,8 @@ struct Known {
     const char* key;
     double fallback;
 };
-constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 }, { "stageHands", 0 }, { "stageHandsBody", 40 }, { "stageHandsOf", 1 }, { "stageSkin", 25 }, { "stageUndertone", 0 }, { "stageSmoothing", 3 } };
+constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 }, { "stageHands", 0 }, { "stageHandsBody", 40 }, { "stageHandsOf", 1 }, { "stageSkin", 25 }, { "stageUndertone", 0 }, { "stageSmoothing", 3 }, { "stageLamp", 0 } };
+constexpr const char* kLight = "stageLight"; // the one chosen, in writing
 
 } // namespace
 
@@ -24,6 +25,20 @@ void Stage::set(Setting s, double value)
 {
     settings.setValue(kSettings[(int) s].key, value);
     poll();
+}
+
+pf::StageLight Stage::light() const
+{
+    if (get(Setting::lamp) < 0.5)
+        return pf::moodLight((int) get(Setting::mood));
+    pf::StageLight l;
+    return pf::lightFrom(settings.getValue(kLight).toRawUTF8(), l) ? l : pf::kStageLights[0].light;
+}
+
+void Stage::setLight(const pf::StageLight& l)
+{
+    settings.setValue(kLight, juce::String(pf::textOf(l)));
+    set(Setting::lamp, 1.0);
 }
 
 const juce::StringArray& Stage::moodNames()
@@ -81,6 +96,8 @@ pf::StageLook Stage::lookNow() const
     l.skin = (float) std::clamp(get(Setting::skin), 0.0, 100.0);
     l.undertone = (float) std::clamp(get(Setting::undertone), -100.0, 100.0);
     l.smoothing = (float) std::clamp(get(Setting::smoothing), 0.0, 4.0);
+    if (get(Setting::lamp) > 0.5) // (else the stage gives each mood its own, as it comes and goes)
+        l.lamp = light();
     return l;
 }
 
