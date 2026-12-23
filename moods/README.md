@@ -5,6 +5,8 @@ A mood is what the 3D piano's notes are made of, what a strike throws up, how it
 the keys. Seventeen come with it. This folder is the gallery: moods that people made, which come with PianoForge too. This page says how
 to make one, in three ways that go further and further, and how to share it.
 
+![The four that are there: a rainy window, a forest of spirits, first snow, rain on the city](../docs/images/stage-gallery.jpg)
+
 1. [In PianoForge, with the mouse](#1-in-pianoforge)
 2. [With a picture of yours, or by writing its file](#2-its-file)
 3. [With a place you program](#3-a-place-you-program)
