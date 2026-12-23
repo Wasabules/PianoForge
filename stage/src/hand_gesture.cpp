@@ -164,7 +164,6 @@ struct Ease {
     }
 };
 constexpr Ease kEase[5] = { { 1.70, 0.70, 0.22, 0.12 }, { 0.55, 0.50, 0.80, 0.28 }, { 0.50, 0.50, 0.85, 0.32 }, { 0.50, 0.50, 0.80, 0.28 }, { 0.45, 0.75, 0.50, 0.12 } };
-constexpr float kHurry = 2100.0f;   // keys/s^2
 constexpr double kDeepest = 4.4 + 4.35; // no wrist further in: its fingers would be in the fallboard
 
 /// The same for a hand that is already open: its rest is then nearer to how far each finger turns at all.
@@ -657,8 +656,8 @@ void HandPlan::glide(Making& m, int pass)
         constexpr double kTurn = 0.33, kWide = 2.15, kNarrow = 0.86; // no wrist turns farther with ease, no hand opens more
         if (const double off = now[kYaw] - yaw; std::fabs(off) > kTurn)
             asks.pull(i, { 0, 0, 1, 0 }, yaw + std::copysign(kTurn, off), (std::fabs(off) > kTurn + 0.05 ? 1000.0 : 20.0) * kWorth[kYaw] * kWorth[kYaw]);
-        if (now[kOpen] > kWide || now[kOpen] < kNarrow)
-            asks.pull(i, { 0, 0, 0, 1 }, now[kOpen] > kWide ? kWide : kNarrow, 200.0);
+        if (now[kOpen] > kWide || now[kOpen] < kNarrow) // (not in a leap either: it would seem shorter than it is)
+            asks.pull(i, { 0, 0, 0, 1 }, now[kOpen] > kWide ? kWide : kNarrow, now[kOpen] > kWide + 0.05 ? 5000.0 : 200.0);
         if (now[kWristZ] < kDeepest)
             asks.pull(i, { 0, 1, 0, 0 }, kDeepest, 200.0);
         for (int f = 0; f < 5; ++f) {
@@ -1272,9 +1271,9 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
     for (std::size_t f = 0; f < 5; ++f) { // (nobody told it what was coming: a finger is on its key in two or three pictures)
         const Vec3 goal = a.tips[f];
         Vec3 tip { shown.tips[f].x + carried[0], shown.tips[f].y, shown.tips[f].z + carried[1] };
-        const float quick = mix(38.0f, 80.0f, a.holds[f]);
-        spring(tip.x, goal.x, speed[16 + 2 * f], quick);
-        spring(tip.z, goal.z, speed[17 + 2 * f], quick);
+        const float rate = mix(38.0f, 80.0f, a.holds[f]);
+        spring(tip.x, goal.x, speed[16 + 2 * f], rate);
+        spring(tip.z, goal.z, speed[17 + 2 * f], rate);
         tip.y = mix(tip.y, goal.y, 1.0f - std::exp(-step / (goal.y < tip.y ? 0.013f : 0.030f)));
         a.tips[f] = tip;
     }
@@ -1512,7 +1511,7 @@ void HandPlan::makeWay(HandPlan& left, HandPlan& right)
         much[i] = 0.0f;
         if (between[i] > 900.0f || passing[i] || sides[i] < 0)
             continue;
-        float room = 0.0f;
+        float gap = 0.0f;
         for (std::size_t h = 0; h < 2; ++h) {
             const std::size_t k = its(h, i);
             const Moment& was = hands[h]->moments[k];
@@ -1522,9 +1521,9 @@ void HandPlan::makeWay(HandPlan& left, HandPlan& right)
             pose.yaw = (float) m[h].arm[k][kYaw];
             pose.open = (float) m[h].arm[k][kOpen];
             pose.y = posture::kKnuckleHeight;
-            room += thumbSideOf(pose, was.fingers);
+            gap += thumbSideOf(pose, was.fingers);
         }
-        much[i] = 0.35f * ease((0.7f - room) / 1.4f);
+        much[i] = 0.35f * ease((0.7f - gap) / 1.4f);
     }
     over(much, false);
     each([&](std::size_t h) { hands[h]->finish(m[h]); });

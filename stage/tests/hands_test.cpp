@@ -358,16 +358,16 @@ int main(int argc, char** argv)
 {
     // What every pianist learns first.
     const std::vector<int> up { 60, 62, 64, 65, 67, 69, 71, 72 }, down { 72, 71, 69, 67, 65, 64, 62, 60 };
-    const std::string right = fingersOf(up, Hand::right), rightDown = fingersOf(down, Hand::right), left = fingersOf(up, Hand::left);
-    check(right == "12312345", "C major up, the right hand: " + right);
+    const std::string rightUp = fingersOf(up, Hand::right), rightDown = fingersOf(down, Hand::right), leftUp = fingersOf(up, Hand::left);
+    check(rightUp == "12312345", "C major up, the right hand: " + rightUp);
     check(rightDown == "54321321", "and down: " + rightDown);
-    check(left == "54321321", "up, the left hand: " + left);
+    check(leftUp == "54321321", "up, the left hand: " + leftUp);
     const std::string five = fingersOf({ 60, 62, 64, 65, 67, 65, 64, 62, 60 }, Hand::right);
     check(five == "123454321", "five notes under five fingers: " + five);
     const std::string trill = fingersOf({ 64, 65, 64, 65, 64, 65 }, Hand::right, 0.09);
     check(trill[0] != trill[1] && trill.substr(0, 2) == trill.substr(2, 2), "a trill with two fingers: " + trill);
-    const std::string arpeggio = fingersOf({ 60, 64, 67, 72, 76, 79, 84 }, Hand::right), back = fingersOf({ 84, 79, 76, 72, 67, 64, 60 }, Hand::right);
-    check(arpeggio == "1231235" && back == "5321321", "an arpeggio, the thumb passing under and the third finger over: " + arpeggio + ", " + back);
+    const std::string arpeggio = fingersOf({ 60, 64, 67, 72, 76, 79, 84 }, Hand::right), arpeggioDown = fingersOf({ 84, 79, 76, 72, 67, 64, 60 }, Hand::right);
+    check(arpeggio == "1231235" && arpeggioDown == "5321321", "an arpeggio, the thumb passing under and the third finger over: " + arpeggio + ", " + arpeggioDown);
     const std::string calm = fingersOf(std::vector<int>(8, 72), Hand::right, 0.3), fast = fingersOf(std::vector<int>(8, 72), Hand::right, 0.09);
     check(calm == std::string(8, calm[0]), "a repeated note, one finger while it has time: " + calm);
     check(std::adjacent_find(fast.begin(), fast.end()) == fast.end(), "too fast for one, the fingers in turn: " + fast);
@@ -524,17 +524,56 @@ int main(int argc, char** argv)
         check(little && off < 0.4f, "a waltz: the bass under the little finger (" + std::to_string(off) + " of a key off)");
         check(turned <= 0.0f && bent <= 0.0f, "and the whole hand there, turned as its forearm is");
     }
-    // More than a hand holds: broken, the lowest first, each finger on its key when its turn comes.
+    // More than a hand holds, or sooner than an arm can be there: the chord is broken, the lowest first, or waits for the hand a
+    // little, and each finger is on its key when its turn comes. Whenever that is: the gesture is reckoned sixty times a second,
+    // and what falls between two of its moments, or on one, is not to be another gesture.
     {
-        std::vector<Note> notes;
-        for (int k : { 36, 52, 60 })
-            notes.push_back({ 1.0, 2.5, (std::uint8_t) k, 80, Hand::left });
-        HandPlan plan(Hand::left);
-        plan.set(notes);
+        struct Played { float off = 0; double late = 0, first = 1e9, last = 0; int lowest = 127, begins = 0; }; // off: from its key, keys
+        const auto play = [](const std::vector<Note>& notes, Hand hand) {
+            HandPlan plan(hand);
+            plan.set(notes);
+            Played p;
+            for (const Fingered& f : plan.notes()) {
+                if (f.start < 5.0)
+                    continue; // (what it played before)
+                p.off = std::max(p.off, std::fabs(shapeOf(plan.at(f.start + 0.012), hand, 0.0).fingers[f.finger][3][0] - keyX(f.key)));
+                p.begins = f.start < p.first ? f.key : p.begins;
+                p.lowest = std::min(p.lowest, (int) f.key);
+                p.first = std::min(p.first, f.start);
+                p.last = std::max(p.last, f.start);
+                for (const Note& n : notes)
+                    p.late = n.key == f.key && n.start > 5.0 ? std::max(p.late, f.start - n.start) : p.late;
+            }
+            return p;
+        };
+        struct Wide { std::vector<int> keys; Hand hand; bool broken; };
+        const Wide wide[] = { { { 36, 52, 60 }, Hand::left, true }, { { 34, 53, 58 }, Hand::left, true }, { { 60, 72, 84 }, Hand::right, true }, { { 48, 55, 60, 64 }, Hand::left, true },
+            { { 48, 62 }, Hand::left, false }, { { 60, 74 }, Hand::right, false }, { { 72, 76, 79, 83, 86 }, Hand::right, false } };
         float off = 0;
-        for (const Fingered& f : plan.notes())
-            off = std::max(off, std::fabs(shapeOf(plan.at(f.start + 0.012), Hand::left, 0.0).fingers[f.finger][3][0] - keyX(f.key)));
-        check(off < 0.5f && plan.notes().front().key == 36 && plan.notes().back().start > 1.03, "two octaves at once: a broken chord, from the bass up (" + std::to_string(off) + " key off)");
+        bool asIs = true;
+        for (const Wide& w : wide)
+            for (int phase = 0; phase < 12; ++phase) {
+                const double at = 6.0 + phase / 720.0;
+                std::vector<Note> notes { { 0.0, 0.4, (std::uint8_t) (w.keys[0] + 5), 80, w.hand } };
+                for (int k : w.keys)
+                    notes.push_back({ at, at + 1.5, (std::uint8_t) k, 80, w.hand });
+                const Played p = play(notes, w.hand);
+                off = std::max(off, p.off);
+                asIs = asIs && (w.broken ? p.last - p.first > 0.03 && p.begins == p.lowest : p.last - p.first < 0.001);
+            }
+        check(off < 0.5f && asIs, "chords wider than a hand broken, a ninth at once, whenever they come (" + std::to_string(off) + " key off)");
+        off = 0;
+        double late = 0;
+        for (const int leap : { 48, 53, 60, 65 }) // (from an octave to nearly two and a half)
+            for (const double after : { 0.05, 0.08, 0.12, 0.17, 0.23 })
+                for (int phase = 0; phase < 6; ++phase) {
+                    const double at = 6.0 + phase / 360.0;
+                    const Played p = play({ { 0.0, 0.4, 48, 80, Hand::left }, { at, at + 1.0, 36, 80, Hand::left }, { at + after, at + 1.5, (std::uint8_t) leap, 80, Hand::left },
+                                              { at + after, at + 1.5, (std::uint8_t) (leap + 9), 80, Hand::left } }, Hand::left);
+                    off = std::max(off, p.off);
+                    late = std::max(late, p.late);
+                }
+        check(off < 0.5f && late < 0.125, "a leap as rushed as it may be, its keys struck, late if they must (" + std::to_string(off) + " key off, " + std::to_string((int) (1000.0 * late)) + " ms late)");
     }
     // What is written long is held long: octaves and chords one after the other, their outer keys black or white, each finger on
     // its key nearly to the end.

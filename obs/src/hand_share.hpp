@@ -164,7 +164,7 @@ private:
                 d = std::min({ d, std::abs(keys[i].key - of.lowest), std::abs(keys[i].key - of.highest) });
             return d;
         };
-        if (const int theirs = nearest(other); theirs <= 4 && theirs < nearest(hand))
+        if (const int away = nearest(other); away <= 4 && away < nearest(hand))
             cost += 0.58;
 
         // As it is after: moved as little as covers these keys, and some of the way to their middle.

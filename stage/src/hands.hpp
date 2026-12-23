@@ -57,6 +57,7 @@ float elbowOf(float x, float yaw, int side) noexcept;
 } // namespace posture
 
 inline constexpr float kBelowForHands = 1.6f; // what the camera shows of them under the keyboard (makeCamera)
+inline constexpr float kHurry = 2100.0f;      // keys/s^2: how fast an arm sets off and stops, at most (some 50 m/s^2)
 
 /// A note and the finger given to it: 0 the thumb, 4 the little finger.
 struct Fingered {
@@ -166,7 +167,7 @@ private:
     std::vector<Moment> moments;
     std::vector<Flight> flights;
     std::vector<Way> ways;        // (empty: the other hand is never near)
-    Grip last, beforeLast;        // live: as it is, and before the last chord (which may grow)
+    Grip gripNow, gripBefore;     // live: as it is, and before the last chord (which may grow)
     std::size_t lastChord = 0;
 };
 

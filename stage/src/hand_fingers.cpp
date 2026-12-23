@@ -19,8 +19,7 @@ namespace {
 
 constexpr double kChord = 0.035; // seconds: struck within, one gesture of the hand
 constexpr double kDown = 1e18;   // the end of a key still held
-constexpr float kHandful = 9.3f;  // white keys: the widest a hand strikes at once (a tenth)
-constexpr double kBroken = 0.085; // seconds between the two halves of a wider chord
+constexpr double kBroken = 0.085; // seconds between two parts of a chord that no hand strikes at once
 
 // The hand over five neighbouring white keys, its place that of the middle finger: where each finger is, how far from
 // there the hand may be on its thumb's side and on the other (the thumb opens, the others hardly).
@@ -34,6 +33,31 @@ constexpr float kPart[4][5] = { { 0, 2.90f, 4.08f, 5.25f, 5.83f }, { 0, 0, 1.75f
 
 // How far apart two fingers can be that hold or play at the same time (between what is comfortable there and what is possible).
 constexpr float kSpan[4][5] = { { 0, 5.25f, 6.40f, 7.60f, 8.20f }, { 0, 0, 2.40f, 3.60f, 5.30f }, { 0, 0, 0, 2.00f, 3.60f }, { 0, 0, 0, 0, 2.40f } };
+constexpr float kAtMost = 0.75f; // and how much farther yet, struck at once: what is possible (a seventh from the index to the little finger)
+
+/// Whether some of a hand's fingers, in their order, can take these keys at once (the thumb's side first): an octave and a third
+/// are too far apart, and so are the bass and the octave of a tenth, which are not the thumb's.
+bool atOnce(const std::vector<Note>& chord, int side)
+{
+    const std::size_t count = chord.size();
+    const auto apart = [&](std::size_t i, std::size_t j) { return (float) side * (keyX(chord[j].key) - keyX(chord[i].key)); };
+    if (count > 5) // (a finger takes two)
+        return apart(0, count - 1) <= kSpan[0][4] + kAtMost;
+    for (unsigned set = 0; set < 32; ++set) {
+        std::array<std::size_t, 5> finger {};
+        std::size_t n = 0;
+        for (std::size_t f = 0; f < 5; ++f)
+            if ((set >> f & 1) != 0)
+                finger[n++] = f;
+        bool can = n == count;
+        for (std::size_t i = 0; can && i < count; ++i)
+            for (std::size_t j = i + 1; can && j < count; ++j)
+                can = apart(i, j) <= kSpan[finger[i]][finger[j]] + kAtMost;
+        if (can)
+            return true;
+    }
+    return false;
+}
 
 /// By how much a finger that holds a key cannot stay there while another plays (white keys; 0 or less: it can). One does not go
 /// over the other, but for the thumb, which passes under.
@@ -44,6 +68,28 @@ float pastHolding(std::size_t held, float heldX, std::size_t other, float x)
         return held == 0 || other == 0 ? -apart - 1.6f : 1.3f;
     return apart - kSpan[std::min(held, other)][std::max(held, other)];
 }
+
+/// Between which places the hand may be that has these fingers on these keys.
+std::array<float, 2> placesFor(const float* x, const std::int8_t* finger, int count)
+{
+    float low = -1e9f, high = 1e9f;
+    for (int i = 0; i < count; ++i) {
+        const auto f = (std::size_t) finger[i];
+        low = std::max(low, x[i] - kRest[f] - kInward[f]);
+        high = std::min(high, x[i] - kRest[f] + kOutward[f]);
+    }
+    return { low, high };
+}
+
+/// How far an arm carries the hand between two strikes so many seconds apart (white keys), and how long it takes to go so far: half
+/// of the way it sets off, half of it it stops, once the finger has left its key.
+constexpr double kLeaves = 0.02;
+double carriedIn(double seconds) { return 0.25 * kHurry * std::pow(std::max(0.0, seconds - kLeaves), 2.0); }
+double timeFor(double far) { return far > 0.0 ? kLeaves + 2.0 * std::sqrt(far / kHurry) : 0.0; }
+
+constexpr double kLatest = 0.12; // seconds: a finger is on its key by then, late as it may be
+constexpr double kRushed = 1.2;  // what each key costs, in a leap, that the hand would have to go past what it can,
+constexpr double kLeap = 4.0;    // and how far is one (white keys): nearer, the wrist and the fingers make up for it
 
 constexpr double kPerFinger = 1.0; // what a line has yet to pay for each finger it has used, the thumb having to pass sooner
 
@@ -77,7 +123,7 @@ void HandPlan::clear()
     ways.clear();
     for (auto& f : byFinger)
         f.clear();
-    last = beforeLast = {};
+    gripNow = gripBefore = {};
     lastChord = 0;
 }
 
@@ -136,17 +182,14 @@ void HandPlan::choose(const std::vector<Note>& chord, const std::vector<Step>& f
             s.parent = (int) p;
             s.grip = g;
             double cost = 0.0;
-            float low = -1e9f, high = 1e9f; // between where the hand can be
             for (int i = 0; i < count; ++i) {
                 const int f = fingers[group[(std::size_t) i]];
-                const auto o = (std::size_t) f;
                 s.fingers[(std::size_t) i] = (std::int8_t) f;
-                low = std::max(low, x[i] - kRest[o] - kInward[o]);
-                high = std::min(high, x[i] - kRest[o] + kOutward[o]);
                 cost += f == 3 ? 0.16 : f == 4 ? 0.12 : 0.0;
                 if (isBlack(chord[(std::size_t) i].key))
                     cost += f == 0 ? (count > 1 ? 0.35 : 1.3) : f == 4 ? (count > 1 ? 0.10 : 0.55) : 0.0;
             }
+            auto [low, high] = placesFor(x, s.fingers.data(), count);
             if (low > high) {
                 cost += 2.2 * (low - high);
                 low = high = 0.5f * (low + high);
@@ -198,6 +241,7 @@ void HandPlan::choose(const std::vector<Note>& chord, const std::vector<Step>& f
                 if (!again) {
                     cost += 0.22 * std::fabs(near - g.at) * (0.6 + 0.4 * tied) + shapeOf(x, s.fingers.data(), count, s.grip.at);
                     cost += (alone ? 0.50 : 0.18) * std::max({ 0.0f, low - g.high, g.low - high }) * tied;
+                    cost += kRushed * std::max(0.0, std::fabs(near - g.at) - kLeap - carriedIn(since)); // (no arm is there in time)
                 }
                 // What each finger that struck last makes of it.
                 double passing = 0.0;
@@ -359,28 +403,28 @@ void HandPlan::set(const std::vector<Note>& notes)
         else {
             for (const std::size_t first = i; i < mine.size() && (i == first || together(mine[first].start, mine[i - 1].start, mine[i].start)); ++i)
                 chord.push_back(mine[i]);
-            std::sort(chord.begin(), chord.end(), [](const Note& a, const Note& b) { return a.key < b.key; });
+            std::sort(chord.begin(), chord.end(), [this](const Note& a, const Note& b) { return side * a.key < side * b.key; });
             chord.erase(std::unique(chord.begin(), chord.end(), [](const Note& a, const Note& b) { return a.key == b.key; }), chord.end());
-            // Wider than any hand: it is broken, from the bass, where it is the widest open.
-            if (keyX(chord.back().key) - keyX(chord.front().key) > kHandful) {
-                std::size_t at = 1;
-                for (std::size_t k = 2; k < chord.size(); ++k)
-                    if (keyX(chord[k].key) - keyX(chord[k - 1].key) > keyX(chord[at].key) - keyX(chord[at - 1].key))
-                        at = k;
-                later.assign(chord.begin() + (std::ptrdiff_t) at, chord.end());
-                chord.resize(at);
-                double first = chord.front().start;
-                for (const Note& n : chord)
-                    first = std::max(first, n.start);
-                const double after = std::min(kBroken, i < mine.size() ? 0.45 * (mine[i].start - first) : kBroken);
-                for (Note& n : later) {
-                    n.start = std::max(n.start, first + after);
-                    n.end = n.end < n.start - after ? n.end : std::max(n.end, n.start + 0.04);
-                }
+        }
+        // More than a hand takes at once: it is broken, the bass first, where it is the widest open.
+        if (!atOnce(chord, side)) {
+            const auto open = [&](std::size_t k) { return std::fabs(keyX(chord[k].key) - keyX(chord[k - 1].key)); };
+            std::size_t at = 1;
+            for (std::size_t k = 2; k < chord.size(); ++k)
+                if (side > 0 ? open(k) > open(at) : open(k) >= open(at))
+                    at = k;
+            const auto cut = chord.begin() + (std::ptrdiff_t) at, from = side > 0 ? cut : chord.begin(), to = side > 0 ? chord.end() : cut;
+            later.assign(from, to);
+            chord.erase(from, to);
+            double first = chord.front().start;
+            for (const Note& n : chord)
+                first = std::max(first, n.start);
+            const double after = std::min(kBroken, i < mine.size() ? 0.45 * (mine[i].start - first) : kBroken);
+            for (Note& n : later) {
+                n.start = std::max(n.start, first + after);
+                n.end = n.end < n.start - after ? n.end : std::max(n.end, n.start + 0.04);
             }
         }
-        if (side < 0)
-            std::reverse(chord.begin(), chord.end());
         choose(chord, now, next, besideAt(notes, chord.front().start));
         std::swap(now, next);
         steps.emplace_back();
@@ -392,8 +436,37 @@ void HandPlan::set(const std::vector<Note>& notes)
     for (std::size_t i = steps.size(); i-- > 0;)
         best[i] = i + 1 == steps.size() ? 0 : steps[i + 1][(std::size_t) best[i + 1]].parent;
     done.reserve(mine.size());
-    for (std::size_t i = 0; i < steps.size(); ++i)
-        place(chords[i].data(), (int) chords[i].size(), steps[i][(std::size_t) best[i]].fingers);
+    // A file need not be playable: what comes sooner than an arm can be there (a bass and the chord far above it, at once) waits for
+    // the hand, a little.
+    std::array<float, 2> was {};
+    double struck = 0.0;
+    for (std::size_t i = 0; i < steps.size(); ++i) {
+        std::vector<Note>& chord = chords[i];
+        const auto& fingers = steps[i][(std::size_t) best[i]].fingers;
+        const auto starts = [](const std::vector<Note>& c) {
+            const auto [first, last] = std::minmax_element(c.begin(), c.end(), [](const Note& a, const Note& b) { return a.start < b.start; });
+            return std::array { first->start, last->start };
+        };
+        float x[12] {};
+        const int count = (int) std::min<std::size_t>(chord.size(), 12);
+        for (int k = 0; k < count; ++k)
+            x[k] = (float) side * keyX(chord[(std::size_t) k].key);
+        std::array<float, 2> is = placesFor(x, fingers.data(), count);
+        if (is[0] > is[1])
+            is.fill(0.5f * (is[0] + is[1]));
+        if (i > 0) {
+            const double late = std::min({ kLatest, struck + timeFor(std::max(is[0] - was[1], was[0] - is[1])) - starts(chord)[0],
+                                           i + 1 < steps.size() ? 0.45 * (starts(chords[i + 1])[0] - starts(chord)[1]) : kLatest });
+            for (Note& n : chord)
+                if (late > 0.0) {
+                    n.start += late;
+                    n.end = std::max(n.end, n.start + 0.04);
+                }
+        }
+        was = is;
+        struck = starts(chord)[1];
+        place(chord.data(), (int) chord.size(), fingers);
+    }
     for (Fingered& n : done)
         n.asked = n.end;
     gesture();
@@ -444,11 +517,11 @@ std::vector<HandPlan::Guess> HandPlan::guesses(const std::vector<Note>& chord, f
                 in = now;
             }
         }
-    const auto next = [](int from, int by, int keys) {
+    const auto next = [](int note, int by, int keys) {
         do
-            from += by;
-        while ((keys >> ((from + 12) % 12) & 1) == 0);
-        return from;
+            note += by;
+        while ((keys >> ((note + 12) % 12) & 1) == 0);
+        return note;
     };
     // The passage that ended as this one does, the longest and the latest: to the key, or higher or lower, its shape the same.
     const auto alike = [&](std::size_t i, std::size_t j) { // (the way from the stroke before)
@@ -567,7 +640,7 @@ void HandPlan::add(const Note* notes, int count, float beside)
         for (auto& f : byFinger)
             while (!f.empty() && f.back() >= lastChord)
                 f.pop_back();
-        last = beforeLast;
+        gripNow = gripBefore;
     }
     // What was played long ago is forgotten.
     if (done.size() > 256) {
@@ -584,7 +657,7 @@ void HandPlan::add(const Note* notes, int count, float beside)
     std::sort(chord.begin(), chord.end(), [this](const Note& a, const Note& b) { return side * a.key < side * b.key; });
     chord.erase(std::unique(chord.begin(), chord.end(), [](const Note& a, const Note& b) { return a.key == b.key; }), chord.end());
     std::vector<Step> from(1), to;
-    from[0].grip = last;
+    from[0].grip = gripNow;
     // Nobody knows when a key still down will be let go. In a line, the one before comes up as the next goes down: legato.
     const double start = chord.front().start;
     constexpr double kSoon = 1e-6; // (which tells it from one that had to go)
@@ -593,7 +666,7 @@ void HandPlan::add(const Note* notes, int count, float beside)
             if (end >= kDown && &end - g.end.data() == std::countr_zero(g.struck) && std::has_single_bit(g.struck))
                 end = until + kSoon;
     };
-    if (chord.size() == 1 && start - last.when < 0.6)
+    if (chord.size() == 1 && start - gripNow.when < 0.6)
         soon(from[0].grip, start);
     choose(chord, from, to, beside);
     if (to.empty())
@@ -633,11 +706,11 @@ void HandPlan::add(const Note* notes, int count, float beside)
             }
         }
     }
-    beforeLast = last;
-    last = to[best].grip;
+    gripBefore = gripNow;
+    gripNow = to[best].grip;
     for (std::size_t f = 0; f < 5; ++f) // (still down, for all we know: until it is let go, another finger plays what follows)
-        if (beforeLast.end[f] >= kDown && last.end[f] == start + kSoon)
-            last.end[f] = kDown;
+        if (gripBefore.end[f] >= kDown && gripNow.end[f] == start + kSoon)
+            gripNow.end[f] = kDown;
     lastChord = done.size();
     place(chord.data(), (int) chord.size(), to[best].fingers);
     land(lastChord);
@@ -651,7 +724,7 @@ void HandPlan::release(std::uint8_t key, double start, double end)
                 done[i].end = std::max(end, done[i].start);
             const std::size_t f = done[i].finger;
             const auto& own = byFinger[f];
-            for (const auto& [grip, before] : { std::pair { &last, done.size() }, std::pair { &beforeLast, lastChord } })
+            for (const auto& [grip, before] : { std::pair { &gripNow, done.size() }, std::pair { &gripBefore, lastChord } })
                 if (const auto next = std::lower_bound(own.begin(), own.end(), before); next != own.begin() && *(next - 1) == i)
                     grip->end[f] = std::min(grip->end[f], end);
             return;

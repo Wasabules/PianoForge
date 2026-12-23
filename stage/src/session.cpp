@@ -316,16 +316,19 @@ void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan
         p.follow(own);
     meeting = LiveHand::meet(players[0], players[1], now, meeting);
     for (std::size_t h = 0; h < 2; ++h) {
-        const HandPlan::Aim live = players[h].at(now, dt, meeting);
-        HandPlan::Aim aim = music ? plans[h].at(song, transport.speed) : live;
+        const HandPlan::Aim theirs = players[h].at(now, dt, meeting); // (the player's own notes)
+        HandPlan::Aim aim = music ? plans[h].at(song, transport.speed) : theirs;
         const bool its = music && aim.presence > 0.0f;
         if (!its)
-            aim = live;
+            aim = theirs;
         // Sent elsewhere at once (another passage, the player's notes after the music's, new music): what separates it
         // from there is given back in a moment, the way it moves kept.
         Turned& t = turned[h];
         const auto each = [](HandPlan::Aim& to, const HandPlan::Aim& a, const HandPlan::Aim& b, float kb) {
-            for (float posture::Pose::*of : { &posture::Pose::x, &posture::Pose::y, &posture::Pose::z, &posture::Pose::yaw, &posture::Pose::pitch, &posture::Pose::roll, &posture::Pose::open })
+            using posture::Pose;
+            using Part = float Pose::*;
+            constexpr Part parts[] = { &Pose::x, &Pose::y, &Pose::z, &Pose::yaw, &Pose::pitch, &Pose::roll, &Pose::open };
+            for (const Part of : parts)
                 to.pose.*of = a.pose.*of + kb * b.pose.*of;
             to.elbow = a.elbow + kb * b.elbow;
             to.over = a.over + kb * b.over;

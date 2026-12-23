@@ -134,7 +134,8 @@ setting usually has to be mirrored in several places:
   they are made: `hand_share.cpp` which hand plays what (the least costly sequence for two hands, by the costs of
   `obs/src/hand_share.hpp`, which the OBS keyboard uses too, one chord at a time; two staves are two hands unless
   `twoHandsIn` finds that no two hands would play them so, and a hand does not go over the other for a few notes),
-  `hand_fingers.cpp` which finger (a beam search; its prices are set on what the methods teach; a player's notes get theirs one
+  `hand_fingers.cpp` which finger (a beam search; its prices are set on what the methods teach; what no hand takes at once is
+  broken, `atOnce`, and what comes sooner than an arm can be there waits for it, `timeFor`; a player's notes get theirs one
   by one, each with what may come after it, `guesses`), `hand_gesture.cpp` the movement (known music: the smoothest curve
   through the whole piece, solved in advance, then again side by side, once each hand knows where the other is, `makeWay`; a
   player's: where the hand should be now, `HandPlan::reach`, which `LiveHand` goes to), `hands.cpp` the bones and how far each
