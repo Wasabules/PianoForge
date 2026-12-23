@@ -1050,6 +1050,20 @@ Dans les ambiances les plus chères (Storm, Cherry blossom), avec leurs propres 
 
 Coût, en 1080p, tout lissé 4 fois, dans un passage dense, sur la GTX 1660 Ti Max-Q : de 0,1 à 0,7 ms de plus par image selon l'ambiance (Cosmos vers 6,9 ms, Storm vers 8,6, Neon 4,1), rien pour Glass. On ne calcule la carte que là où des ondes sont arrivées.
 
+**Piano 3D : des lieux derrière le piano (23 décembre 2026).** À l'usage : les fonds paraissaient plats et un peu vides, le train du bord de mer était un dessin qui glissait, les feux d'artifice toujours les mêmes, la ville de la comète fausse. Un fond peint sur un panneau ne peut pas avoir de profondeur. Chacune des seize ambiances autres que Glass a donc maintenant un lieu en trois dimensions.
+
+*Un lieu, un œil.* Un lieu est décrit en mètres et dessiné par un rayon pour chaque pixel : un relief, des boîtes et des boules pour ce qui est construit, des couches de nuages, une surface qui reflète le reste. L'œil bouge un peu, sans jamais sauter (un test le vérifie image par image pendant vingt secondes) : le proche glisse alors sur le lointain, et c'est ce qui donne la profondeur. Ce qui vole (mouettes, pétales, lanternes, poissons) est placé dans le même espace, donc grandit en approchant.
+
+*Jamais deux fois pareil, toujours la même chose au même instant.* Un train, une baleine ou une fusée sont tirés au sort à partir du numéro de leur passage, et non d'un état gardé : un lieu ne se répète pas, mais une vidéo refaite montre la même chose que le direct. *La musique s'y entend* : ce qui se joue depuis quelques secondes y met plus ou moins de vie, chaque frappe éclaire ce qui l'entoure, et un accord fort déclenche quelque chose, propre à chaque lieu. Un test l'exige de chacun ; il a montré que la mer du soir ne répondait à rien.
+
+*Ce qui le rend possible en direct.* Le lointain coûte le plus cher (jusqu'à 29 ms par image pour les montagnes) et change le moins : il est gardé dans un panorama plus large que la fenêtre, dont une bande sur 48 est redessinée à chaque image. Un relief qui ne bouge pas est calculé une seule fois. Et le lieu n'est dessiné qu'une fois par pixel, même quand tout le reste l'est quatre fois : un filtre lisse ensuite ses contours, pour moins cher que des points en plus (3 à 4 ms).
+
+*Les ondes d'abord.* Sur la planète claire de Cosmos, les ondes ne se voyaient presque plus, alors que ce sont elles qui font vivre l'image. Le lieu s'assombrit donc un peu derrière elles, et chaque ambiance leur donne la lumière qu'il faut pour ressortir ; le test des deux ondes qui se heurtent se fait maintenant devant le lieu.
+
+*La première fois.* Le pilote de la carte compile les programmes d'un lieu à son premier emploi : l'image s'arrêtait de 0,9 à 2,9 s. La compilation se fait maintenant à côté, et l'ancienne ambiance reste jusqu'à ce que la nouvelle soit prête ; il reste un arrêt d'environ 0,6 s, la première fois seulement.
+
+Coût, en 1080p, dans un passage dense, sur la GTX 1660 Ti Max-Q : de 2,9 à 5,0 ms par image, contours seuls lissés ; de 4,8 à 8,6 ms, tout lissé 4 fois (Storm est la plus chère), donc comme les anciens fonds plats, sur les 16,7 que laisse un direct à 60 images par seconde. Sur la puce Intel (UHD 630), en 720p sans lissage, de 16 à 31 ms : Glass seule (9 ms) y tient 60 images par seconde.
+
 **Le plugin VST3 (7 novembre 2026).** PianoForge dans un DAW (`plugin/`, JUCE, format VST3).
   - *Le même son que l'application.* Le plugin joue la même chaîne : le moteur modal, la salle et la position d'écoute (casque compris), le limiteur.
     - Il suit la même règle de fréquence : au-delà de 50 kHz, le moteur tourne à 44,1 ou 48 kHz et `pf::Upsampler` remonte le son. La latence, 127 échantillons à 192 kHz, est annoncée à l'hôte ; elle est nulle sinon.

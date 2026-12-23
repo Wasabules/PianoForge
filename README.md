@@ -264,28 +264,43 @@ included, about 25 ms on an Intel UHD 630 (the outlines alone smoothed). It draw
 -r 60 -i - piece.mp4` (16 pictures averaged into each: motion blur, a lens's depth of field; `--mood fire` and so on).
 
 The mood changes what the notes are made of, what a strike throws up, the place behind the keyboard and how the keys are
-dressed: glass (the plain one), water, fire, nature (vines that flower as they play), cosmos, storm (lightning down to
-the keys), ice and snow, liquid gold, liquid neon, cherry blossom. A chord strikes harder than its notes one by one. The
-two hands keep their own colours in all of them, and a picture stays under 5 ms on the same GeForce, the outlines alone smoothed.
+dressed: glass (the plain one), water (a reef under the sea), fire (a plain of lava and its volcano), nature (vines that
+flower as they play, in a forest with a stream), cosmos (a planet and its rings, drifting stones, nebulae), storm (a heavy
+sea, a lighthouse, lightning down to the keys), ice and snow (a frozen lake under the northern lights), liquid gold (a hall
+flooded with it), liquid neon (a street at night, driven along), cherry blossom (a lake, a red bridge, a mountain). A chord
+strikes harder than its notes one by one. The two hands keep their own colours in all of them.
 
-Seven more are drawn, flat and in tones, as an animated film's pictures: summer sky (carp streamers before a sky of high
-clouds), festival (paper lanterns, and each strike a small firework over the river), comet (nightfall over a lake), tide
-(lights over a sea that a small train crosses), magic (ribbons, hearts and a magic circle), aura (energy, speed lines, the
-ground that cracks) and concert (light bars, a wall of light, a crowd).
+Seven more are drawn, flat and in tones, as an animated film's pictures: summer sky (carp streamers over a wide country and
+its high clouds), festival (paper lanterns along a river, and fireworks), comet (nightfall over a lake and a lit town), tide
+(lights over a sea that a small train crosses), magic (ribbons, hearts, magic circles and a castle in the clouds), aura
+(energy, a canyon whose ground cracks) and concert (light bars, a hall, a crowd).
+
+These places are not pictures behind the piano: each has its depth, seen from an eye that moves a little, so that what is
+near slides over what is far, and the water, the ice or the wet street mirror the rest. Things live there by themselves, never
+twice the same: trains and cars go by, flocks turn, a whale crosses, shooting stars fall, rockets go up and burst each in its
+own way. And the music is felt there: the more is played, the more of it there is, a strike lights what is around it, and a
+hard chord sets something off, a firework, a geyser of lava, a carp or fish that leap, birds that fly up, a star that bursts.
+What a place shows at a given instant of a piece is the same each time, live and in a video. A picture takes 3 to 5 ms in
+1080p on the same GeForce, the outlines alone smoothed; on an Intel UHD 630, 16 to 31 ms in 720p, where glass (9 ms) is the
+one to choose.
+
+![Nine of the places](docs/images/stage-places.jpg)
 
 In every mood but the plain glass, a strike sends out a wave, the wider, the quicker and the brighter the harder the key is
 struck, and all the waves are in one same air. Where two meet, neither goes through the other: they bend, press against each
 other and stand, a wall of light between them, and what the mood is made of leaps up along it: drops, embers, petals, shards
 of ice, hearts, a bolt of lightning. What is in that air goes with it: the notes shake as a wave passes, the sky and the
 stars bend, the lake and the sea ripple, the grass bows, and the lacquer of the keys mirrors it. Each mood makes its waves of
-something else: clouds of a nebula, flames, frost, tubes of light, rings on the water, smoke, strokes of a brush.
+something else: clouds of a nebula, flames, frost, tubes of light, rings on the water, smoke, strokes of a brush. The place
+darkens a little behind them, so that they are seen over a bright one too.
 
 ![Two notes whose waves meet, in six moods](docs/images/stage-waves.jpg)
 
 A mood gives way to the next in a second and a half, the new one rising from the keys. It changes with the list, with Page
 Down and Page Up, or from the piano with two gestures (*Tour...* says which moods they go through), and by itself: *When
 loud* names a mood that takes over while you play hard, and leaves a few seconds after it is calm again; the dial beside it
-says how hard.
+says how hard. The very first time a mood is chosen on a computer, the graphics card's driver needs a second or two to prepare
+it: the one that is there stays meanwhile, and the picture holds still for about half a second before the new one rises.
 
 ![Six of the drawn moods](docs/images/stage-moods.jpg)
 

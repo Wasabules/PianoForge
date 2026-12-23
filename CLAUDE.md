@@ -127,10 +127,20 @@ setting usually has to be mirrored in several places:
   `shaders/*.glsl` the drawing, `serve.cpp` the live service. `StageChannel` (engine, a shared memory) carries the
   music to come, the transport (audio thread, by the feed's frame), the look and the pictures; who watches (OBS
   first, else the window) asks for each picture at its own pace, naming the feed's frame it will show. The moods
-  (`moods.cpp`, `living.frag.glsl` the notes, `panel.frag.glsl` the places, `keys.frag.glsl` the keys) are numbered
+  (`moods.cpp`, `living.frag.glsl` the notes, `keys.frag.glsl` the keys, `panel.frag.glsl` glass's plain panel) are numbered
   by `Mood` in `scene.hpp`, whose order the application's list (`Stage::moodNames`) and the settings follow; from `summer`
-  on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`, `drawn_panel.frag.glsl`). `mood_turn.hpp`: the change from
-  one to another, and the mood that comes when it is played hard. The strikes' waves (`waves.cpp`: how each mood's goes out,
+  on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`). `mood_turn.hpp`: the change from
+  one to another, and the mood that comes when it is played hard. Behind the piano, each mood but glass has a place in three
+  dimensions, in metres (x right, y up, z away): `place.cpp` says where its camera is, what flies there (sprites, `distant` and
+  `nearby`) and what happens in it (`Scenery::happening`, sixteen times four numbers whose meaning is the place's own), as a
+  pure function of the instant too; `place_<mood>.frag.glsl` draws it by rays, with the tools of `place_common.glsl`. One text
+  gives up to three programs: `place()` what is near, every picture; `beyond(d)`, under `FAR`, what is far, kept as a panorama
+  of which a strip in 48 is drawn again each picture (read with `beyondAt`); `mapped(at)`, under `GROUND`, a map of the
+  ground made once. The renderer knows them by those exact signatures. The place is drawn once a picture, never several points
+  a pixel (`outline.frag.glsl` smooths its outlines), then seen through `window.frag.glsl`, which bends and darkens it behind
+  the waves. Shaders are compiled aside (`Renderer::ready`), the last mood staying until the next can be drawn.
+  `pianoforge-stage --midi piece.mid --from 20 --moods` draws each mood once and says which is wrong (the program's test runs
+  it; CI draws in software: two to four seconds a mood). The strikes' waves (`waves.cpp`: how each mood's goes out,
   `lawOf`; what leaps up where two of them meet, `meetings`; which others each stops against, `settle`) share one air:
   `air.frag.glsl` draws once a frame, in the notes' plane, by how much each point of it is pushed, how pressed it is, how hard
   two fronts stand against each other (head on, neither goes through the other: they are never added up as pictures), and
