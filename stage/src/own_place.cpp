@@ -17,6 +17,7 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <system_error>
 
 namespace pf::stage {
@@ -72,28 +73,37 @@ void takeNote(const std::string& path)
 }
 
 /// What a driver says of a shader, in a line: where in the file, and what. NVIDIA's `0(12) : error C0000: ...`, Mesa's
-/// `0:12(5): error: ...`, Apple's and AMD's `ERROR: 0:12: ...`.
+/// `0:12(5): error: ...`, Apple's and AMD's `ERROR: 0:12: ...`. Mesa (Intel's and AMD's cards on Linux) warns first, of the stage's own
+/// text too: the first line that says "error" is the one to tell, whatever comes before it.
 std::string whatIsWrong(const std::string& log)
 {
-    for (std::size_t i = 0; i < log.size(); ++i) {
-        if (!std::isdigit((unsigned char) log[i]) || (i > 0 && std::isalnum((unsigned char) log[i - 1])))
+    std::istringstream lines(log);
+    for (std::string line; std::getline(lines, line);) {
+        std::string low = line;
+        std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return (char) std::tolower(c); });
+        if (low.find("error") == std::string::npos)
             continue;
-        std::size_t j = i;
-        while (j < log.size() && std::isdigit((unsigned char) log[j]))
-            ++j;
-        if (j + 1 >= log.size() || (log[j] != '(' && log[j] != ':') || !std::isdigit((unsigned char) log[j + 1]))
-            continue;
-        std::size_t k = j + 1;
-        while (k < log.size() && std::isdigit((unsigned char) log[k]))
-            ++k;
-        std::string rest = log.substr(k, log.find('\n', k) - k);
-        for (const char* sign : { "error:", "error " })
-            if (const auto at = rest.find(sign); at != std::string::npos)
-                rest = rest.substr(at + std::strlen(sign));
-        rest.erase(0, rest.find_first_not_of(" ):"));
-        return "line " + log.substr(j + 1, k - j - 1) + ": " + rest.substr(0, 160);
+        for (std::size_t i = 0; i < line.size(); ++i) { // the text's number, `(` or `:`, the line's
+            if (!std::isdigit((unsigned char) line[i]) || (i > 0 && std::isalnum((unsigned char) line[i - 1])))
+                continue;
+            std::size_t j = i;
+            while (j < line.size() && std::isdigit((unsigned char) line[j]))
+                ++j;
+            if (j + 1 >= line.size() || (line[j] != '(' && line[j] != ':') || !std::isdigit((unsigned char) line[j + 1]))
+                continue;
+            std::size_t k = j + 1;
+            while (k < line.size() && std::isdigit((unsigned char) line[k]))
+                ++k;
+            std::string rest = line.substr(k);
+            for (const char* sign : { "error:", "error " })
+                if (const auto at = rest.find(sign); at != std::string::npos)
+                    rest = rest.substr(at + std::strlen(sign));
+            rest.erase(0, rest.find_first_not_of(" ):"));
+            return "line " + line.substr(j + 1, k - j - 1) + ": " + rest.substr(0, 160);
+        }
+        return line.substr(0, 200); // (an error of the whole: `main` missing, too many of something)
     }
-    return log.substr(0, std::min<std::size_t>(log.find('\n', log.find(':') + 2), 200));
+    return log.substr(0, std::min<std::size_t>(log.find('\n'), 200));
 }
 
 } // namespace

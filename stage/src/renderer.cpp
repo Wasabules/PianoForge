@@ -93,7 +93,7 @@ void Renderer::settle(GLuint p, std::string& error)
     GLint ok = 0;
     glGetProgramiv(p, GL_LINK_STATUS, &ok);
     if (ok == 0 && error.empty()) {
-        char log[2048] {};
+        char log[16384] {}; // (Mesa's warnings come before the error)
         glGetProgramInfoLog(p, sizeof log, nullptr, log);
         error = std::string("the shaders do not link: ") + log;
         GLuint parts[2] {};
