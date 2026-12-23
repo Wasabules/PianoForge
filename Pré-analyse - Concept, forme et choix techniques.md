@@ -1011,6 +1011,24 @@ Les pianistes lèvent un doigt de 22 à 26 mm en moyenne, l'enfoncement compris 
 
 *Les teintes.* Une couleur de peau est une profondeur (de la plus claire à la plus foncée) et une nuance (rose, dorée, olive), qui ne change pas la clarté. Douze ont un nom, dans une table partagée par l'application et le programme du piano 3D (`skin_tints.hpp`) ; deux réglages mènent à toutes les autres. Aucun nom d'aliment pour les peaux foncées : ambre, cuivre, bronze, châtaigne, acajou, ébène.
 
+**Piano 3D : la lumière du lieu, et ce que les mains en cachent (23 décembre 2026).** À l'usage : pas d'ombre entre les doigts, et une lumière qui ne disait rien sur les mains. L'unique lampe était presque au-dessus de la caméra, donc ses ombres tombaient là où personne ne les voit ; les touches noires n'en faisaient pas sur les blanches ; la lumière des notes traversait les doigts ; et le creux entre deux doigts n'était assombri que d'après la distance au plus proche.
+
+*Ce qu'un os cache.* Pas de carte d'ombres : une main est faite d'os ronds, et ce qu'un os cache d'une lampe ronde se calcule d'un coup (la part du disque de la lampe derrière une bande), comme ce qu'il prend de tout ce que voit un point de peau (`hides` et `covers`, dans `hands_common.glsl`). Contre des rayons tirés au hasard, l'écart typique est de 2,7 % pour une lampe et de 1,9 % pour la lumière de la pièce. Le calcul se fait pour chaque point du scan et, une fois par image, pour les touches. Une ombre est donc nette près du doigt et de plus en plus douce loin de lui, selon la largeur de la lampe, sans grain ni scintillement. La lumière des notes, celle des touches allumées et ce que l'ivoire renvoie sous les mains sont arrêtés de la même façon.
+
+*Trois lampes.* Une lampe est un point et un poids : le chemin vers elle est `at.xyz - p * at.w`, sa lumière tombe avec le carré de cette longueur. Au poids zéro c'est un soleil, le même sur toutes les touches ; sinon une bougie posée sur le piano, et c'est le même calcul. Sa couleur est celle d'un corps qui brille, de 1 900 à 18 500 K, répartie comme l'œil la compte (en inverse de la température), puis d'un verre coloré qui ne change pas la clarté. Trois suffisent à un photographe, et chacune se paie.
+
+*Une lumière par ambiance.* Une seule table pour l'application et pour le programme (`stage_lights.hpp`) : celle de chacune des dix-sept ambiances, douze qui ont un nom, et tout ce qu'on règle soi-même. La première lampe d'une ambiance reste presque blanche, pour qu'une peau reste une peau ; la couleur du lieu vient de l'autre côté. Une peau foncée garde, sous toutes, le même rapport de clarté avec l'ivoire qu'avant (un cinquième sous la lampe du piano, jusqu'à un tiers sous un soleil haut).
+
+*Le canal vers OBS.* Les lampes voyagent dans la mémoire partagée après tout le reste, là où il n'y avait rien : un plugin OBS déjà installé continue de marcher, et c'est le programme du piano 3D qui les dessine.
+
+| ms par image (1080p, ambiance Glass, tout lissé 4 fois, GTX 1660 Ti Max-Q) | avant | une lampe | deux | trois |
+|---|---|---|---|---|
+| sans les mains | 2,0 | 2,3 | 2,5 | 2,8 |
+| mains de verre | 3,7 | 3,8 | 4,2 | 4,6 |
+| mains de peau | 2,9 | 3,7 | 4,2 | 4,8 |
+
+Dans les ambiances les plus chères (Storm, Cherry blossom), avec leurs propres lampes, 5,4 ms sans les mains et 7,5 avec des mains de peau, sur les 16,7 que laisse un direct à 60 images par seconde. La puce Intel (UHD 630, en 720p) met 12 ms sans les mains, 15 avant ; avec elles 39, toujours trop.
+
 **Le plugin VST3 (7 novembre 2026).** PianoForge dans un DAW (`plugin/`, JUCE, format VST3).
   - *Le même son que l'application.* Le plugin joue la même chaîne : le moteur modal, la salle et la position d'écoute (casque compris), le limiteur.
     - Il suit la même règle de fréquence : au-delà de 50 kHz, le moteur tourne à 44,1 ou 48 kHz et `pf::Upsampler` remonte le son. La latence, 127 échantillons à 192 kHz, est annoncée à l'hôte ; elle est nulle sinon.

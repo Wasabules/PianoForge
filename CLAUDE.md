@@ -147,7 +147,13 @@ setting usually has to be mirrored in several places:
   table, `engine/include/pianoforge/skin_tints.hpp`, for the application's palette and the stage): a scan
   (`stage/assets/hand.mesh`, made by `tools/hand/make_hand.py` from a CC0 one, with Blender's Python module) that
   `hand_skin.cpp` moves with those same bones and two more, for the skin between the thumb and the index, `skin.vert.glsl`
-  and `skin.frag.glsl` its light and its skin. On a real
+  and `skin.frag.glsl` its light and its skin. The light of the place (`--lamp candles`, or numbers) is one table too,
+  `stage_lights.hpp`: up to three lamps (`StageLight`), each mood's own (`kMoodLights`) and those with a name, and what the
+  shaders and the palette make of them (`litBy`: a lamp's way is `at.xyz - p * at.w`, so that a far one and a near one are
+  the same thing). No shadow map: what a bone hides of a lamp (`hides`) and of the room (`covers`) is in closed form in
+  `hands_common.glsl`, for each point of the skin and, once a frame, for the keys (`handshade.frag.glsl`); the notes' light
+  is stopped the same way. In the channel the lamps come after all the rest: what an OBS plugin already installed reads
+  (`StageChannelHeader`) stays where it is. On a real
   piano (`--piano x,y,...`, `Request.placed`), `placedCamera` makes the camera from the keyboard's four corners in
   the picture (`piano_placement.hpp`, shared with the OBS plugin). `app/src/Stage.cpp` feeds it and starts the
   program when someone asks; it ends by itself. Try it without the application: `pianoforge-stage --midi piece.mid

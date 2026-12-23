@@ -266,7 +266,7 @@ included, about 25 ms on an Intel UHD 630 (the outlines alone smoothed). It draw
 The mood changes what the notes are made of, what a strike throws up, the place behind the keyboard and how the keys are
 dressed: glass (the plain one), water, fire, nature (vines that flower as they play), cosmos, storm (lightning down to
 the keys), ice and snow, liquid gold, liquid neon, cherry blossom. A chord strikes harder than its notes one by one. The
-two hands keep their own colours in all of them, and a picture stays under 5 ms on the same GeForce.
+two hands keep their own colours in all of them, and a picture stays under 6 ms on the same GeForce.
 
 Seven more are drawn, flat and in tones, as an animated film's pictures: summer sky (carp streamers before a sky of high
 clouds), festival (paper lanterns, and each strike a small firework over the river), comet (nightfall over a lake), tide
@@ -303,7 +303,7 @@ what you hold, and they are ready for what most often comes next, a scale that g
 sometimes with another finger than yours, and a fraction of a second after you in a leap.
 
 The camera is raised when they are asked for: from the front, the knuckles hide the fingers. On the same GeForce, they cost
-some 1 ms more a picture of skin, 2 to 3 of glass. (`--hands 40` for glass and `--hands 40 --skin amber` for skin, or
+some 1.5 to 2 ms more a picture of skin, 2 to 3 of glass. (`--hands 40` for glass and `--hands 40 --skin amber` for skin, or
 `--skin 50,45`, its two dials, for a file drawn by itself; `--live` draws them as if someone were playing it.)
 
 ![The hands, of skin](docs/images/stage-hands-skin.jpg)
@@ -312,9 +312,23 @@ some 1 ms more a picture of skin, 2 to 3 of glass. (`--hands 40` for glass and `
 
 ![And of glass](docs/images/stage-hands.jpg)
 
+*Lamps* is the light of the place, on the keys and on the hands: the black keys throw their shade on the white ones, a
+finger on the next one and on the keys under it, and the notes' own light stops at the fingers in its way. Each mood has a
+light of its own: the lamp of a piano for glass, two flames for fire, a moon over the tide, a pink sign and a blue one for
+neon, three spots for the concert. Or choose one for all of them, among twelve (piano lamp, daylight, studio, low sun,
+candles, moonlight, spotlights, neon signs, lagoon, rose and gold, red room, and the notes alone), or make your own of up to
+three lamps. Drag them over the small keyboard to where they should stand, and turn the dials of the one you hold: its power,
+its warmth from the blue of the sky to a candle, a colour and how much of it, how near it is (far, it lights every key the
+same; near, what is about it), how soft its shades are, how much it flickers; then, for all of them, how dark the shades
+are. (`--lamp candles` for a file drawn by itself, or in numbers: `--lamp 58/46,0,318,55,-86,34,45,45,0/46,0,190,60,86,34,45,45,0`
+is the neon signs: the shades, then for each lamp its power, warmth, colour, how much of it, side, height, nearness, softness
+and flicker. `--light 80` is the notes' light.) Each lamp more costs 0.3 to 0.5 ms a picture.
+
+![One passage under six lights](docs/images/stage-lamps.jpg)
+
 *Smoothing* is the anti-aliasing: off, the outlines alone (4 or 8 points a pixel), or everything (the same, each point drawn
 for itself), which also calms the thin lines of light between the keys, the reflections and the notes. "Everything, 4x", the
-one to begin with, takes 2 to 5 ms a picture in 1080p on the same GeForce, 8x 4 to 10 ms. A card that cannot follow falls
+one to begin with, takes 2 to 6 ms a picture in 1080p on the same GeForce, 8x 4 to 10 ms. A card that cannot follow falls
 back to the outlines by itself, and the window says so.
 
 The keys take the notes' light and mirror them, the black ones above all: *Reflections*, in the stream look, says how much.
