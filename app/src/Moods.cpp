@@ -80,6 +80,25 @@ bool sizeOf(const juce::MemoryBlock& data, int& wide, int& tall, int& held)
     return false;
 }
 
+/// Whether a JPEG says more than its picture: any segment of an application but JFIF's own (Exif, XMP: the telephone, the hour,
+/// the place), or a comment.
+bool saysMore(const juce::MemoryBlock& data)
+{
+    const auto* d = static_cast<const std::uint8_t*>(data.getData());
+    const std::size_t n = data.getSize();
+    for (std::size_t i = 2; i + 4 <= n;) {
+        if (d[i] != 0xff)
+            return true; // (not as it should be: written again)
+        const int kind = d[i + 1];
+        if (kind == 0xda) // the picture itself
+            return false;
+        if ((kind >= 0xe1 && kind <= 0xef) || kind == 0xfe)
+            return true;
+        i += 2 + (std::size_t) d[i + 2] * 256 + d[i + 3];
+    }
+    return true;
+}
+
 juce::Image upright(const juce::Image& as, int held)
 {
     if (held <= 1)
@@ -529,8 +548,21 @@ juce::String Moods::exportTo(const juce::String& key, const juce::File& file) co
     put(words.data(), words.size(), "mood.txt");
     if (e->folder != juce::File()) {
         juce::MemoryBlock data;
-        if (const auto picture = pictureIn(e->folder); picture != juce::File() && picture.loadFileAsData(data))
-            put(data.getData(), data.getSize(), picture.getFileName().toRawUTF8());
+        if (const auto picture = pictureIn(e->folder); picture != juce::File() && picture.loadFileAsData(data)) {
+            // One that was put in the folder by hand may say where it was taken: only its points are sent.
+            const bool png = picture.hasFileExtension("png");
+            if (png || saysMore(data)) {
+                juce::String wrong;
+                const auto image = readPicture(picture, wrong);
+                juce::MemoryOutputStream again;
+                juce::JPEGImageFormat jpeg;
+                jpeg.setQuality(0.9f);
+                if (!image.isValid() || !(png ? juce::PNGImageFormat().writeImageToStream(image, again) : jpeg.writeImageToStream(image, again)))
+                    return "This mood's picture cannot be sent. " + wrong;
+                data = again.getMemoryBlock();
+            }
+            put(data.getData(), data.getSize(), png ? "picture.png" : "picture.jpg");
+        }
         data.reset();
         if (const auto place = e->folder.getChildFile("place.glsl"); place.existsAsFile() && place.loadFileAsData(data))
             put(data.getData(), data.getSize(), "place.glsl");

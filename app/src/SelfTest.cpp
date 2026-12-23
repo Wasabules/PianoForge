@@ -159,6 +159,15 @@ void checkMoods(Report& r)
                     && !c->folder.getChildFile("place.glsl").exists(),
                 "moods: sent in a file and opened again, the same; without its place when that is not wanted" + (out + in + added + bare).trim());
 
+        // The same photograph, put in the folder by hand: what the telephone wrote in it is not sent.
+        a->folder.getChildFile("picture.jpg").replaceWithData(held.getData(), held.getSize());
+        StageMoodParcel byHand;
+        const bool goes = moods.exportTo(key, sent).isEmpty() && Moods::open(sent, byHand).isEmpty();
+        const std::string gone(static_cast<const char*>(byHand.picture.getData()), byHand.picture.getSize());
+        const auto stands = juce::ImageFileFormat::loadFrom(byHand.picture.getData(), byHand.picture.getSize());
+        r.check(goes && gone.find("GPShome") == std::string::npos && gone.find("Exif") == std::string::npos && stands.getWidth() == 320 && stands.getHeight() == 480,
+                "moods: a photograph put in the folder by hand is sent without what it says of itself");
+
         // What anybody may send.
         const auto zipped = [&](std::initializer_list<std::pair<const char*, juce::MemoryBlock>> entries) {
             juce::ZipFile::Builder zip;
