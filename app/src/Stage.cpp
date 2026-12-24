@@ -2,6 +2,8 @@
 
 #include "Stage.h"
 
+#include "OwnLocation.h"
+
 #include <scene.hpp> // stage/: the notes of a file, a hand to each
 
 namespace pf::app {
@@ -262,7 +264,7 @@ juce::File Stage::program()
 #else
     const juce::String name = "pianoforge-stage";
 #endif
-    const auto here = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    const auto here = executableFolder();
     if (const auto beside = here.getChildFile(name); beside.existsAsFile())
         return beside;
     // A build folder: <build>/app/PianoForgeApp_artefacts/<configuration>/ and <build>/stage/ (macOS: inside the .app).

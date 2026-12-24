@@ -10,6 +10,7 @@
 #include "KeyboardInput.h"
 #include "MidiFilePlayer.h"
 #include "Improviser.h"
+#include "Improvisers.h"
 #include "MidiLibrary.h"
 #include "Moods.h"
 #include "OfflineRender.h"
@@ -22,6 +23,7 @@
 #include "ui/StreamLookPanel.h"
 #include "ReferencePlayer.h"
 #include "SampleBank.h"
+#include "SettingsLocation.h"
 #include "Stage.h"
 #include "StreamLook.h"
 #include "TakeRecorder.h"
@@ -2221,6 +2223,33 @@ int runMoodsCheck(const juce::StringArray&)
 {
     Report r;
     checkMoods(r);
+    std::printf("%s", r.text.toRawUTF8());
+    return r.passed ? 0 : 1;
+}
+
+int runPartsCheck(const juce::StringArray&)
+{
+    Report r;
+    const auto stage = Stage::program();
+    r.check(stage.existsAsFile(), "the 3D piano's program: " + stage.getFullPathName());
+    const auto pieces = MidiLibrary::pieces().size();
+    r.check(pieces > 0, "the MIDI library: " + juce::String((int) pieces) + " pieces, " + MidiLibrary::folder().getFullPathName());
+    const auto gallery = Moods::galleryFolder();
+    r.check(gallery.isDirectory(), "the moods' gallery: " + gallery.getFullPathName());
+    const auto engines = Improvisers::ownFolder();
+    r.check(engines.isDirectory(), "the autopilot's engines: " + engines.getFullPathName());
+#if JUCE_LINUX || JUCE_BSD
+    // Where the settings go: as the environment says, unless there are some at the usual place only.
+    const auto scratch = juce::File::createTempFile("parts");
+    const auto usual = scratch.getChildFile("usual/PianoForge"), other = scratch.getChildFile("other");
+    const auto keep = [](const juce::File& folder) { return folder.createDirectory().wasOk() && folder.getChildFile("PianoForge.settings").replaceWithText("x"); };
+    bool right = settingsFolder(usual, {}) == usual && settingsFolder(usual, "somewhere") == usual
+              && settingsFolder(usual, other.getFullPathName()) == other.getChildFile("PianoForge");
+    right = right && keep(usual) && settingsFolder(usual, other.getFullPathName()) == usual;
+    right = right && keep(other.getChildFile("PianoForge")) && settingsFolder(usual, other.getFullPathName()) == other.getChildFile("PianoForge");
+    scratch.deleteRecursively();
+    r.check(right, "the settings' folder: XDG_CONFIG_HOME's, unless the settings are at the usual place only: " + settingsFolder().getFullPathName());
+#endif
     std::printf("%s", r.text.toRawUTF8());
     return r.passed ? 0 : 1;
 }

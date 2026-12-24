@@ -17,6 +17,11 @@ tried='
 tried() { # <what> <bin folder>
     "$2/pianoforge" --moods-check > /tmp/said 2>&1 || { cat /tmp/said; echo "$1: the application does not start, or its moods are wrong"; exit 1; }
     grep -q "4 of the gallery" /tmp/said || { cat /tmp/said; echo "$1: the gallery is not beside the application"; exit 1; }
+    # What is installed with it, found by whatever name it is started: its path, its name alone (a terminal), a link to it.
+    mkdir -p /tmp/links && ln -sf "$2/pianoforge" /tmp/links/piano
+    for by in "$2/pianoforge" pianoforge /tmp/links/piano; do
+        (cd / && PATH="$2:$PATH" "$by" --parts-check) > /tmp/said 2>&1 || { cat /tmp/said; echo "$1: started as $by, it misses what is installed with it"; exit 1; }
+    done
     "$2/pianoforge-stage" --mood-numbers | grep -q video-start || { echo "$1: the 3D piano does not start"; exit 1; }
     echo "$1: starts"
 }
@@ -45,7 +50,7 @@ tar xzf "/files/PianoForge-$VERSION-linux-$ARCH.tar.gz"
 tried ".tar.gz" "/tmp/PianoForge-$VERSION-linux-$ARCH/bin"
 cp "/files/PianoForge-$VERSION-$ARCH.AppImage" image && chmod +x image
 ./image --appimage-extract > /dev/null
-squashfs-root/AppRun --moods-check > /tmp/said 2>&1 && grep -q "4 of the gallery" /tmp/said || { cat /tmp/said; echo "AppImage: does not start"; exit 1; }
+squashfs-root/AppRun --moods-check > /tmp/said 2>&1 && grep -q "4 of the gallery" /tmp/said && squashfs-root/AppRun --parts-check > /tmp/said 2>&1 || { cat /tmp/said; echo "AppImage: does not start"; exit 1; }
 echo "AppImage: starts"
 plugin="/files/PianoForge-$VERSION-OBS-plugin-linux-$ARCH.tar.gz"
 if [ -f "$plugin" ]; then

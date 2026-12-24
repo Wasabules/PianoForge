@@ -125,7 +125,7 @@ cmake --install build/linux-gcc --component pianoforge --prefix ~/.local     # o
   `PianoForge --audio-check [--type PipeWire|ALSA|JACK] [--device ...] [--rate ...] [--block ...] [report]` opens an
   output as the application does and measures it (blocks, waits, latency, xruns, the audio thread).
 - MP3: LAME, loaded when it is installed (Debian and Ubuntu `libmp3lame0`, Fedora `lame-libs`, Arch `lame`).
-- Settings in `~/.config/PianoForge` (`$XDG_CONFIG_HOME`), recordings and takes in the XDG documents folder
+- Settings in `~/.config/PianoForge` (in `$XDG_CONFIG_HOME` when it is set, unless there are already some in `~/.config`), recordings and takes in the XDG documents folder
   (`~/Documents/PianoForge`), what is deleted to the desktop's trash.
 - Packages: `cpack -G DEB` (or `RPM`) in the build folder makes `pianoforge_<version>_amd64.deb` (or the .rpm): the
   application, its menu entry (with "Start a recording" and "Recordings and takes"), icons and AppStream metadata

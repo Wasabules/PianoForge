@@ -2,13 +2,15 @@
 
 #include "Improvisers.h"
 
+#include "OwnLocation.h"
+
 #include <algorithm>
 
 namespace pf::app {
 
 juce::File Improvisers::ownFolder()
 {
-    const auto exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    const auto exeDir = executableFolder();
     const auto holds = [](const juce::File& f) { return f.getChildFile("manage.py").existsAsFile(); };
     for (const auto& c : { exeDir.getChildFile("improvisers"),                                    // Windows
                            exeDir.getSiblingFile("share").getChildFile("pianoforge/improvisers"), // Linux

@@ -2,6 +2,8 @@
 
 #include "SingleInstance.h"
 
+#include "SettingsLocation.h"
+
 #include <juce_events/juce_events.h>
 
 #if defined(__linux__)
@@ -36,7 +38,7 @@ sockaddr_un address(socklen_t& length)
 {
     sockaddr_un a {};
     a.sun_family = AF_UNIX;
-    const auto folder = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getFullPathName();
+    const auto folder = settingsFolder().getParentDirectory().getFullPathName();
     const auto name = "pianoforge-" + juce::String((int) getuid()) + "-" + juce::String::toHexString(folder.hashCode64());
     const auto utf8 = name.toStdString();
     std::memcpy(a.sun_path + 1, utf8.data(), std::min(utf8.size(), sizeof(a.sun_path) - 2)); // sun_path[0] = 0: abstract

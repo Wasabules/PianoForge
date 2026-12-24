@@ -2,11 +2,13 @@
 
 #include "MidiLibrary.h"
 
+#include "OwnLocation.h"
+
 namespace pf::app {
 
 juce::File MidiLibrary::folder()
 {
-    const auto exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    const auto exeDir = executableFolder();
     const juce::File candidates[] = {
         exeDir.getChildFile("midi"),                                // Windows: the installer's {app}\midi
         exeDir.getSiblingFile("share").getChildFile("pianoforge/midi"), // Linux: /usr/bin -> /usr/share/pianoforge/midi

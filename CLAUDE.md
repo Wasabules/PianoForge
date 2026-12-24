@@ -21,7 +21,7 @@ cmake --build --preset linux-release --target modal_engine_test   # one target
 ctest --preset linux-release                               # all C++ tests
 ctest --preset linux-release -R modal_engine               # one test (names: velocity_curve, mode_bank, modal_engine,
                                                            # room, sequence, upsampler, limiter, tone, piano_gestures,
-                                                           # audio_feed, stream_look, stage_mood, application_moods, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_program, stage_film (needs FFmpeg, else it skips),
+                                                           # audio_feed, stream_look, stage_mood, application_moods, application_parts, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_program, stage_film (needs FFmpeg, else it skips),
                                                            # obs_overlay, obs_eye, obs_plugin)
 xvfb-run -a ctest --preset linux-release                   # headless Linux: plugin_host needs a display
 build/linux-gcc/app/PianoForgeApp_artefacts/Release/PianoForge
@@ -34,7 +34,7 @@ compile definitions recompiles every JUCE module. To iterate on the app, a secon
 seconds: `cmake -S . -B build/linux-dev -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DFETCHCONTENT_BASE_DIR=$PWD/build/_deps
 -DPIANOFORGE_PLUGIN=OFF`, then `cmake --build build/linux-dev --target PianoForgeApp`. Never start a second build in the same build folder while one runs
 (ninja does not lock it). To try the GUI without touching the real settings, run it with `HOME` pointed at a scratch
-folder (on Linux the settings go to `$XDG_CONFIG_HOME/PianoForge`, see `app/src/SettingsLocation.h`).
+folder (`XDG_CONFIG_HOME` alone does not do: settings already in `~/.config` are kept, see `app/src/SettingsLocation.h`).
 
 C++ tests are plain executables (no framework): a local `check(cond, "what")` prints `[PASS]`/`[FAIL]` and the exit
 code is the failure count. Engine tests use synthetic profiles built in the test; tests that need the corpus skip
@@ -47,7 +47,8 @@ is used only when the corpus has none.
 
 App headless modes (see `app/src/Main.cpp`): `--selftest <corpus pass folder> <report>`,
 `--render in.mid out.wav <corpus pass folder> [--engine modal]`, `--check-update <address> <report>`, `--list-audio`,
-`--midi-monitor`, `--moods-check` (the moods' library alone: a ctest), `--ui-snapshots`, `--mirror-check`, `<piece.mid> --window-snapshot <file.png> [seconds] [--window-size
+`--midi-monitor`, `--moods-check` (the moods' library alone: a ctest), `--parts-check` (what is installed with it, found: a ctest, and
+how each package is tried), `--ui-snapshots`, `--mirror-check`, `<piece.mid> --window-snapshot <file.png> [seconds] [--window-size
 WxH] [--stage [--customise]] [--video out.mp4]` (the main window, or the 3D piano's, perhaps with the mood's editor open, or "Make a video" making that file as the settings say, with the piece playing silently: README's docs/images; run with a scratch HOME and
 `PIANOFORGE_AUDIO_FEED` set so that the real settings and the OBS feed stay untouched).
 

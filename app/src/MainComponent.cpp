@@ -8,6 +8,7 @@
 
 #include "CurveText.h"
 #include "OfflineRender.h"
+#include "OwnLocation.h"
 #include "PipeWireAudio.h"
 #include "Presets.h"
 #include "SettingsLocation.h"
@@ -77,7 +78,7 @@ juce::File findCorpus(const juce::String& saved)
     if (const auto env = juce::SystemStats::getEnvironmentVariable("PIANOFORGE_CORPUS", {}); env.isNotEmpty())
         if (const auto d = passIn(juce::File(env)); d.isDirectory())
             return d;
-    auto dir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    auto dir = executableFolder();
     for (int i = 0; i < 10 && dir.exists(); ++i, dir = dir.getParentDirectory())
         if (const auto d = passIn(dir.getChildFile("corpus")); d.isDirectory())
             return d;

@@ -246,3 +246,10 @@ endif()
 
 # The part of the self-test that needs neither a corpus nor a sound card: the 3D piano's moods, made, sent, opened.
 add_test(NAME application_moods COMMAND PianoForgeApp --moods-check)
+# What is installed with it, found. On Linux it is started as in a terminal, by its name alone and from another folder: 0.2.0
+# took the folder one was in for its own, and only tests that gave its whole path had been run.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(NAME application_parts COMMAND sh -c "cd / && PATH=\"$1:$PATH\" && exec PianoForge --parts-check" sh $<TARGET_FILE_DIR:PianoForgeApp>)
+else()
+    add_test(NAME application_parts COMMAND PianoForgeApp --parts-check)
+endif()

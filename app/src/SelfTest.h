@@ -14,4 +14,9 @@ int runSelfTest(const juce::StringArray& arguments);
 /// `--moods-check`: that part of it which looks at the 3D piano's moods, alone (it needs no corpus and no sound: a ctest).
 int runMoodsCheck(const juce::StringArray& arguments);
 
+/// `--parts-check`: what is installed with the application, found from wherever it was started and by whatever name (the 3D
+/// piano's program, the MIDI library, the moods' gallery, the autopilot's engines), and where its settings are. A ctest, and
+/// how each package is tried.
+int runPartsCheck(const juce::StringArray& arguments);
+
 } // namespace pf::app
