@@ -41,6 +41,11 @@ public:
             quit();
             return;
         }
+        if (arguments.contains("--moods-check")) {
+            setApplicationReturnValue(runMoodsCheck(arguments));
+            quit();
+            return;
+        }
         if (arguments.contains("--midi-monitor")) {
             setApplicationReturnValue(runMidiMonitor(arguments));
             quit();
@@ -117,7 +122,9 @@ public:
 
         // --window-snapshot <file.png> [seconds] [--window-size WxH]: the window as it is after `seconds` (8 by default:
         // the profile loaded), a MIDI file given playing silently from the third second (its keys lit), saved as a PNG,
-        // then quit. The README's screenshots (docs/images); with HOME pointed at a scratch folder.
+        // then quit. The README's screenshots (docs/images); with HOME pointed at a scratch folder. With --stage, the 3D
+        // piano's window opens as the piece starts, and is the one saved; with --customise, its mood taken apart beside it.
+        // With --video <file>, "Make a video" is, making that file as the settings say; it quits once the file is made.
         if (const int at = arguments.indexOf("--window-snapshot"); at >= 0) {
             const juce::File file = juce::File::getCurrentWorkingDirectory().getChildFile(arguments[at + 1]);
             const double seconds = arguments[at + 2].getDoubleValue() > 0.0 ? arguments[at + 2].getDoubleValue() : 8.0;
@@ -127,19 +134,32 @@ public:
             juce::Timer::callAfterDelay(3000, [this] {
                 if (window != nullptr)
                     window->content().playForSnapshot();
+                if (window != nullptr && getCommandLineParameterArray().contains("--stage"))
+                    if (auto* piano = dynamic_cast<StagePanel*>(&window->content().showStage()); piano != nullptr && getCommandLineParameterArray().contains("--customise"))
+                        piano->editMood(true);
             });
             juce::Timer::callAfterDelay((int) (1000.0 * seconds) - 1000, [this] { // the counters again, just before
                 if (window != nullptr)
                     window->content().playForSnapshot();
             });
+            if (const int film = arguments.indexOf("--video"); film >= 0)
+                juce::Timer::callAfterDelay((int) (1000.0 * seconds) - 900, [this, target = juce::File::getCurrentWorkingDirectory().getChildFile(arguments[film + 1])] {
+                    if (window != nullptr)
+                        window->content().showVideo().make(target);
+                });
             juce::Timer::callAfterDelay((int) (1000.0 * seconds), [this, file] {
                 if (window != nullptr) {
-                    const auto image = window->createComponentSnapshot(window->getLocalBounds(), true, 1.0f);
+                    juce::Component* shown = window.get();
+                    if (getCommandLineParameterArray().contains("--video"))
+                        shown = &window->content().showVideo();
+                    else if (getCommandLineParameterArray().contains("--stage"))
+                        shown = &window->content().showStage();
+                    const auto image = shown->createComponentSnapshot(shown->getLocalBounds(), true, 1.0f);
                     file.deleteFile();
                     juce::FileOutputStream out(file);
                     juce::PNGImageFormat().writeImageToStream(image, out);
                 }
-                quit();
+                quitOnceFilmed();
             });
         }
     }
@@ -153,6 +173,14 @@ public:
     void systemRequestedQuit() override { quit(); }
 
 private:
+    void quitOnceFilmed()
+    {
+        if (window != nullptr && getCommandLineParameterArray().contains("--video") && window->content().showVideo().running())
+            juce::Timer::callAfterDelay(200, [this] { quitOnceFilmed(); });
+        else
+            quit();
+    }
+
     class Window final : public juce::DocumentWindow {
     public:
         explicit Window(const juce::String& name)

@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: CC0-1.0
+name = Rainy window
+author = PianoForge
+licence = CC0-1.0
+about = A city at night behind a window it rains on. The lights are those of the last notes played. Its place is the example of moods/README.md.
+base = glass
+
+flies = water
+shape = drop
+thrown = 60
+place = shader
+wander = 60
+mirror = 130
+lamp = 58/36,55,0,0,-60,40,45,55,0/22,0,215,55,80,34,20,50,0

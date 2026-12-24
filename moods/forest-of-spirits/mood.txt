@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: CC0-1.0
+name = Forest of spirits
+author = PianoForge
+licence = CC0-1.0
+about = Night in the forest: small lights leave each note, paper lanterns rise, everything is green and still.
+base = nature
+
+flies = tide
+shape = glow
+thrown = 160
+size = 130
+life = 160
+tint = 70
+tint-hue = 150
+tint-pale = 40
+air-shape = lantern
+air = 160
+air-pace = 60
+wave-force = 80
+wave-life = 170
+wave-speed = 70
+place-light = 60
+place-colour = 85
+place-hue = 40
+place-pace = 50
+bloom = 150

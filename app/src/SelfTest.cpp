@@ -11,6 +11,7 @@
 #include "MidiFilePlayer.h"
 #include "Improviser.h"
 #include "MidiLibrary.h"
+#include "Moods.h"
 #include "OfflineRender.h"
 #include "ui/EnginePanel.h"
 #include "ui/RoomPanel.h"
@@ -21,8 +22,10 @@
 #include "ui/StreamLookPanel.h"
 #include "ReferencePlayer.h"
 #include "SampleBank.h"
+#include "Stage.h"
 #include "StreamLook.h"
 #include "TakeRecorder.h"
+#include "VideoExport.h"
 
 #include <pianoforge/modal_engine.hpp>
 
@@ -30,6 +33,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 #include <thread>
 
 namespace pf::app {
@@ -67,6 +72,159 @@ juce::AudioBuffer<float> renderNote(ReferencePlayer& p, int note, int velocity, 
         out.copyFrom(1, start, r.data(), n);
     }
     return out;
+}
+
+/// The 3D piano's moods, in a folder of their own: one of the stage's tuned and put back; one of one's own made of it, written,
+/// read again, written by hand; a photograph put in it, upright and without what the telephone wrote in it; sent and opened
+/// again; and files that are not what they say they are, refused, or held inside the folder of the moods.
+void checkMoods(Report& r)
+{
+    const auto base = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-selftest-moods");
+    base.deleteRecursively();
+    base.createDirectory();
+    {
+        juce::PropertiesFile settings(base.getChildFile("PianoForge.settings"), juce::PropertiesFile::Options());
+        Moods moods(settings);
+        const auto count = [&](StageMoodEntry::From from) { return (int) std::count_if(moods.all().begin(), moods.all().end(), [&](const auto& e) { return e.from == from; }); };
+        r.check(count(StageMoodEntry::From::stage) == pf::kStageMoods && count(StageMoodEntry::From::gallery) >= 4 && count(StageMoodEntry::From::own) == 0,
+                "moods: the stage's " + juce::String(count(StageMoodEntry::From::stage)) + ", " + juce::String(count(StageMoodEntry::From::gallery)) + " of the gallery");
+
+        auto to = moods.numbers(*moods.find("fire"));
+        to.thrown = 180;
+        to.lamp = { 1, 60, { { 40, 0, 210, 60, -50, 40, 10, 50, 0 } } };
+        moods.tune("fire", to);
+        const bool tuned = Moods(settings).numbers(*moods.find("fire")) == to && moods.tuned(*moods.find("fire")) && !moods.tuned(*moods.find("water")) && moods.forStage(*moods.find("fire")).id == 0;
+        juce::String key, twin;
+        const auto trouble = moods.saveAs("fire", "Evening / fire: 1", key);
+        moods.reset("fire");
+        const auto* mine = moods.find(key);
+        r.check(tuned && trouble.isEmpty() && mine != nullptr && moods.numbers(*mine) == to && mine->base == 2 && !moods.tuned(*moods.find("fire")) && mine->folder.getParentDirectory() == Moods::ownFolder(settings),
+                "moods: one tuned, kept in the settings; one of one's own made of it, and the first as it was" + (trouble.isEmpty() ? juce::String() : ": " + trouble));
+        if (mine == nullptr)
+            return;
+        moods.saveAs(key, "Evening / fire: 1", twin);
+        r.check(moods.find(twin) != nullptr && moods.find(twin)->name != moods.find(key)->name && moods.find(twin)->id != moods.find(key)->id && moods.find(key)->id != 0, "moods: two of the same name are two");
+
+        to.size = 210;
+        moods.tune(key, to);
+        moods.flush();
+        const auto file = moods.find(key)->folder.getChildFile("mood.txt");
+        const bool written = file.loadFileAsString().contains("size = 210");
+        file.replaceWithText(file.loadFileAsString().replace("size = 210", "size = 55"), false, false, "\n");
+        file.setLastModificationTime(juce::Time::getCurrentTime() + juce::RelativeTime::seconds(3)); // (a date no finer than a second would hide it)
+        juce::Thread::sleep(520);
+        r.check(written && moods.poll({ key }) && moods.numbers(*moods.find(key)).size == 55.0f, "moods: its file is written as it is tuned, and read again when it is written by hand");
+
+        // A photograph as a telephone writes it: lying, red at its left, and "held upright" in its Exif (6), with a place in it.
+        juce::Image photo(juce::Image::RGB, 480, 320, true, juce::SoftwareImageType());
+        {
+            juce::Graphics g(photo);
+            g.fillAll(juce::Colours::blue);
+            g.setColour(juce::Colours::red);
+            g.fillRect(0, 0, 240, 320);
+        }
+        juce::MemoryOutputStream jpeg;
+        juce::JPEGImageFormat().writeImageToStream(photo, jpeg);
+        juce::MemoryBlock held(jpeg.getData(), jpeg.getDataSize());
+        const std::uint8_t exif[] = { 0xff, 0xe1, 0, 44, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0, 'G', 'P', 'S', 'h', 'o', 'm', 'e', '!', 0, 0 };
+        held.insert(exif, sizeof exif, 2);
+        const auto shot = base.getChildFile("photo.jpg");
+        shot.replaceWithData(held.getData(), held.getSize());
+        const auto put = moods.setPicture(key, shot);
+        to = moods.numbers(*moods.find(key));
+        to.place = pf::StageMood::kPicture;
+        moods.tune(key, to);
+        juce::MemoryBlock kept;
+        const auto picture = moods.find(key)->folder.getChildFile("picture.jpg");
+        picture.loadFileAsData(kept);
+        const auto upright = juce::ImageFileFormat::loadFrom(picture);
+        const std::string bytes(static_cast<const char*>(kept.getData()), kept.getSize());
+        const auto plain = juce::File(juce::String::fromUTF8(moods.forStage(*moods.find(key)).picture));
+        juce::MemoryBlock ppm;
+        plain.loadFileAsData(ppm);
+        r.check(put.isEmpty() && upright.getWidth() == 320 && upright.getHeight() == 480 && upright.getPixelAt(160, 60).getRed() > 200 && upright.getPixelAt(160, 420).getBlue() > 200
+                    && bytes.find("GPShome") == std::string::npos && ppm.getSize() == 15 + 320 * 480 * 3 && std::memcmp(ppm.getData(), "P6\n320 480\n255\n", 15) == 0,
+                "moods: a photograph put in it, upright, without what the telephone wrote in it" + (put.isEmpty() ? juce::String() : ": " + put));
+
+        // Sent, and opened again.
+        const auto sent = base.getChildFile("sent.pfmood");
+        moods.startPlace(key);
+        moods.describe(key, "Evening", "Somebody", "CC0-1.0", "Two words");
+        StageMoodParcel parcel;
+        juce::String there, without;
+        const auto out = moods.exportTo(key, sent), in = Moods::open(sent, parcel);
+        const auto added = moods.add(parcel, true, there), bare = moods.add(parcel, false, without);
+        const auto *a = moods.find(key), *b = moods.find(there), *c = moods.find(without);
+        r.check(out.isEmpty() && in.isEmpty() && added.isEmpty() && bare.isEmpty() && b != nullptr && c != nullptr && a->made == b->made && b->author == "Somebody" && b->about == "Two words" && b->name == "Evening 2"
+                    && b->folder.getChildFile("place.glsl").hasIdenticalContentTo(a->folder.getChildFile("place.glsl")) && b->folder.getChildFile("picture.jpg").hasIdenticalContentTo(a->folder.getChildFile("picture.jpg"))
+                    && !c->folder.getChildFile("place.glsl").exists(),
+                "moods: sent in a file and opened again, the same; without its place when that is not wanted" + (out + in + added + bare).trim());
+
+        // The same photograph, put in the folder by hand: what the telephone wrote in it is not sent.
+        a->folder.getChildFile("picture.jpg").replaceWithData(held.getData(), held.getSize());
+        StageMoodParcel byHand;
+        const bool goes = moods.exportTo(key, sent).isEmpty() && Moods::open(sent, byHand).isEmpty();
+        const std::string gone(static_cast<const char*>(byHand.picture.getData()), byHand.picture.getSize());
+        const auto stands = juce::ImageFileFormat::loadFrom(byHand.picture.getData(), byHand.picture.getSize());
+        r.check(goes && gone.find("GPShome") == std::string::npos && gone.find("Exif") == std::string::npos && stands.getWidth() == 320 && stands.getHeight() == 480,
+                "moods: a photograph put in the folder by hand is sent without what it says of itself");
+
+        // A video stays where it is: the mood says where, and neither is sent, nor taken from what is sent.
+        const auto clip = base.getChildFile("my clip, with a comma.mp4");
+        clip.replaceWithText("(no video, but nobody looks here)");
+        const auto kept_ = moods.setVideo(key, clip);
+        to = moods.numbers(*moods.find(key));
+        to.place = pf::StageMood::kVideo;
+        to.videoFollows = 1.0f;
+        to.videoStart = 12.34f;
+        to.videoSpeed = 101.25f;
+        moods.tune(key, to);
+        moods.flush();
+        Moods again(settings);
+        const auto* with = again.find(key);
+        StageMoodParcel bare_, stranger;
+        const bool out_ = moods.exportTo(key, sent).isEmpty() && Moods::open(sent, bare_).isEmpty();
+        juce::MemoryBlock whole;
+        sent.loadFileAsData(whole);
+        const auto theirs = pf::textOf(bare_.file);
+        {
+            juce::ZipFile::Builder zip;
+            const std::string text = "name = A stranger\nbase = fire\nplace = video\nvideo = " + clip.getFullPathName().toStdString() + "\n";
+            zip.addEntry(new juce::MemoryInputStream(text.data(), text.size(), true), 9, "mood.txt", juce::Time::getCurrentTime());
+            juce::MemoryOutputStream all;
+            zip.writeToStream(all, nullptr);
+            sent.replaceWithData(all.getData(), all.getDataSize());
+        }
+        const bool taken = Moods::open(sent, stranger).isEmpty();
+        r.check(kept_.isEmpty() && with != nullptr && again.numbers(*with) == to && juce::String::fromUTF8(again.forStage(*with).picture) == clip.getFullPathName() && out_ && theirs.find("clip") == std::string::npos
+                    && bare_.file.to.place == -1.0f && taken && stranger.file.video.empty() && stranger.file.to.place == -1.0f,
+                "moods: a video behind stays on this computer: one's own mood says where it is, one that is sent does not");
+
+        // What anybody may send.
+        const auto zipped = [&](std::initializer_list<std::pair<const char*, juce::MemoryBlock>> entries) {
+            juce::ZipFile::Builder zip;
+            for (const auto& [name, data] : entries)
+                zip.addEntry(new juce::MemoryInputStream(data, true), 9, name, juce::Time::getCurrentTime());
+            juce::MemoryOutputStream all;
+            zip.writeToStream(all, nullptr);
+            const auto to_ = base.getChildFile("odd.pfmood");
+            to_.replaceWithData(all.getData(), all.getDataSize());
+            return to_;
+        };
+        const auto words = [](const std::string& s) { return juce::MemoryBlock(s.data(), s.size()); };
+        const auto good = words("name = ../../../out\nbase = fire\n");
+        std::string huge("\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\1\x86\xa0\0\1\x86\xa0\x08\2\0\0\0", 29);
+        StageMoodParcel odd;
+        const bool refused = Moods::open(zipped({ { "readme.txt", good } }), odd).isNotEmpty() && Moods::open(zipped({ { "mood.txt", words("name = A\nbase = fire\n" + std::string(70000, '#')) } }), odd).isNotEmpty()
+                             && Moods::open(zipped({ { "mood.txt", good }, { "picture.png", words(huge) } }), odd).isNotEmpty()
+                             && Moods::open(zipped({ { "mood.txt", good }, { "place.glsl", words("#include \"x\"\nvec3 place() { return vec3(0.0); }") } }), odd).isNotEmpty() && Moods::open(shot, odd).isNotEmpty();
+        const auto around = base.getParentDirectory().findChildFiles(juce::File::findFilesAndDirectories, false).size();
+        juce::String outside;
+        const bool opened = Moods::open(zipped({ { "../../mood.txt", good }, { "../../../evil.sh", words("no") } }), odd).isEmpty() && moods.add(odd, true, outside).isEmpty();
+        r.check(refused && opened && moods.find(outside) != nullptr && moods.find(outside)->folder.isAChildOf(Moods::ownFolder(settings)) && base.getParentDirectory().findChildFiles(juce::File::findFilesAndDirectories, false).size() == around,
+                "moods: what is no mood is refused, and nothing is written but in the folder of the moods");
+    }
+    base.deleteRecursively();
 }
 
 /// Fades everything out and flushes the tails before the next check.
@@ -778,6 +936,91 @@ int runSelfTest(const juce::StringArray& arguments)
             r.check(seek == "80 60 0, 80 64 0, b0 64 0, b0 64 127" && pause == "b0 64 0" && resume == "b0 64 127, b0 64 0",
                     "MIDI file seek and pause: seek [" + seek + "], pause [" + pause + "], resume [" + resume
                         + "] (expected [80 60 0, 80 64 0, b0 64 0, b0 64 127], [b0 64 0], [b0 64 127, b0 64 0])");
+        }
+
+        // The 3D piano: the notes to come and where the music is, as its program reads them. Each note of the file must
+        // be, by the transport, exactly where the audio thread has just played it (its frame in the feed), at any
+        // speed, after a seek; the position must hold still in a pause; the autopilot's notes must take the file's
+        // place while it plays, and give it back.
+        {
+            auto hostOwner = std::make_unique<AudioHost>(player); // on the heap: hosts are large
+            AudioHost& host = *hostOwner;
+            host.start(fs, 512);
+            const auto scratch = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-selftest-stage.settings");
+            juce::PropertiesFile::Options options;
+            options.millisecondsBeforeSaving = -1; // never written
+            juce::PropertiesFile settings(scratch, options);
+            StreamLook look(settings);
+            Stage stage(settings, host, look);
+            pf::StageChannel there; // the program's side
+            pf::AudioFeedReader feed;
+            if (!host.feedOn() || !there.open() || !feed.open()) {
+                r.check(false, "3D piano: its channel and the feed open");
+            } else {
+                std::uint32_t serial = 0;
+                std::vector<pf::StageNote> score;
+                pf::StageTransport t;
+                auto run = [&](double seconds) {
+                    for (int k = 0; k < juce::roundToInt(seconds * fs / 512.0); ++k)
+                        host.audioDeviceIOCallbackWithContext(nullptr, 0, outputs, 2, 512, {});
+                    stage.poll();
+                    there.transport(t);
+                };
+                // How far (frames) a strike of `key` just heard is from the instant the transport gives it.
+                auto apart = [&](int key, double at, std::uint64_t from) {
+                    pf::FeedEvent got[32];
+                    const int n = feed.readEvents(from, got, 32);
+                    for (int i = 0; i < n; ++i)
+                        if ((got[i].status & 0xF0) == 0x90 && got[i].data1 == key && got[i].data2 > 0)
+                            return std::abs((at - t.song) / t.speed * fs - ((double) got[i].frame - t.feedFrame));
+                    return 1e9;
+                };
+                host.filePlayer.load(sequence);
+                run(0.05);
+                const bool known = there.score(serial, score) && score.size() == 2 && score[0].key == 60 && score[1].key == 64
+                                   && std::abs(score[0].start - 0.6) < 1e-6 && std::abs(score[0].end - 1.5) < 1e-6 && t.playing == 0;
+                auto events = feed.eventsWritten();
+                host.filePlayer.play();
+                run(0.8);
+                const double plain = apart(60, 0.6, events);
+                events = feed.eventsWritten();
+                host.filePlayer.setSpeed(1.5);
+                run(0.5);
+                const double fast = apart(64, 1.2, events);
+                host.filePlayer.pause();
+                run(0.05);
+                const double held = t.song;
+                run(0.2);
+                const bool still = t.playing == 0 && t.song == held;
+                host.filePlayer.seek(0.5);
+                events = feed.eventsWritten();
+                host.filePlayer.play();
+                run(0.2);
+                const double sought = apart(60, 0.6, events);
+                r.check(known && plain <= 1.0 && fast <= 1.0 && sought <= 1.0 && still,
+                        "3D piano: the file's " + juce::String((int) score.size()) + " notes (expected 2, the drums left out), a strike "
+                            + juce::String(plain, 2) + " frames from its falling note, " + juce::String(fast, 2) + " at 150 %, "
+                            + juce::String(sought, 2) + " after a seek (expected <= 1), " + (still ? "still in a pause" : "MOVING IN A PAUSE"));
+
+                host.filePlayer.pause();
+                const int piece = host.improviser.begin();
+                host.improviser.note(piece, 0.5, 0.4, 72, 80);
+                host.improviser.written(piece, 6.0);
+                events = feed.eventsWritten();
+                run(0.7);
+                const bool first = there.score(serial, score) && score.size() == 1 && score[0].key == 72;
+                const double own = apart(72, 0.5, events);
+                host.improviser.note(piece, 3.0, 0.4, 74, 80); // written further while it plays
+                host.improviser.written(piece, 9.0);
+                run(0.05);
+                const bool more = there.score(serial, score) && score.size() == 2 && score[1].key == 74;
+                host.improviser.stop();
+                run(0.1);
+                const bool back = there.score(serial, score) && score.size() == 2 && score[0].key == 60;
+                r.check(first && own <= 1.0 && more && back,
+                        "3D piano, the autopilot: its notes " + juce::String(first && more ? "as they are written" : "MISSING") + ", a strike "
+                            + juce::String(own, 2) + " frames from its falling note (expected <= 1), the file's " + (back ? "back after it" : "NOT BACK"));
+            }
         }
     }
 
@@ -1536,14 +1779,15 @@ int runSelfTest(const juce::StringArray& arguments)
             "\"digest\":\"sha256:" + sum + "\"}]}", "1.2.2", "https://api.github.com/repos/o/r/releases/latest", "-setup.exe");
         // The same release with Windows' installer and the Debian package: each system finds its own.
         const auto debian = UpdateChecker::parse(
-            "{\"tag_name\":\"v1.2.3\",\"assets\":[{\"name\":\"PianoForge-1.2.3-setup.exe\",\"browser_download_url\":"
+            "{\"tag_name\":\"v1.2.3\",\"html_url\":\"https://github.com/o/r/releases/tag/v1.2.3\",\"assets\":[{\"name\":\"PianoForge-1.2.3-setup.exe\",\"browser_download_url\":"
             "\"https://github.com/o/r/releases/download/v1.2.3/PianoForge-1.2.3-setup.exe\",\"digest\":\"sha256:" + sum + "\"},"
             "{\"name\":\"pianoforge_1.2.3_amd64.deb\",\"size\":7,\"browser_download_url\":"
             "\"https://github.com/o/r/releases/download/v1.2.3/pianoforge_1.2.3_amd64.deb\",\"digest\":\"sha256:" + sum + "\"}]}",
             "1.2.2", "https://api.github.com/repos/o/r/releases/latest", "_amd64.deb");
         const bool githubOk = github.ok && github.newer && github.release.version == "1.2.3" && github.release.sha256 == sum
                            && github.release.size == 42 && github.release.fileName() == "PianoForge-1.2.3-setup.exe"
-                           && debian.ok && debian.release.size == 7 && debian.release.fileName() == "pianoforge_1.2.3_amd64.deb";
+                           && debian.ok && debian.release.size == 7 && debian.release.fileName() == "pianoforge_1.2.3_amd64.deb"
+                           && debian.release.page == "https://github.com/o/r/releases/tag/v1.2.3" && github.release.page.isEmpty();
         const bool httpRefused = !UpdateChecker::addressAllowed("http://example.com/latest.json")
                               && !UpdateChecker::fetch("http://example.com/latest.json", "0.1.0").ok;
         r.check(versions && good && refusedSum && refusedSize && githubOk && httpRefused,
@@ -1787,6 +2031,55 @@ int runSelfTest(const juce::StringArray& arguments)
         dir.deleteRecursively();
     }
 
+    // 8 bis. A video of the 3D piano, small and short, with that same sound; and one that is stopped, of which nothing stays.
+    if (const auto tools = VideoExport::toolsHere(); !tools.there || !folder.getParentDirectory().getChildFile("modal-profile.bin").existsAsFile())
+        r.line("       (no video: FFmpeg, the 3D piano's program or a modal profile is not here)");
+    else {
+        VideoExport::Job job;
+        std::string error;
+        job.sound.profile = pf::loadModalProfile(folder.getParentDirectory().getChildFile("modal-profile.bin").getFullPathName().toStdString(), error);
+        job.sound.sampleRate = fs;
+        job.sound.fullLevel = true;
+        for (int i = 0; i < 4; ++i) {
+            job.sound.sequence.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8) 64), 0.25 * i);
+            job.sound.sequence.addEvent(juce::MidiMessage::noteOff(1, 60), 0.25 * i + 0.2);
+            job.film.notes.push_back({ 0.25 * i, 0.25 * i + 0.2, 60, 64 });
+        }
+        job.film.width = 320;
+        job.film.height = 180;
+        job.film.fps = 30;
+        job.film.begin = -0.5;
+        job.film.seconds = 2.0;
+        job.film.fadeIn = job.film.fadeOut = 0.2;
+        const auto films = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-selftest-film");
+        films.deleteRecursively();
+        films.createDirectory();
+        job.target = films.getChildFile("a film, 100%.mp4");
+        VideoExport video;
+        const auto one = video.make(job);
+        Stage::Video is;
+        const auto trouble = one.ok ? Stage::lookAt(job.target, is) : one.trouble;
+        if (one.trouble.contains("cannot draw"))
+            r.line("       (no video: nothing draws here)");
+        else {
+            r.check(one.ok && trouble.isEmpty() && is.width == 320 && is.height == 180 && std::abs(is.fps - 30.0) < 0.01 && std::abs(is.seconds - 2.0) < 0.05 && is.sound && films.getNumberOfChildFiles(juce::File::findFiles) == 1,
+                    "video: a film of the 3D piano with its sound, by " + tools.encoder + (trouble.isEmpty() ? juce::String() : ": " + trouble));
+            job.target = films.getChildFile("stopped.mp4");
+            job.film.seconds = 600.0;
+            std::atomic<bool> over { false };
+            std::thread stops([&] {
+                while (video.progress() < 0.121f && !over.load()) // (its pictures begun)
+                    juce::Thread::sleep(5);
+                video.stop();
+            });
+            const auto none = video.make(job);
+            over = true;
+            stops.join();
+            r.check(none.stopped && !none.ok && films.getNumberOfChildFiles(juce::File::findFiles) == 1, "video: one that is stopped leaves nothing behind it" + (none.trouble.isEmpty() ? juce::String() : ": " + none.trouble));
+        }
+        films.deleteRecursively();
+    }
+
     // 9. Modal engine, when the corpus state has a modal profile (forge export).
     if (const auto path = folder.getParentDirectory().getChildFile("modal-profile.bin"); path.existsAsFile()) {
         std::string error;
@@ -1871,6 +2164,8 @@ int runSelfTest(const juce::StringArray& arguments)
         r.line("[----]  modal engine: no modal-profile.bin next to the corpus passes (forge export)");
     }
 
+    checkMoods(r); // 8h4. The 3D piano's moods.
+
     // 9. The stream look shared with OBS (the test on OBS's side of the channel, the window's model on the other): a
     // newer look from OBS taken, an edit here sent with a newer instant, an older one from OBS answered with ours, the
     // look kept in the settings.
@@ -1919,6 +2214,14 @@ int runSelfTest(const juce::StringArray& arguments)
 
     r.line(r.passed ? "RESULT: every check passes" : "RESULT: at least one check fails");
     reportFile.replaceWithText(r.text, false, false, "\n");
+    return r.passed ? 0 : 1;
+}
+
+int runMoodsCheck(const juce::StringArray&)
+{
+    Report r;
+    checkMoods(r);
+    std::printf("%s", r.text.toRawUTF8());
     return r.passed ? 0 : 1;
 }
 

@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: CC0-1.0
+name = First snow
+author = PianoForge
+licence = CC0-1.0
+about = The sea at dusk under the snow, almost without colour. For slow pieces.
+base = tide
+
+shape = snowflake
+thrown = 120
+reach = 120
+life = 170
+tint = 80
+tint-hue = 210
+tint-pale = 85
+air-shape = snowflake
+air = 300
+air-size = 120
+air-pace = 70
+wave-force = 60
+wave-life = 160
+place-light = 80
+place-colour = 35
+place-pace = 50
+colours = yes
+left = 205
+right = 30
+saturation = 45

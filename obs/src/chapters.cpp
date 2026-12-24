@@ -15,6 +15,11 @@
 #include <string>
 #include <thread>
 
+#if defined(__linux__)
+// A plugin built against OBS 30.0 (the release's) serves every OBS since: this function came with 30.2, and is null before.
+extern "C" __attribute__((weak)) bool obs_frontend_recording_add_chapter(const char* name);
+#endif
+
 namespace pfobs {
 
 std::atomic<int> controlSources { 0 };
@@ -29,6 +34,13 @@ std::thread poller;
 void addChapter(void* param)
 {
     auto* name = static_cast<std::string*>(param);
+#if defined(__linux__)
+    if (obs_frontend_recording_add_chapter == nullptr) {
+        blog(LOG_INFO, "[pianoforge] chapter marker \"%s\" not added: OBS keeps chapters since its version 30.2", name->c_str());
+        delete name;
+        return;
+    }
+#endif
     if (obs_frontend_recording_add_chapter(name->c_str()))
         blog(LOG_INFO, "[pianoforge] chapter marker \"%s\" added to the recording", name->c_str());
     else

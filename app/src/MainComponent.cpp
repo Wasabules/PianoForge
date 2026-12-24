@@ -24,11 +24,11 @@ enum MenuId {
     // File
     kRecord = 1, kRecordMidi, kSaveTake, kTakes, kOpenRecordings, kOpenTakes, kChangeCorpus, kQuit, kOpenMidi, kRecordAtFirstNote,
     // Player
-    kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kExportMidi, kAutopilot, kSpeed = 100,
+    kPlayPause = 80, kStopPlayer, kBack, kForward, kLoop, kCloseMidi, kExportMidi, kAutopilot, kMakeVideo, kSpeed = 100,
     // Engine
     kEngineReference = 20, kEngineModal, kEngineModalB, kChooseProfileB, kMatchLevels, kEngineOption = 30, kEngineSettings = 50, kRoomToggle, kRoomSettings, kHeadphones, kToneSettings,
     // Audio
-    kAudioSettings = 60, kPerformance, kResetDropouts, kStreamLook,
+    kAudioSettings = 60, kPerformance, kResetDropouts, kStreamLook, kStage,
     // Keyboard
     kVelocityCurve = 70, kAzerty, kQwerty, kOctaveDown, kOctaveUp, kVelocityDown, kVelocityUp, kPedalCurve, kGestures,
     // Help
@@ -208,7 +208,7 @@ MainComponent::MainComponent()
         DesktopIntegration::Hooks h;
         h.sounding = [this] {
             const int voices = modalSelected() ? modal.activeVoices.load() : player.activeVoices.load();
-            return voices > 0 || host.filePlayer.isPlaying() || host.improviser.isPlaying() || host.live.recording();
+            return voices > 0 || host.filePlayer.isPlaying() || host.improviser.isPlaying() || host.live.recording() || (videoPanel != nullptr && videoPanel->running());
         };
         h.player = [this] { return playerState(); };
         h.commands.play = [this] { if (playerBar != nullptr && !host.filePlayer.isPlaying()) playerBar->togglePlay(); };
@@ -232,6 +232,27 @@ MainComponent::MainComponent()
     streamLook = std::make_unique<StreamLook>(*settings);
     streamLookPanel = std::make_unique<StreamLookPanel>(*streamLook);
     streamLook->onChanged = [this] { streamLookPanel->refresh(); };
+    stage = std::make_unique<Stage>(*settings, host, *streamLook);
+    stagePanel = std::make_unique<StagePanel>(*stage);
+    stagePanel->onColours = [this] { showSettings(SettingsPanel::Section::streamLook); };
+    stagePanel->addKeyListener(this); // the player's shortcuts there too
+    stagePanel->onVideo = [this] { showVideo(); };
+    videoPanel = std::make_unique<VideoPanel>(*stage, host, *settings);
+    videoPanel->sound = [this](juce::String& error) {
+        const double live = host.currentRate(), rate = live == 44100.0 || live == 48000.0 ? live : 48000.0;
+        auto job = renderAsHeard(host.filePlayer.asPlayed(rate), rate);
+        if (job.profile == nullptr && job.bank == nullptr)
+            error = "No engine to play it with yet: the piano is loading";
+        job.fullLevel = true; // (what is watched has to be heard: its loudest moment at -1 dB)
+        return job;
+    };
+    videoPanel->onDone = [this](const VideoExport::Result& r) {
+        if (r.stopped)
+            return;
+        showMessage(r.ok ? "The video " + r.file.getFileName() + " is there, in " + r.file.getParentDirectory().getFullPathName() : "The video could not be made: " + r.trouble, r.ok ? theme::good : theme::bad);
+        if (r.ok && desktop != nullptr)
+            desktop->saved("Made the video " + r.file.getFileName());
+    };
     gesturesPanel->onMessage = [this](const juce::String& text) { showMessage(text, theme::good); };
     gesturesPanel->onChanged = [this] { refreshGestureKeys(); };
     keyboardInput.onGesture = [safe = juce::Component::SafePointer<MainComponent>(this)](int action, double start) {
@@ -424,6 +445,10 @@ MainComponent::~MainComponent()
     host.playback.release();
     settingsWindow.reset(); // its content shows the panels: gone before them
     settingsPanel.reset();
+    videoWindow.reset();
+    videoPanel.reset(); // (a film not finished is dropped)
+    stageWindow.reset();
+    stagePanel.reset();
     streamLookPanel.reset();
     performanceWindow.reset();
     curveWindow.reset(); // it refers to curveSettings and keyboardInput
@@ -518,6 +543,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
         menu.addSeparator();
         menu.addItem(item(kAutopilot, "Autopilot (an engine improvises)...", "Ctrl+I", host.improviser.isPlaying()));
         menu.addItem(item(kExportMidi, exporting ? "Stop the export" : "Export as sound (WAV, FLAC, MP3...)", {}, false, fileLoaded || exporting));
+        menu.addItem(item(kMakeVideo, "Make a video, with the 3D piano (YouTube, Shorts)...", {}, videoPanel->running(), fileLoaded || videoPanel->running()));
         menu.addItem(item(kCloseMidi, "Close the MIDI file", {}, false, fileLoaded));
         break;
     }
@@ -583,6 +609,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
     case 4:
         menu.addItem(item(kAudioSettings, "Audio, MIDI and streaming..."));
         menu.addItem(item(kPerformance, "Performance...", "Ctrl+P"));
+        menu.addItem(item(kStage, "3D piano (falling notes, lights)...", "Ctrl+B"));
         menu.addItem(item(kStreamLook, "Stream look (OBS keyboard)..."));
         menu.addSeparator();
         menu.addItem(item(kResetDropouts, "Reset the dropout counters"));
@@ -688,6 +715,7 @@ void MainComponent::menuItemSelected(int id, int)
     case kChangeCorpus: chooseCorpus(); break;
     case kQuit: juce::JUCEApplication::getInstance()->systemRequestedQuit(); break;
     case kExportMidi: showExportMenu(); break;
+    case kMakeVideo: showVideo(); break;
     case kAutopilot: showWindow(improviserWindow, "Autopilot", *improviserPanel); break;
     case kEngineReference: selectEngine(false); break;
     case kEngineModal: selectModalProfile(false); break;
@@ -710,6 +738,7 @@ void MainComponent::menuItemSelected(int id, int)
     case kVelocityCurve: openVelocityCurve(); break;
     case kPedalCurve: openPedalCurve(); break;
     case kGestures: showSettings(SettingsPanel::Section::gestures); break;
+    case kStage: showStage(); break;
     case kStreamLook: showSettings(SettingsPanel::Section::streamLook); break;
     case kAzerty: setKeyLayout(kLayoutAzerty); break;
     case kQwerty: setKeyLayout(kLayoutQwerty); break;
@@ -732,6 +761,18 @@ void MainComponent::showWindow(std::unique_ptr<ToolWindow>& window, const juce::
     window->show();
 }
 
+VideoPanel& MainComponent::showVideo()
+{
+    showWindow(videoWindow, "Make a video", *videoPanel);
+    return *videoPanel;
+}
+
+juce::Component& MainComponent::showStage()
+{
+    showWindow(stageWindow, "3D piano", *stagePanel);
+    return *stagePanel;
+}
+
 void MainComponent::showShortcuts()
 {
     const bool azerty = keyLayout == kLayoutAzerty;
@@ -744,7 +785,7 @@ void MainComponent::showShortcuts()
               "MIDI file player\n  Ctrl+O: open a MIDI file (or drop it on the window)\n  Ctrl+Space: play / pause\n"
               "  Ctrl+Home: stop, back to the start\n  Ctrl+Left / Ctrl+Right: 5 s back / forward\n  Ctrl+L: loop\n\n"
               "Application\n  Ctrl+R: record / stop\n  Ctrl+S: save the last take\n  Ctrl+1 / Ctrl+2: reference / modal engine\n"
-              "  Ctrl+T: the gallery (recordings and takes)\n  Ctrl+I: the autopilot\n  Ctrl+E: engine settings\n  Ctrl+D: tone and dynamics\n  Ctrl+M: room settings\n  Ctrl+H: heard on headphones / speakers\n  Ctrl+,: settings and presets (the last section shown)\n  Ctrl+P: performance\n  F1: this list\n  Ctrl+Q: quit\n\n"
+              "  Ctrl+T: the gallery (recordings and takes)\n  Ctrl+I: the autopilot\n  Ctrl+B: the 3D piano\n  Ctrl+E: engine settings\n  Ctrl+D: tone and dynamics\n  Ctrl+M: room settings\n  Ctrl+H: heard on headphones / speakers\n  Ctrl+,: settings and presets (the last section shown)\n  Ctrl+P: performance\n  F1: this list\n  Ctrl+Q: quit\n\n"
               "Piano gestures, on the MIDI keyboard (Keyboard > Piano gestures)\n" + gesturesHelp()
             + "\nThe mouse plays too: lower on a key is louder.");
 }
@@ -843,7 +884,7 @@ void MainComponent::askUpdateSettings()
                                          "(https://api.github.com/repos/<owner>/<repo>/releases/latest). https or a file. Empty: "
                                          "nothing is looked for, nothing leaves this computer.",
                                          juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor("address", s->getValue("updateAddress"), "Address");
+    window->addTextEditor("address", s->getValue("updateAddress", PIANOFORGE_UPDATE_ADDRESS), "Address"); // (proposed: kept, and read, once it is saved)
     auto atStart = std::make_shared<juce::ToggleButton>("Look when PianoForge starts (once a day at most)");
     atStart->setToggleState(s->getBoolValue("updateAtStart", false), juce::dontSendNotification);
     atStart->setSize(420, 26);
@@ -876,6 +917,24 @@ void MainComponent::offerUpdate(const UpdateChecker::Release& release)
     if (notes.length() > 700)
         notes = notes.substring(0, 700).trimEnd() + "...";
     const auto size = release.size > 0 ? " (" + juce::String((double) release.size / 1048576.0, 1) + " MB)" : juce::String();
+    if (!UpdateChecker::installsItself() && release.page.isNotEmpty()) { // (as it was installed: from the release's page)
+        juce::AlertWindow::showAsync(juce::MessageBoxOptions {}
+                                         .withIconType(juce::MessageBoxIconType::InfoIcon)
+                                         .withTitle("PianoForge " + release.version)
+                                         .withMessage("PianoForge " + release.version + " is available; this is " PIANOFORGE_VERSION ".\n\n"
+                                                      "Its page has a file for each system, to put in the place of this one. The settings, takes and recordings stay.")
+                                         .withButton("Open its page", 1)
+                                         .withButton("Skip this version", 2)
+                                         .withButton("Later", 0)
+                                         .withAssociatedComponent(this),
+                                     [safe = juce::Component::SafePointer<MainComponent>(this), release](int result) {
+                                         if (result == 1)
+                                             juce::URL(release.page).launchInDefaultBrowser();
+                                         else if (result == 2 && safe != nullptr)
+                                             safe->properties.getUserSettings()->setValue("updateSkipped", release.version);
+                                     });
+        return;
+    }
     juce::AlertWindow::showAsync(juce::MessageBoxOptions {}
                                      .withIconType(juce::MessageBoxIconType::InfoIcon)
                                      .withTitle("PianoForge " + release.version)
@@ -1052,6 +1111,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
         case 'M': showSettings(SettingsPanel::Section::room); return true;
         case 'T': openTakes(); return true;
         case 'I': showWindow(improviserWindow, "Autopilot", *improviserPanel); return true;
+        case 'B': showStage(); return true;
         case 'H': toggleHeadphones(); return true;
         case 'P': showWindow(performanceWindow, "Performance", performancePanel); return true;
         case ',': showSettings(settingsPanel->section()); return true;
@@ -1763,6 +1823,12 @@ void MainComponent::runGesture(int action, double start)
     case PianoAction::obsChapter: toObs(pf::FeedCommand::obsChapter); break;
     case PianoAction::obsNextScene: toObs(pf::FeedCommand::obsNextScene); break;
     case PianoAction::obsPreviousScene: toObs(pf::FeedCommand::obsPreviousScene); break;
+    case PianoAction::nextMood:
+    case PianoAction::previousMood:
+        stage->stepMood(action == (int) PianoAction::nextMood ? 1 : -1);
+        stagePanel->reload();
+        showMessage("Gesture " + gesture + ": the 3D piano's mood, " + stage->mood().name, theme::good);
+        break;
     default: break;
     }
 }
@@ -1865,11 +1931,17 @@ void MainComponent::showExportMenu()
     menu.addSeparator();
     const bool full = properties.getUserSettings()->getBoolValue("exportFullLevel", true);
     menu.addItem(100, "Full level: the loudest moment at -1 dB (off: the volume as heard)", true, full);
+    menu.addSeparator();
+    menu.addItem(101, "As a video, with the 3D piano (YouTube, Shorts)...");
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(playerBar->exportTarget()),
                        [safe = juce::Component::SafePointer<MainComponent>(this), full](int id) {
                            auto* self = safe.getComponent();
                            if (self == nullptr || id == 0)
                                return;
+                           if (id == 101) {
+                               self->showVideo();
+                               return;
+                           }
                            if (id == 100) {
                                self->properties.getUserSettings()->setValue("exportFullLevel", !full);
                                self->properties.saveIfNeeded();
@@ -2834,8 +2906,10 @@ void MainComponent::timerCallback()
     }
 #endif
 
-    if (streamLook != nullptr && ++streamLookTicks % 2 == 0) // the stream look, with OBS, ten times a second
+    if (streamLook != nullptr && ++streamLookTicks % 2 == 0) { // the stream look, with OBS, and the 3D piano, ten times a second
         streamLook->poll();
+        stage->poll();
+    }
     if (desktop != nullptr && ++desktopTicks % 10 == 0) { // the desktop, twice a second
         desktop->tick();
 #if JUCE_LINUX

@@ -3,7 +3,8 @@
 # The Windows installer (Inno Setup 6):
 #   cmake --build --preset windows-release --target installer
 # makes build/windows-msvc/installer/output/PianoForge-<version>-setup.exe, the update manifest latest.json and
-# the installer's SHA-256 next to it (make_installer.cmake). The installer holds the application, the Visual C++
+# the installer's SHA-256 next to it (make_installer.cmake), with the same in archives: PianoForge-<version>-windows-x64.zip,
+# which needs no installing, and the OBS plugin alone. The installer holds the application, the Visual C++
 # runtime it needs (next to it: no administrator rights, no redistributable to run), the VST3 plugin and, when it is
 # built, the OBS plugin. Never the corpus nor a profile calibrated on it: the installed application asks for its corpus.
 
@@ -47,11 +48,13 @@ add_custom_target(installer
     COMMAND ${CMAKE_COMMAND}
             -DVERSION=${PROJECT_VERSION}
             -DEXE=$<TARGET_FILE:PianoForgeApp>
+            -DSTAGE_EXE=$<TARGET_FILE:pianoforge_stage>
             -DSOURCE=${PROJECT_SOURCE_DIR}
             -DRUNTIME=${runtime_argument}
             -DOBS_DLL=${obs_dll}
             -DOBS_LOCALES=${PROJECT_SOURCE_DIR}/obs/data/locale
             -DVST3_BINARY=${vst3_binary}
+            -DOBS_VERSION=${PIANOFORGE_OBS_VERSION}
             -DICON=${CMAKE_BINARY_DIR}/app/PianoForgeApp_artefacts/JuceLibraryCode/icon.ico
             -DISCC=${PIANOFORGE_ISCC}
             -DISS=${CMAKE_CURRENT_SOURCE_DIR}/pianoforge.iss
@@ -62,7 +65,7 @@ add_custom_target(installer
             -P ${CMAKE_CURRENT_SOURCE_DIR}/make_installer.cmake
     VERBATIM
     COMMENT "Building the PianoForge installer")
-add_dependencies(installer PianoForgeApp)
+add_dependencies(installer PianoForgeApp pianoforge_stage)
 if(TARGET pianoforge-obs)
     add_dependencies(installer pianoforge-obs)
 endif()

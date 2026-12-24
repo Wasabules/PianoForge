@@ -77,6 +77,11 @@ jobs:
             for meta in "$dir"/*.modal-profile.json; do
               bin="${meta%.json}.bin"
               [ -f "$meta" ] && [ -f "$bin" ] || continue
+              # (the same piano comes with every release: the page needs it once, from the newest)
+              if jq -e --arg sum "$(sha256sum "$bin" | cut -d' ' -f1)" 'any(.sha256 == $sum)' "$site/profiles.json" > /dev/null; then
+                rm -f "$meta" "$bin"
+                continue
+              fi
               jq --arg file "${bin#"$site"/}" --arg release "$tag" --argjson size "$(stat -c %s "$bin")" \
                  --arg sha256 "$(sha256sum "$bin" | cut -d' ' -f1)" \
                  '. + {file: $file, release: $release, size: $size, sha256: $sha256}' "$meta" > entry.json

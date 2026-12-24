@@ -91,6 +91,7 @@ extern std::atomic<int> chapterSources, controlSources;
 
 void registerAudioSource();
 void registerKeyboardSource();
+void registerStageSource();
 void registerTextSource();
 void startChapters();
 void stopChapters();

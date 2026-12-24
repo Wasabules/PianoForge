@@ -6,6 +6,9 @@ no system mixer in between, and the main audio output (ASIO) untouched.
 - **PianoForge** (audio): the application's sound, in the mix chosen, at the stream's own level.
 - **PianoForge keyboard** (video): the 88 keys as played, the pedals, and the notes rising from the keys as they
   sound, with lights and sparkles; it moves with the audio source's sound.
+- **PianoForge 3D piano** (video): glass notes falling to a lacquered keyboard, with their light and reflections, wide
+  or upright, drawn by PianoForge's own program on the strongest graphics card; or, over the picture of a camera, on
+  your own piano (below).
 - **PianoForge text** (video): a template filled with the application's state (the MIDI file, the instrument
   preset, the room...), drawn by OBS's own text source.
 - **Chapter markers**: at each take saved, recording started or stopped and MIDI file played in PianoForge, a chapter
@@ -39,6 +42,29 @@ The texts are in English and French (`data/locale`).
   shader of its own (`data/pianoforge-keyboard.effect`, installed beside the locales): rounded boxes with a gradient,
   a rim and a light within (keys, notes, pedals, shadows), halos and beams added over them, and the sparkles, many to
   a draw. A busy image (fifteen notes, their lights, sparkles) takes about a millisecond of the graphics thread.
+- **The 3D piano** is drawn by a program of its own (`stage/`), which PianoForge starts when a source asks for pictures:
+  OBS may run on a laptop's weak card and the piano be drawn on its strong one. They meet in a shared memory
+  (`pianoforge/stage_channel.hpp`, "PianoForgeFeedStage1"). At each frame, OBS takes the picture asked for at the frame
+  before and asks for the next one's, naming the frame of the sound that will be heard with it: each frame of the
+  stream has its own picture, none repeated, none skipped. The picture is copied through the processor (8 MB in
+  1080p, about a millisecond). When the source is not shown any more, the program ends after a few seconds.
+- **On a real piano**, the source holds the camera (its active child: it runs while the source is shown), draws its
+  picture, darkened, then the stage's, which holds only the notes and the light they add to the keys. Four corners are
+  asked for (`pianoforge/piano_placement.hpp`) and they are enough: what a lens does to the flat keyboard is a
+  homography, and as a keyboard's real proportions are known (a white key is 23.5 by 150 mm), it gives the lens and the
+  place of the camera too. So the notes stand behind the keys in the real perspective, whatever the seat.
+- **The keyboard found by itself** (`src/piano_eye.cpp`, no OBS in it): a line across black keys goes dark and light in
+  twos and threes as nothing else does. The lines of the picture that do so, at every height and by half degrees, name the
+  keys along them; then only what a camera can see of a real keyboard is tried about them (the lens, the turn, how far down
+  the keys the line runs), a drawn keyboard laid over the picture, and the best refined to a fraction of a pixel. On six
+  drawn views (from above, from the shoulder, low, mirrored, 61 keys, hands on the keys) the corners come within 4
+  thousandths of the picture's width; two photographs of real pianos are read right too. Two to three seconds, on a thread.
+- **The hands before the light** (`src/camera_work.cpp`, `data/pianoforge-hands.effect`), on the graphics card within the
+  frame, so that nothing lags: the camera's picture is compared with the piano's without anyone, learnt all along where no
+  hand is. A shadow (darker, the same hue) and the camera's exposure (measured over the picture) are not taken for a
+  hand. In the test, 1 to 2 % of the light stays on hands of three skins, and over 99 % of it where there is none.
+- **The camera's lateness**: the motion of each key in the picture against the notes, over some thirty of them. The delay
+  at which the keys struck are those that move is found within some 10 ms in the tests.
 - Each source says it reads the feed (a slot in it, every quarter of a second): PianoForge's Session card shows
   what OBS reads, and how late the sound is from the key to OBS.
 - **The stream look** goes through a shared memory of its own (`pianoforge/look_channel.hpp`, "PianoForgeFeedLook",
@@ -49,6 +75,32 @@ The texts are in English and French (`data/locale`).
   look) to it, and an open properties window shows it. While PianoForge's window asks for the preview, a private
   keyboard source (in no scene) is rendered after OBS's main view, at most 30 times a second and as large as the
   window shows it, staged on the GPU one frame and read back the next, and its frames written to the channel.
+
+## The notes on your own piano
+
+1. In the "PianoForge 3D piano" source's properties, tick *On my own piano, filmed by a camera* and choose the *Camera*. The
+   source shows its picture: the camera need not be in the scene a second time. (With none, the notes are laid over
+   whatever is under the source, which must then have the camera's exact frame.)
+2. *Keys of the real piano*: 88, or fewer for a shorter keyboard. Then *Find the keyboard in the picture*, all the keys in
+   view and the hands away. The blue lines are the keys as the source understands them: they must lie along yours,
+   middle C on middle C.
+3. If they do not, *Place the corners with the mouse*: a window opens on the picture. Drag the four yellow marks to the corners of the keys:
+   the back of the first and of the last key, where they go under the lid, and their front edge, at the top of the key.
+   The middle of the keyboard drags all four. The sliders below give the last touch, and the marks go away by themselves.
+4. *Measure the camera's lateness*, then play separate notes here and there for some fifteen seconds. The picture of a camera
+   arrives late, the sound does not: the source's *Offset* and the Sync offset of the PianoForge audio source are set so
+   that both wait for it. (Another microphone in the scene needs the same Sync offset, by hand.)
+5. *Darken the camera*: the lights stand out in a dark room. *Lean of the fall*: a camera placed high sees upright notes
+   squeezed; leaning them away gives them their length back. *Snow, rain, petals in the room*: how much of what the
+   mood lets fall or fly fills the whole picture.
+6. *Hands in front of the light*: the light passes behind the hands. If the notes vanish where there is no hand (the
+   camera or a lamp was moved), *Take the piano without hands* and move away from the keys; left alone, it learns the
+   change by itself in half a minute or so. Hands that rest on the keys as long without moving end up learnt too.
+
+The virtual hands (*Hands*, in PianoForge's 3D piano window) are drawn in the 3D piano, never here, where yours are seen.
+
+The camera must not move. All this was tried on drawn keyboards, on photographs and in OBS's own library, not yet with a
+real camera over a real player.
 
 ## Build and install
 
@@ -67,6 +119,14 @@ copies it to `%ProgramData%/obs-studio/plugins/pianoforge-obs` (no administrator
 a plugin in use is moved aside (removed by a later install) and the new one loads at OBS's next start.
 
 ### Linux
+
+**Ready-made**: each release has `PianoForge-<version>-OBS-plugin-linux-x86_64.tar.gz` (and `-aarch64`); unpacked, `./install.sh`
+puts the plugin where the distribution's OBS and Flathub's look for it (`obs/linux/install.sh`; `--remove` takes it away), and gives
+Flathub's the shared memory it needs. It is built on Ubuntu 24.04 against OBS 30.0, whose libraries have kept their names since: one
+file serves every OBS from 30.0 on (it was tried in Flathub's 33.0.3). What came later is asked for when it is there: OBS keeps
+chapter markers since 30.2, and an older one says in its log that it does not.
+
+To build it:
 
 **A Flatpak OBS** (Flathub's, the usual one on Ubuntu): the plugin is built inside that OBS's own SDK, against its
 libobs (the SDK of OBS's runtime, which `flatpak info com.obsproject.Studio` names: `flatpak install flathub
@@ -155,10 +215,11 @@ strength, height, swaying speed, and what stays of it when nothing sounds).
 Width; the notes above the keys (height, time to the top; 0: the keyboard alone), rounded
 bars with a bright rim and a halo, fading as they rise; the pedals. The keys have rounded fronts and a front edge
 that sinks as they go down; the black keys cast their shadow. The colours, chosen by hue (a slider in degrees) and
-saturation: each hand's (estimated from the notes: where each hand plays, how far it stretches, chords too wide for
-one hand split at their widest interval; or a fixed split; blue and orange by default), one for the white keys and
-one for the black, one for all, or the rainbow from the bass to the treble; the black keys take a deeper shade of
-their hue. The lights: beams rising from the keys held, halos, the keys lit from within (0 to 100 %); sparkles
+saturation: each hand's (estimated from the notes: each chord shared in the way that costs two hands the least after
+what they have just done, how far they are carried, how wide they open, one over the other; nine notes in ten go to
+the hand they are written for; or a fixed split; blue and orange by default), one for the white keys and one for the
+black, one for all, or the rainbow from the bass to the treble; the black keys take a deeper shade of their hue. The
+lights: beams rising from the keys held, halos, the keys lit from within (0 to 100 %); sparkles
 thrown up by each strike in a short stream, the more and the higher the stronger it is, a few rising while a key is
 held (0 to 100 %), their height (a share of the room above the keys), spread (0: a thread straight up, 90 degrees: a
 wide fountain) and direction (leaning left or right); a burst and a flare along the keyboard at the strike; an

@@ -16,6 +16,8 @@ int ImproviserPlayer::begin()
 {
     const std::scoped_lock lock(mutex);
     pending.clear();
+    given.clear();
+    ++givenSerial;
     static std::atomic<int> numbers { 0 };
     writing = ++numbers;
     lastEvent = 0.0;
@@ -32,6 +34,8 @@ void ImproviserPlayer::stop()
 {
     const std::scoped_lock lock(mutex);
     pending.clear();
+    given.clear();
+    ++givenSerial;
     writing = 0;
     piece.store(0, std::memory_order_release);
     waiting = false;
@@ -55,6 +59,22 @@ void ImproviserPlayer::note(int number, double t, double duration, int key, int 
     const auto k = (std::uint8_t) key;
     add({ t, number, 0x90, k, (std::uint8_t) std::clamp(velocity, 1, 127) });
     add({ t + std::min(duration, 60.0), number, 0x80, k, 0 });
+    given.push_back({ t, t + std::min(duration, 60.0), k, (std::uint8_t) std::clamp(velocity, 1, 127), 0, {} });
+    ++givenSerial;
+}
+
+bool ImproviserPlayer::notes(int& serial, std::vector<pf::StageNote>& out)
+{
+    constexpr double kOver = 20.0; // seconds after its end
+    const std::scoped_lock lock(mutex);
+    if (serial == givenSerial)
+        return false;
+    serial = givenSerial;
+    const double now = heard.load();
+    std::erase_if(given, [now](const pf::StageNote& n) { return n.end < now - kOver; });
+    out = given;
+    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
+    return true;
 }
 
 void ImproviserPlayer::pedal(int number, double t, int value)

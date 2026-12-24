@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: CC0-1.0
+name = Rain on the city
+author = PianoForge
+licence = CC0-1.0
+about = The neon city on a wet night: blue drops, a street out of focus, slow rings on the ground.
+base = neon
+
+shape = drop
+thrown = 180
+reach = 130
+life = 130
+tint = 55
+tint-hue = 200
+tint-pale = 45
+air-shape = drop
+air = 300
+air-pace = 220
+wave-wide = 150
+wave-life = 150
+wave-speed = 80
+place-light = 75
+place-hue = -25
+place-pace = 60
+place-blur = 28
+mirror = 150
+lamp = 62/42,0,205,40,-70,38,20,45,0/30,0,318,55,75,32,30,45,0

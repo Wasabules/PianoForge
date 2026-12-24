@@ -2,7 +2,7 @@
 
 cmake_minimum_required(VERSION 3.25)
 
-project(PianoForge VERSION 0.1.0 LANGUAGES C CXX)
+project(PianoForge VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,6 +27,7 @@ FetchContent_Declare(JUCE
 FetchContent_MakeAvailable(JUCE)
 
 add_subdirectory(engine)
+add_subdirectory(stage) # the 3D piano: glass notes, lacquer and lights, for OBS, the application and videos
 add_subdirectory(app)
 
 # The forge's tools: its native kernels (C++, loaded by the Python forge) and the forge monitor (a small window that

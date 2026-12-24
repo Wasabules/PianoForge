@@ -21,6 +21,8 @@ enum class PianoAction : int {
     obsChapter,       // OBS: a chapter marker in the recording
     obsNextScene,     // OBS: the next scene
     obsPreviousScene, // OBS: the previous scene
+    nextMood,         // the 3D piano: the next mood of the tour
+    previousMood,     // the 3D piano: the one before
     count
 };
 
@@ -43,6 +45,8 @@ inline const std::array<PianoActionInfo, (std::size_t) PianoAction::count>& pian
         { "obsChapter", "OBS: a chapter marker", "" },
         { "obsNextScene", "OBS: next scene", "" },
         { "obsPreviousScene", "OBS: previous scene", "" },
+        { "nextMood", "3D piano: next mood", "double:22" },
+        { "previousMood", "3D piano: previous mood", "double:23" },
     } };
     return actions;
 }

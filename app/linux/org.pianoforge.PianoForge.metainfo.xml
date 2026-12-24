@@ -45,6 +45,13 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0" date="2026-12-24">
+      <description>
+        <p>The piano in 3D: notes that fall on a keyboard in seventeen moods, each with its place, its waves and its lights, that can be
+        tuned and shared; two hands that play what is heard; the same in OBS, over a real piano too, and in videos made for YouTube.</p>
+        <p>An autopilot that improvises, 22 pieces to play, the export of a MIDI file as sound, and a treble that is no longer harsh.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-16">
       <description>
         <p>The first Linux release: PipeWire's own audio device, the desktop's media controls, the OBS plugin for

@@ -52,10 +52,11 @@ bool obs_module_load(void)
 {
     pfobs::registerAudioSource();
     pfobs::registerKeyboardSource();
+    pfobs::registerStageSource();
     pfobs::registerTextSource();
     pfobs::startChapters();
     pfobs::startLookSync();
-    blog(LOG_INFO, "[pianoforge] the PianoForge sources are available (audio, keyboard, text)");
+    blog(LOG_INFO, "[pianoforge] the PianoForge sources are available (audio, keyboard, 3D piano, text)");
     return true;
 }
 

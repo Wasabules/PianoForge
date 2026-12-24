@@ -69,7 +69,16 @@ nor in PianoForge's packages: who installs one downloads it from its authors, un
 - **musicar-S piano** by Dmytro Hilei: model under CC BY-NC-SA 4.0 (not for commercial use); its code is published
   without a licence, so none of it may be copied here.
 
+## The hand of flesh
+
+`stage/assets/hand.mesh`, the 3D piano's hands of skin, is made by `tools/hand/make_hand.py` from "Hand - Realistic" by Dan
+Ulrich, of Blender Studio's *Human Base Meshes* 1.4.1 (https://download.blender.org/demo/asset-bundles/human-base-meshes/),
+in the public domain under CC0 1.0 (as its README and the asset itself say).
+
 ## The MIDI library
+
+`moods/`: each mood says its author and its licence in its `mood.txt` (CC0-1.0, CC-BY-4.0 or CC-BY-SA-4.0). Those there now are
+PianoForge's, CC0-1.0.
 
 `media/midi/piano-midi.de/`: 22 piano pieces by Bernd Krueger (Name: Bernd Krueger, Source: http://www.piano-midi.de),
 licensed under the [Creative Commons Attribution-ShareAlike 3.0 Germany License](https://creativecommons.org/licenses/by-sa/3.0/de/deed.en)

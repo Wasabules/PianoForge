@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# OBS plugin: the PianoForge sources (audio, keyboard, text) and chapter markers, fed by the application through
+# OBS plugin: the PianoForge sources (audio, keyboard, 3D piano, text) and chapter markers, fed by the application through
 # shared memory (engine/include/pianoforge/audio_feed.hpp). No virtual cable, no system mixer in between.
 #
 # Windows: built against the installed OBS Studio. The libobs and frontend API headers of the same version are fetched
@@ -32,11 +32,15 @@ add_library(pianoforge-obs MODULE
     src/plugin.cpp
     src/audio_source.cpp
     src/keyboard_source.cpp
+    src/stage_source.cpp
+    src/camera_work.cpp
+    src/piano_eye.cpp
     src/text_source.cpp
     src/chapters.cpp
     src/look_sync.cpp
     ${pianoforge_root}/engine/src/audio_feed.cpp  # built here, without the engine's AVX2 flags
-    ${pianoforge_root}/engine/src/look_channel.cpp)
+    ${pianoforge_root}/engine/src/look_channel.cpp
+    ${pianoforge_root}/engine/src/stage_channel.cpp)
 target_include_directories(pianoforge-obs PRIVATE ${pianoforge_root}/engine/include)
 target_compile_features(pianoforge-obs PRIVATE cxx_std_20)
 set_target_properties(pianoforge-obs PROPERTIES PREFIX "" OUTPUT_NAME "pianoforge-obs")
@@ -51,6 +55,18 @@ if(BUILD_TESTING)
         target_compile_definitions(pianoforge-obs-overlay-test PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
     add_test(NAME obs_overlay COMMAND pianoforge-obs-overlay-test)
+
+    # What it understands of a camera's picture: the keyboard found, the camera's lateness.
+    find_package(Threads REQUIRED)
+    add_executable(pianoforge-obs-eye-test tests/eye_test.cpp src/piano_eye.cpp)
+    target_include_directories(pianoforge-obs-eye-test PRIVATE ${pianoforge_root}/engine/include)
+    target_compile_features(pianoforge-obs-eye-test PRIVATE cxx_std_20)
+    target_link_libraries(pianoforge-obs-eye-test PRIVATE Threads::Threads)
+    if(MSVC)
+        target_compile_options(pianoforge-obs-eye-test PRIVATE /utf-8 /W4)
+        target_compile_definitions(pianoforge-obs-eye-test PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+    add_test(NAME obs_eye COMMAND pianoforge-obs-eye-test)
 endif()
 
 if(WIN32)
@@ -157,7 +173,8 @@ endif()
 # through OBS's Direct3D 11 module (offscreen), with OBS's text source loaded beside it.
 if(WIN32 AND BUILD_TESTING)
     add_executable(pianoforge-obs-test tests/plugin_test.cpp ${pianoforge_root}/engine/src/audio_feed.cpp
-                                      ${pianoforge_root}/engine/src/look_channel.cpp)
+                                      ${pianoforge_root}/engine/src/look_channel.cpp
+                                      ${pianoforge_root}/engine/src/stage_channel.cpp)
     target_include_directories(pianoforge-obs-test PRIVATE ${pianoforge_root}/engine/include)
     target_include_directories(pianoforge-obs-test SYSTEM PRIVATE ${obs_includes})
     target_link_libraries(pianoforge-obs-test PRIVATE "${obs_lib}")
@@ -180,7 +197,8 @@ elseif(UNIX AND NOT APPLE AND BUILD_TESTING)
     endif()
     set(PIANOFORGE_OBS_PREFIX "${obs_prefix_default}" CACHE PATH "OBS's prefix (its lib/ and share/obs): /usr, or /app in a Flatpak")
     add_executable(pianoforge-obs-test tests/plugin_test.cpp ${pianoforge_root}/engine/src/audio_feed.cpp
-                                      ${pianoforge_root}/engine/src/look_channel.cpp)
+                                      ${pianoforge_root}/engine/src/look_channel.cpp
+                                      ${pianoforge_root}/engine/src/stage_channel.cpp)
     target_include_directories(pianoforge-obs-test PRIVATE ${pianoforge_root}/engine/include)
     target_link_libraries(pianoforge-obs-test PRIVATE OBS::libobs ${CMAKE_DL_LIBS})
     target_compile_features(pianoforge-obs-test PRIVATE cxx_std_20)

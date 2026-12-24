@@ -16,6 +16,7 @@
 #include <pianoforge/engine.hpp>
 #include <pianoforge/limiter.hpp>
 #include <pianoforge/room.hpp>
+#include <pianoforge/stage_channel.hpp>
 #include <pianoforge/upsampler.hpp>
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -61,7 +62,7 @@ struct AudioLoad {
 /// The stream's compressor works on what leaves for a stream only (the feed's mixes, the mirror).
 class AudioHost final : public juce::AudioIODeviceCallback {
 public:
-    explicit AudioHost(pf::Engine& e) : engine(e) { feedOpen = feed.create(); }
+    explicit AudioHost(pf::Engine& e) : engine(e) { feedOpen = feed.create() && (stage.open(), true); }
     ~AudioHost()
     {
         delete irPending.exchange(nullptr);
@@ -127,6 +128,7 @@ public:
     std::atomic<int> rateMode { 0 };
     bool feedOn() const noexcept { return feedOpen; } // the audio feed of the OBS plugin (obs/)
     /// Message thread: the state for overlays, the marks (chapters in OBS's recordings), the readers.
+    pf::StageChannel& stageChannel() noexcept { return stage; }
     void setFeedInfo(const pf::FeedInfo& info) noexcept { feed.setInfo(info); }
     void addFeedMark(const juce::String& text) noexcept { feed.addMark(text.toRawUTF8()); }
     void addFeedCommand(pf::FeedCommand command) noexcept { feed.addCommand(command); }
@@ -414,6 +416,10 @@ private:
             b.numEvents = numEvents;
             b.volume = volume.load(std::memory_order_relaxed);
             feed.write(b);
+            // Where the music is, as of the last frame just written: the 3D piano's falling notes keep to it.
+            const bool written = improviser.isPlaying();
+            stage.setTransport({ (double) feed.written(), written ? improviser.position() : filePlayer.position(),
+                                 written ? 1.0 : filePlayer.getSpeed(), (written ? !improviser.isWaiting() : filePlayer.isPlaying()) ? 1u : 0u, 0u });
         }
         const float target = volume.load(std::memory_order_relaxed);
         if (target != volumeNow || target != 1.0f) {
@@ -512,6 +518,7 @@ private:
     static constexpr int kMaxEvents = 1024;
     static constexpr int kRecordCapacity = 1 << 16;
     pf::Engine& engine;
+    pf::StageChannel stage;   // the 3D piano's: here for where the music is (audio thread)
     pf::AudioFeedWriter feed; // before the callbacks start; written by the audio thread (blocks), the message thread (info)
     bool feedOpen = false;
     pf::Room roomSpeakers;    // the speakers mix's room (audio thread)

@@ -29,6 +29,7 @@ public:
         juce::String sha256;        // lowercase hex, 64 digits
         juce::String sha256Address; // GitHub without a digest: an asset holding it (fetch() reads it)
         juce::int64 size = -1;      // bytes, -1: unknown
+        juce::String page;          // GitHub: the release's, to be read (empty: none)
         juce::String fileName() const; // what to save the installer as
     };
     struct Result {
@@ -45,8 +46,11 @@ public:
     static bool addressAllowed(const juce::String& address);
     /// A manifest or a GitHub release (JSON text) read from `address`, against the version `current`.
     /// The end of this system's package's name: Windows' installer ("-setup.exe"), a Debian package on Linux
-    /// ("_amd64.deb", "_arm64.deb"); empty where PianoForge has none.
+    /// ("_amd64.deb", "_arm64.deb"), an AppImage from an AppImage, a disk image on macOS; empty where PianoForge has none.
     static juce::String packageSuffix();
+    /// Whether that package can be put in place from here: Windows' installer, the Debian package where PianoForge came
+    /// with it. Otherwise (an AppImage, an .rpm, an archive, macOS) the release's page is opened, to choose from.
+    static bool installsItself();
     /// `suffix`: the package looked for (a GitHub release's asset; in PianoForge's own manifest, "url" for Windows'
     /// installer, "deb": { "url", "sha256", "size" } for the Debian package).
     static Result parse(const juce::String& json, const juce::String& current, const juce::String& address,

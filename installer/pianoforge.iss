@@ -63,14 +63,16 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "vst3"; Description: "The VST3 plugin (PianoForge in a host: REAPER, FL Studio, Cubase...)"; GroupDescription: "Plugins:"
 #endif
 #if WithObs == "1"
-Name: "obsplugin"; Description: "The OBS Studio plugin (the PianoForge sound, keyboard and text sources, for streaming)"; GroupDescription: "OBS Studio:"; Check: ObsInstalled
+Name: "obsplugin"; Description: "The OBS Studio plugin (the PianoForge sound, keyboard, 3D piano and text sources, for streaming)"; GroupDescription: "OBS Studio:"; Check: ObsInstalled
 #endif
 
 [Files]
 Source: "{#StageDir}\PianoForge.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\pianoforge-stage.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\midi\*"; DestDir: "{app}\midi"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#StageDir}\moods\*"; DestDir: "{app}\moods"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StageDir}\improvisers\*"; DestDir: "{app}\improvisers"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StageDir}\msvcp140.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -85,7 +87,7 @@ Source: "{#StageDir}\vst3\PianoForge.vst3\Plugin.ico"; DestDir: "{autocf64}\VST3
 Source: "{#StageDir}\obs\pianoforge-obs.dll"; DestDir: "{commonappdata}\obs-studio\plugins\pianoforge-obs\bin\64bit"; Flags: ignoreversion; Tasks: obsplugin; BeforeInstall: MovePluginAside
 Source: "{#StageDir}\obs\en-US.ini"; DestDir: "{commonappdata}\obs-studio\plugins\pianoforge-obs\data\locale"; Flags: ignoreversion; Tasks: obsplugin
 Source: "{#StageDir}\obs\fr-FR.ini"; DestDir: "{commonappdata}\obs-studio\plugins\pianoforge-obs\data\locale"; Flags: ignoreversion; Tasks: obsplugin
-Source: "{#StageDir}\obs\pianoforge-keyboard.effect"; DestDir: "{commonappdata}\obs-studio\plugins\pianoforge-obs\data"; Flags: ignoreversion; Tasks: obsplugin
+Source: "{#StageDir}\obs\*.effect"; DestDir: "{commonappdata}\obs-studio\plugins\pianoforge-obs\data"; Flags: ignoreversion; Tasks: obsplugin
 #endif
 
 [Icons]

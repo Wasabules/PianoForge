@@ -13,6 +13,8 @@
 #include "ui/StreamLookPanel.h"
 #include "StreamLook.h"
 #include "ui/GalleryPanel.h"
+#include "ui/StagePanel.h"
+#include "ui/VideoPanel.h"
 #include "ui/NamingDialog.h"
 #include "ui/RecordingPanel.h"
 #include "ui/EnginePanel.h"
@@ -585,6 +587,27 @@ int runUiSnapshots(const juce::StringArray& arguments)
         StreamLook look(settings);
         StreamLookPanel lookPanel(look);
         save(lookPanel, "stream-look");
+        Stage piano(settings, host, look); // (no program of its own started: the bar alone)
+        piano.set(Stage::Setting::hands, 1.0);
+        StagePanel pianoPanel(piano);
+        pianoPanel.setSize(1100, 300);
+        save(pianoPanel, "stage");
+        for (const auto& [name, key] : { std::pair { "stage-mood", "fire" }, std::pair { "stage-mood-gallery", "gallery/rainy-window" } }) {
+            piano.setMood(key);
+            MoodEditor mood(piano);
+            mood.setSize(MoodEditor::kWidth, 1360);
+            save(mood, name);
+        }
+        piano.setMood("glass");
+        VideoPanel film(piano, host, settings);
+        save(film, "video");
+        SkinPalette skins(piano, {});
+        save(skins, "stage-skins");
+        for (const auto& [name, light] : { std::pair { "stage-lamps", 0 }, std::pair { "stage-lamps-neon", 7 } }) {
+            piano.setLight(pf::kStageLights[light].light);
+            LampPalette lamps(piano, LampsOf::all(piano), {});
+            save(lamps, name);
+        }
         TonePanel tone(modal, host, settings);
         save(tone, "tone-and-dynamics");
         {
