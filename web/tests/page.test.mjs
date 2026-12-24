@@ -9,6 +9,7 @@ import test from 'node:test';
 import { Host } from '../site/host.js';
 import { Recording } from '../site/recording.js';
 import { GESTURE_ACTIONS, SLIDERS, SOUND, describeGesture, engineCommands, presetControls, unknownKeys } from '../site/sound.js';
+import { HANDS, MOODS } from '../site/stage.js';
 import { TakeLog, WavFile, midiFile, pcm24 } from '../site/take.js';
 
 const site = new URL('../site/', import.meta.url);
@@ -176,4 +177,33 @@ test('the piano gestures, through the module', () => {
   assert.equal(describeGesture('chord:21,22,23'), 'A0 + A#0 + B0 together');
   assert.equal(describeGesture('double:108'), 'C8 twice');
   assert.equal(describeGesture(''), 'none');
+});
+
+// The piano in 3D: what the page says of it by number is what the stage means by it.
+test('the moods and the hands of the page are the stage\'s', () => {
+  const header = fs.readFileSync(new URL('../../engine/include/pianoforge/stage_mood.hpp', import.meta.url), 'utf8');
+  const names = [...header.match(/kStageMoodNames\[\] = \{([^}]*)\}/)[1].matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(MOODS.map((name) => name.toLowerCase().split(' ')[0]), names);
+  const exports = fs.readFileSync(new URL('../stage/exports.cpp', import.meta.url), 'utf8');
+  for (const hands of HANDS)
+    for (const name of Object.keys(hands.look)) assert.ok(exports.includes(`{ "${name}", &pf::StageLook::`), name);
+});
+
+/** The module as a worker has it, nothing drawn: Node gives it the few things of a browser that it looks at. */
+test('the hands of a piece are reckoned by the module alone', async () => {
+  globalThis.self ??= globalThis;
+  const fetched = globalThis.fetch;
+  globalThis.fetch = async (url) => new Response(fs.readFileSync(new URL(url)), { headers: { 'Content-Type': 'application/wasm' } });
+  const { default: create } = await import('../site/stage-module.js');
+  const module = await create();
+  globalThis.fetch = fetched;
+  const notes = new DataView(new ArrayBuffer(24 * 16)); // pf::stage::Note: its start, its end, its key, its force, its hand
+  for (let i = 0; i < 16; i++) {
+    notes.setFloat64(24 * i, 0.25 * i, true);
+    notes.setFloat64(24 * i + 8, 0.25 * i + 0.2, true);
+    [60 + i, 80, 1, 0].forEach((v, k) => notes.setUint8(24 * i + 16 + k, v));
+  }
+  const pointer = module._malloc(notes.byteLength);
+  module.HEAPU8.set(new Uint8Array(notes.buffer), pointer);
+  assert.ok(module._pfs_plan(pointer, notes.byteLength) > 16 * 40);
 });

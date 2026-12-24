@@ -126,7 +126,7 @@ void main()
 		vec4 lamp = i < 0 ? vec4(fillWay, 1.0) : lampFrom(i, world);
 		vec3 of = roomLight.rgb * 14.0 * open.w;
 		if (i >= 0) {
-			float dark = open[i];
+			float dark = max(open[i], 0.0); // (a point past the edge of its triangle, as smoothing takes some, has a little less than none)
 			vec3 comes = lampLight[i].rgb * lamp.w;
 			light += comes * 1.95 * max((lamp.xyz * seen_ + reach_) / (1.0 + reach_), 0.0) * vec3(pow(dark, 0.82), dark, pow(dark, 1.06));
 			down += comes * 0.22 * (0.3 + 0.7 * dark);
@@ -137,7 +137,7 @@ void main()
 		sheen += of * fresnel(max(dot(lamp.xyz, h), 0.0), film_) * wet * ((1.0 - some) * gloss(nh, nl, nv, dull) + some * gloss(nh, nl, nv, oily));
 	}
 	light += near * 2.4 + pulse.rgb * 0.10 * max(-m.z, 0.0) + fromPlace(cloud, world) * max(m.y, 0.0) * open.w * 0.8;
-	vec3 c_ = albedo * (light + down * pow(1.0 - nv, 3.0) * open.w) + sheen;
+	vec3 c_ = albedo * (light + down * pow(max(1.0 - nv, 0.0), 3.0) * open.w) + sheen;
 	c_ += through * vec3(0.75, 0.16, 0.07) * smoothstep(0.4, 2.6, on.x) * 0.55 * (0.35 + 0.65 * fair); // a finger before a note, lit red
 	c_ += mirrored(notesPicture, world, reflect(v, m), mix(0.45, 0.16, nail)) * min(fresnel(nv, film_), 0.30) * wet * (0.25 + 0.75 * open.w);
 	colour = vec4(c_ * there, there);

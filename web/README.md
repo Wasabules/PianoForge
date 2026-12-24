@@ -9,7 +9,9 @@ to the sample in the audio worklet; open or drop a .mid file, Ctrl+Space to play
 - a convolution reverb, with an impulse response of one's own (kept in the browser; 12 s at most);
 - recording (R; 24-bit WAV, with its MIDI), the last take (Ctrl+S: what was played since the last ten seconds of
   silence, nothing to press before), and the open MIDI file exported as sound, faster than it plays;
-- the piano gestures: keys of the MIDI keyboard that record, save the take or play the file.
+- the piano gestures: keys of the MIDI keyboard that record, save the take or play the file;
+- the piano in 3D ("Show the piano in 3D"): the notes of the file fall on it, those one plays rise from it, in the seventeen moods as
+  they are made, with no hands, hands of glass or hands of skin; on the whole screen too.
 
 Recordings, takes and exports stay in the page, listed until it closes: each is saved by its button. A minute of
 sound takes about 16 MB of memory. The autopilot is the application's only.
@@ -28,7 +30,11 @@ sound takes about 16 MB of memory. The autopilot is the application's only.
   - `share.jpg`: the picture shown where the page's address is shared (the repository's too: Settings > Social preview, by hand).
   - `sound.js`: the settings' sliders, the presets and the gestures, as the page's controls and as commands.
   - `recording.js` (what is heard, gathered on the audio thread), `take.js` (what was played; the MIDI and WAV files).
+  - `stage.js`: the piano in 3D as the page has it, a canvas given to `stage-worker.js`, which draws on it, away from the page
+    and from the sound; `stage-planner.js` reckons the hands of a piece meanwhile. See below.
   - The build copies the modules and the MIDI library (`media/midi`, as `site/midi/`) next to them.
+- `stage/exports.cpp`: the 3D piano's C interface (`pfs_*`), the application's own scene and drawing (`stage/`) as
+  `stage-module.js` and `.wasm`.
 - `tests/page.test.mjs`: the page's logic and both modules, under Node, without a browser or a profile (in ctest).
 - `check.mjs`: runs both modules under Node as the worklet does: imports, the real profile, the same sound as the
   native engine (level per window), the cost (dry, with the room, on headphones, with a convolution reverb).
@@ -48,6 +54,25 @@ The page offers the pianos published with the releases (a `<name>.modal-profile.
 SHA-256; the page checks the SHA-256, keeps the profile in the browser (IndexedDB) and shows its credit. A visitor may
 also choose their own `modal-profile.bin` (written by `forge export`), kept the same way, never uploaded. Only a
 profile from a free bank is ever published (never one calibrated on a commercial library).
+
+## The piano in 3D
+
+`stage/` compiled for WebGL 2: its sixty shaders are the application's to the letter, and what a browser has not (reading a
+picture of several points a pixel, for one) is answered in `stage/src/gl_web.cpp` and `renderer_web.cpp`. There are no threads (they ask
+for headers that GitHub Pages does not send), so that what the application does aside is another worker's. The audio worklet
+tells the drawing which frame it made when, on a port of its own; the picture shown is that of what is heard then, within 6 ms
+of the browser's clock (Chrome; `tests` do not measure it).
+
+0.75 MB, asked for at the button only. Then the graphics card's compiler: 4 to 6 s before the first picture on a GTX 1660 Ti, about 10 on
+a UHD 630, a little less at the next visit (3.8 s for 5.2). Measured in Chrome on Linux at 1280 x 720, the comet and hands of skin:
+
+| | GTX 1660 Ti | UHD 630 (integrated) |
+|---|---|---|
+| a picture | 3.9 ms, 60 a second | 65 to 74 ms, 13 a second |
+| what the page then gives up | nothing | skin of a quarter of the triangles, then a smaller picture: 30 to 40 a second at 640 x 360 |
+
+The page gives it up by itself, two seconds at a time, and stops where it no longer helps (`STEPS` in `stage-worker.js`). Firefox draws
+it too; Safari, Windows and phones were not tried. Not there: moods of one's own, their pictures and places, the lamps, the videos.
 
 ## Build
 

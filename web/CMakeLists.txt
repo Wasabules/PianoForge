@@ -46,6 +46,21 @@ add_custom_command(TARGET pianoforge_web POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/media/midi ${CMAKE_CURRENT_SOURCE_DIR}/site/midi
     COMMAND ${NODE_JS} ${CMAKE_CURRENT_SOURCE_DIR}/instrument.mjs $<TARGET_FILE:pianoforge_web> ${CMAKE_CURRENT_SOURCE_DIR}/site/instrument.json)
 
+# The piano in 3D: the stage's scene and drawing, for a canvas (WebGL 2) that a worker draws on (site/stage-worker.js). A module
+# of its own, which the page asks for when it is wanted: the sound's modules import nothing, this one has Emscripten's OpenGL.
+add_executable(pianoforge_web_stage stage/exports.cpp)
+target_link_libraries(pianoforge_web_stage PRIVATE pianoforge_drawing)
+target_compile_options(pianoforge_web_stage PRIVATE -O3)
+set(pianoforge_stage_exports _malloc _free _pfs_ask _pfs_arrived _pfs_start _pfs_error _pfs_asked _pfs_asked_size _pfs_asked_taken _pfs_planned _pfs_plan _pfs_plan_at _pfs_set _pfs_midi _pfs_part _pfs_events _pfs_transport _pfs_rate _pfs_draw)
+list(JOIN pianoforge_stage_exports "," pianoforge_stage_exports_list)
+target_link_options(pianoforge_web_stage PRIVATE --no-entry -O3 -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=worker -sFILESYSTEM=0
+    -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -sGL_ENABLE_GET_PROC_ADDRESS=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sSTACK_SIZE=1MB
+    -sEXPORTED_RUNTIME_METHODS=GL,HEAPU8,UTF8ToString,stringToNewUTF8
+    "-sEXPORTED_FUNCTIONS=${pianoforge_stage_exports_list}")
+set_target_properties(pianoforge_web_stage PROPERTIES OUTPUT_NAME stage-module SUFFIX .js)
+add_custom_command(TARGET pianoforge_web_stage POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE_DIR:pianoforge_web_stage>/stage-module.js $<TARGET_FILE_DIR:pianoforge_web_stage>/stage-module.wasm ${CMAKE_CURRENT_SOURCE_DIR}/site/)
+
 if(BUILD_TESTING) # the page's own logic, and the module as the page uses it
     add_test(NAME web_page COMMAND ${NODE_JS} --test ${CMAKE_CURRENT_SOURCE_DIR}/tests/page.test.mjs)
 endif()

@@ -800,6 +800,30 @@ int main(int argc, char** argv)
         HandScan scan;
         const bool whole = scan.read(words.data(), bytes.size());
         check(whole && !HandScan().read(words.data(), bytes.size() - 2), "the scan is read, and a cut one refused");
+        if (whole) { // the hand a quarter as fine: each edge between two faces, and its faces the side the points show
+            const std::vector<std::uint16_t> lighter = scan.lighter();
+            std::vector<std::uint32_t> edges;
+            bool out = lighter.size() * 4 == scan.indexCount;
+            for (std::size_t i = 0; i + 2 < lighter.size(); i += 3) {
+                std::array<Vec3, 3> p {};
+                Vec3 n {};
+                for (std::size_t k = 0; k < 3; ++k) {
+                    const auto& s = scan.points[lighter[i + k]];
+                    p[k] = { (float) s.place[0], (float) s.place[1], (float) s.place[2] };
+                    n = { n.x + (float) s.normal[0], n.y + (float) s.normal[1], n.z + (float) s.normal[2] };
+                    edges.push_back((std::uint32_t) lighter[i + k] << 16 | lighter[i + (k + 1) % 3]);
+                }
+                const Vec3 a { p[1].x - p[0].x, p[1].y - p[0].y, p[1].z - p[0].z }, b { p[2].x - p[0].x, p[2].y - p[0].y, p[2].z - p[0].z };
+                out = out && (a.y * b.z - a.z * b.y) * n.x + (a.z * b.x - a.x * b.z) * n.y + (a.x * b.y - a.y * b.x) * n.z > 0.0f;
+            }
+            std::sort(edges.begin(), edges.end());
+            std::size_t alone = 0;
+            for (const std::uint32_t e : edges)
+                alone += !std::binary_search(edges.begin(), edges.end(), e << 16 | e >> 16);
+            const bool once = std::adjacent_find(edges.begin(), edges.end()) == edges.end();
+            std::printf("       lighter: %zu triangles for %u, %zu open edges\n", lighter.size() / 3, scan.indexCount / 3, alone);
+            check(out && once && alone < 64, "a hand a quarter as fine is found in it, whole and the right side out");
+        }
         for (Hand which : { Hand::right, Hand::left }) {
             if (!whole)
                 break;

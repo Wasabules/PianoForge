@@ -9,7 +9,7 @@ A concert grand piano simulator played from a MIDI keyboard, and a piano in 3D t
 
 **To play it**: the [releases](https://github.com/Wasabules/PianoForge/releases) have it for Windows, Linux and macOS, with a
 free piano to load in it (what each file is: [Releases](#releases)); or [in the browser](https://geoffrey-lecoq.fr/PianoForge/), with
-nothing to install (the sound; the 3D piano is the application's).
+nothing to install.
 
 Status: proof of concept. A calibrated hybrid modal engine plays modes measured on a reference corpus rendered from a sampled
 grand piano (unison strings and their beating, the soundboard body, a short attack residual), with recording of every take and
@@ -58,7 +58,8 @@ keys it plays, the strings that ring, the audio load, the piece's level along it
 **In a browser**, at <https://geoffrey-lecoq.fr/PianoForge/>: the engine compiled to WebAssembly. Three steps lead to
 the first note (a piano, the engine, the keys); the MIDI gallery gives each piece's facts and its credit. It has the
 sound presets, the hammers' voicing, the tone, the convolution reverb, the temperaments, the recording and the exports
-of the application; the autopilot stays the application's.
+of the application, and its 3D piano: the seventeen moods as they are made, the hands of glass or of skin. The autopilot, one's
+own moods, OBS and the videos stay the application's.
 
 <table>
   <tr>
@@ -498,7 +499,7 @@ Shaping the instrument and the output, at 0 or 100 % the sound as measured, bit 
   The first three are in the instrument presets and the take renders. The plugin has the voicing, the touch, the
   lid and the output tone as parameters, and the factory presets as its programs.
 
-In a browser (WebAssembly: the same engine, sound settings and presets, Web MIDI, recording): see `web/README.md`.
+In a browser (WebAssembly: the same engine, sound settings and presets, 3D piano, Web MIDI, recording): see `web/README.md`.
 
 Offline render of a MIDI file, through the reference player or the modal engine:
 

@@ -12,6 +12,8 @@ corpus/
 # Compiled WebAssembly modules and what the build writes from them (web/: emcmake build, copied next to the page)
 web/site/pianoforge.wasm
 web/site/pianoforge-relaxed.wasm
+web/site/stage-module.js
+web/site/stage-module.wasm
 web/site/instrument.json
 web/site/midi/
 

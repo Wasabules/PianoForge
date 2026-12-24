@@ -246,7 +246,7 @@ jobs:
           mkdir packages
           cp -R web/site "$name"
           cp LICENSE "$name/"
-          test -s "$name/pianoforge.wasm" && test -s "$name/pianoforge-relaxed.wasm" && test -s "$name/instrument.json"
+          test -s "$name/pianoforge.wasm" && test -s "$name/pianoforge-relaxed.wasm" && test -s "$name/instrument.json" && test -s "$name/stage-module.wasm"
           echo '[]' > "$name/profiles.json" # (GitHub Pages' lists the pianos of the releases: here, one's own)
           cat > "$name/INSTALL.txt" <<'EOF'
           PianoForge in a browser. A browser does not run it from a folder: it has to be served, on this computer with

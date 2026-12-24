@@ -28,6 +28,10 @@ class PianoForgeProcessor extends AudioWorkletProcessor {
     this.gesturesOn = false;
     this.learning = false;
     this.lastKey = { seconds: 0, frame: 0 }; // a MIDI key's time on the page's clock, and the frame it came at
+    this.stage = null;          // the piano in 3D's end of a channel: what is played, and where the music is
+    this.stageEvents = [];
+    this.untilStage = 0;
+    this.speed = 1;
     this.struck = []; // the same of the last keys struck: where a gesture's first note is in the sound
     this.port.onmessage = ({ data }) => this.command(data);
     this.port.postMessage({ type: 'ready', sampleRate });
@@ -106,8 +110,27 @@ class PianoForgeProcessor extends AudioWorkletProcessor {
         this.port.postMessage({ type: 'recorded', start: result.start, frames: result.frames });
         break;
       }
+      case 'stage':
+        this.stage = c.port;
+        this.untilStage = 0;
+        break;
+      case 'midiSpeed':
+        this.speed = c.factor;
+        host.command(c);
+        break;
       default: host.command(c); break;
     }
+  }
+
+  /** To the piano in 3D: what was struck, as soon as it is; and some thirty times a second, where the music is at the block's end. */
+  toStage(frames) {
+    this.untilStage -= frames;
+    if (this.stageEvents.length === 0 && this.untilStage > 0) return;
+    const { pf } = this.host;
+    this.untilStage = sampleRate / INFO_HZ;
+    this.stage.postMessage({ frame: currentFrame + frames, at: Date.now(), song: pf.pf_midi_position(), speed: this.speed,
+      playing: pf.pf_midi_playing() !== 0, events: this.stageEvents });
+    this.stageEvents = [];
   }
 
   sendSound(chunks) {
@@ -132,8 +155,10 @@ class PianoForgeProcessor extends AudioWorkletProcessor {
       const at = 8 * i, frame = currentFrame + host.events.getUint32(at, true);
       const status = host.events.getUint8(at + 4), data1 = host.events.getUint8(at + 5), data2 = host.events.getUint8(at + 6);
       this.played.push(frame, status, data1, data2);
+      if (this.stage) this.stageEvents.push(frame, status, data1, data2);
       if ((status & 0xf0) === 0x90 && data2 > 0) this.recording?.note(frame);
     }
+    if (this.stage) this.toStage(frames);
     if (this.recording) this.sendSound(this.recording.push(left, right, currentFrame));
     this.untilInfo -= frames;
     if (this.untilInfo <= 0) {

@@ -17,7 +17,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <future>
+#include <type_traits>
 
 namespace pf::stage {
 
@@ -1685,7 +1687,7 @@ void HandPlan::makeWay(HandPlan& left, HandPlan& right)
     // Both arms reckoned again, each knowing at each pass where the other one is.
     std::array<Making, 2> m;
     const auto each = [&](auto&& does) {
-        auto other = std::async(std::launch::async, [&] { does(std::size_t { 1 }); });
+        auto other = std::async(kAside, [&] { does(std::size_t { 1 }); });
         does(std::size_t { 0 });
         other.get();
     };
@@ -1801,6 +1803,64 @@ LiveHand::Meeting LiveHand::meet(const LiveHand& left, const LiveHand& right, do
     m.ways[1].over = rightOver ? much : -much;
     m.ways[0].over = -m.ways[1].over;
     return m;
+}
+
+namespace {
+
+template <typename T>
+void put(std::vector<char>& out, const std::vector<T>& list)
+{
+    static_assert(std::is_trivially_copyable_v<T>);
+    const auto count = (std::uint32_t) list.size();
+    const auto* from = reinterpret_cast<const char*>(&count);
+    out.insert(out.end(), from, from + sizeof count);
+    from = reinterpret_cast<const char*>(list.data());
+    out.insert(out.end(), from, from + list.size() * sizeof(T));
+}
+
+template <typename T>
+bool take(const char*& at, const char* end, std::vector<T>& list)
+{
+    std::uint32_t count = 0;
+    if (end - at < (std::ptrdiff_t) sizeof count)
+        return false;
+    std::memcpy(&count, at, sizeof count);
+    at += sizeof count;
+    if ((std::size_t) (end - at) / sizeof(T) < count)
+        return false;
+    list.resize(count);
+    if (count > 0)
+        std::memcpy(list.data(), at, count * sizeof(T));
+    at += count * sizeof(T);
+    return true;
+}
+
+} // namespace
+
+void HandPlan::write(std::vector<char>& out) const
+{
+    put(out, done);
+    for (const auto& f : byFinger)
+        put(out, f);
+    put(out, moments);
+    put(out, flights);
+    put(out, ways);
+    put(out, std::vector<double> { origin });
+}
+
+bool HandPlan::read(const char*& at, const char* end)
+{
+    clear();
+    std::vector<double> from;
+    bool all = take(at, end, done);
+    for (auto& f : byFinger)
+        all = all && take(at, end, f);
+    all = all && take(at, end, moments) && take(at, end, flights) && take(at, end, ways) && take(at, end, from) && from.size() == 1;
+    if (all)
+        origin = from[0];
+    else
+        clear();
+    return all;
 }
 
 } // namespace pf::stage

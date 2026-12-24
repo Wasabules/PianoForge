@@ -5,6 +5,7 @@
 #include "scene.hpp"
 
 #include <array>
+#include <future>
 #include <vector>
 
 namespace pf::stage {
@@ -63,6 +64,13 @@ float yawAt(float x, int side) noexcept;
 float elbowOf(float x, float yaw, int side) noexcept;
 } // namespace posture
 
+/// How what takes long is reckoned: beside the drawing; in a web page, which has no threads (they need headers that GitHub Pages
+/// cannot send), there and then.
+#if defined(__EMSCRIPTEN__)
+inline constexpr auto kAside = std::launch::deferred;
+#else
+inline constexpr auto kAside = std::launch::async;
+#endif
 inline constexpr float kBelowForHands = 1.6f; // what the camera shows of them under the keyboard (makeCamera)
 inline constexpr float kHurry = 2100.0f;      // keys/s^2: how fast an arm sets off and stops, at most (some 50 m/s^2)
 
@@ -125,6 +133,10 @@ public:
     /// Two hands that would be in the same place: reckoned again together, side by side, each reaching what it plays there with
     /// the fingers on that side; where they are written crossed, one goes over to the other's side (known music).
     static void makeWay(HandPlan& left, HandPlan& right);
+
+    /// The plan as bytes, for this very program running elsewhere (a web page reckons it in a worker of its own), and back.
+    void write(std::vector<char>& out) const;
+    bool read(const char*& at, const char* end);
 
 private:
     friend class LiveHand;
