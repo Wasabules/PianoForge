@@ -35,9 +35,10 @@
 #include <windows.h>
 #else
 #include <dlfcn.h>
-#include "../src/overlay.hpp"
 #include <obs-nix-platform.h>
 #endif
+
+#include "../src/overlay.hpp"
 
 #include <obs-module.h>
 #include <obs.h>
