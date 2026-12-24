@@ -61,7 +61,7 @@ FORBIDDEN = re.compile(r"corpus|modal-profile|\.(flac|wav|nki|nkx|sfz)$", re.IGN
 HEADINGS = [
     ("The 3D piano", {"Stage", "3D piano", "Moods"}),
     ("The piano and its sound", {"Engine", "Sympathetic", "Room", "Tone", "Lab", "Forge", "Profile builder", "Bench"}),
-    ("The application", {"App", "Player", "Autopilot", "MIDI library", "Linux", "Settings"}),
+    ("The application", {"App", "Player", "Autopilot", "MIDI library", "Linux", "Settings", "Installer"}),
     ("The plugins and OBS", {"Plugin", "OBS plugin", "OBS keyboard", "OBS"}),
     ("In the browser", {"Web"}),
 ]
