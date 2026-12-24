@@ -168,8 +168,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # (Homebrew has no more ready-made programs for Intel: FFmpeg would be compiled whole there. The films' test then skips; Apple
+      # silicon has it.)
       - name: Ninja, FFmpeg (the films' test)
-        run: brew install ninja ffmpeg
+        run: |
+          command -v ninja || pipx install ninja
+          if [ "$(uname -m)" = arm64 ]; then brew install ffmpeg; fi
 
       - name: Configure
         run: cmake --preset macos-clang

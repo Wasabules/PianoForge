@@ -1411,7 +1411,7 @@ int main(int argc, char** argv)
                     const double was = bare[k + 2], lit = was > 40.0 ? std::clamp(2.0 * (1.0 - px[k + 2] / was), 0.0, 1.0) : -1.0;
                     if (lit < 0.0)
                         continue;
-                    bool in = false, near = false, shade = false;
+                    bool in = false, beside = false, shade = false;
                     for (int i = 0; i < 3; ++i) {
                         const bool all = isHand(x, y, i) && isHand(x + 7, y, i) && isHand(x - 7, y, i) && isHand(x, y + 7, i) && isHand(x, y - 7, i);
                         if (all) {
@@ -1421,10 +1421,10 @@ int main(int argc, char** argv)
                         in = in || all;
                         for (int dx = -14; dx <= 14; dx += 7)
                             for (int dy = -14; dy <= 14; dy += 7)
-                                near = near || isHand(x + dx, y + dy, i);
+                                beside = beside || isHand(x + dx, y + dy, i);
                         shade = shade || isHand(x - 14.0, y - 10.0, i);
                     }
-                    if (!near) {
+                    if (!beside) {
                         through += lit;
                         ++clear;
                     } else if (!in && shade && !isHand(x, y, 0) && !isHand(x, y, 1) && !isHand(x, y, 2)) {

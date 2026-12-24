@@ -53,8 +53,8 @@ public:
         bool own = true; // each hand what is written for it
         for (int i = 0; i < count; ++i)
             own = own && keys[i].firmly > 0.0 && keys[i].written == ((i >= lower) != crossed ? kRightHand : kLeftHand);
-        const double near = 0.20 * std::max(0.0, 6.5 - (hands[1].place - hands[0].place)); // elbow to elbow
-        cost += own ? std::min(near, 1.0) : near;
+        const double elbows = 0.20 * std::max(0.0, 6.5 - (hands[1].place - hands[0].place)); // one against the other (not "near": Windows' headers have that one)
+        cost += own ? std::min(elbows, 1.0) : elbows;
         if (crossed)
             cost += 2.0;
         if (count >= 4)
