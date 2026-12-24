@@ -65,6 +65,7 @@ if(BUILD_TESTING)
     target_link_libraries(stage_film_test PRIVATE Threads::Threads)
     target_compile_features(stage_film_test PRIVATE cxx_std_20)
     add_test(NAME stage_film COMMAND stage_film_test $<TARGET_FILE:pianoforge_stage> ${PROJECT_SOURCE_DIR}/media/midi/piano-midi.de/deb_clai.mid)
+    set_tests_properties(stage_program stage_film PROPERTIES TIMEOUT 900) # (drawn on the processor, on the CI's: two and a half minutes)
 endif()
 
 install(TARGETS pianoforge_stage RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT pianoforge)

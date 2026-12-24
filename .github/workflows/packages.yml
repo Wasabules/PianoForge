@@ -46,6 +46,7 @@ jobs:
     name: Windows
     needs: version
     runs-on: windows-2022
+    timeout-minutes: 90
     env:
       OBS_VERSION: "33.0.1" # the OBS Studio the plugin is built against (obs/CMakeLists.txt: PIANOFORGE_OBS_VERSION)
     steps:
@@ -124,6 +125,7 @@ jobs:
           - { arch: x86_64, os: ubuntu-24.04 }
           - { arch: aarch64, os: ubuntu-24.04-arm }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -177,6 +179,7 @@ jobs:
           - { arch: arm64, os: macos-15 }
           - { arch: x86_64, os: macos-15-intel }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -197,6 +200,18 @@ jobs:
 
       - name: Test
         run: ctest --preset macos-release
+
+      # No graphics card here, and Apple's own renderer is too slow for the whole tests (stopped after an hour): what the moods' shaders make
+      # of it in small pictures, for information.
+      - name: The moods, drawn small
+        continue-on-error: true
+        timeout-minutes: 12
+        env:
+          PIANOFORGE_STAGE_SOFTWARE: "1"
+        run: |
+          stage=$(find build/macos-clang/stage -name pianoforge-stage -type f | head -1)
+          "$stage" --cards || true
+          time "$stage" --midi media/midi/piano-midi.de/deb_clai.mid --size 160x90 --smoothing 0 --from 20 --moods
 
       - name: The disk image, opened and started
         run: tools/release/macos_image.sh build/macos-clang ${{ needs.version.outputs.version }} packages

@@ -4,6 +4,7 @@
 #include "context.hpp"
 #include "gl.hpp"
 
+#include <cstdlib>
 #include <dlfcn.h>
 
 // CGL's few declarations, without the system's OpenGL headers (their names are gl.hpp's).
@@ -38,12 +39,13 @@ public:
 
     bool open()
     {
-        // The profile, OpenGL 4 core: on the graphics card, else Apple's own renderer, on the processor (a virtual machine, as the CI's:
-        // slow, but it draws the same).
-        const int onCard[] = { 99, 0x4100, 73, 0 }, anywhere[] = { 99, 0x4100, 0 };
+        // The profile, OpenGL 4 core; accelerated, unless Apple's own renderer will do, on the processor: a virtual machine has no other (the
+        // CI's), but it is far too slow to be shown, so only when it is asked for.
+        const bool slowly = std::getenv("PIANOFORGE_STAGE_SOFTWARE") != nullptr;
+        const int wanted[] = { 99, 0x4100, slowly ? 0 : 73, 0 };
         CGLPixelFormatObj format = nullptr;
         int count = 0;
-        if ((CGLChoosePixelFormat(onCard, &format, &count) != 0 || format == nullptr) && (CGLChoosePixelFormat(anywhere, &format, &count) != 0 || format == nullptr))
+        if (CGLChoosePixelFormat(wanted, &format, &count) != 0 || format == nullptr)
             return false;
         const bool made = CGLCreateContext(format, nullptr, &context) == 0 && CGLSetCurrentContext(context) == 0;
         CGLDestroyPixelFormat(format);
