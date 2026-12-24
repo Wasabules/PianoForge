@@ -38,10 +38,12 @@ public:
 
     bool open()
     {
-        const int wanted[] = { 99, 0x4100, 73, 0 }; // the profile: OpenGL 4 core; accelerated
+        // The profile, OpenGL 4 core: on the graphics card, else Apple's own renderer, on the processor (a virtual machine, as the CI's:
+        // slow, but it draws the same).
+        const int onCard[] = { 99, 0x4100, 73, 0 }, anywhere[] = { 99, 0x4100, 0 };
         CGLPixelFormatObj format = nullptr;
         int count = 0;
-        if (CGLChoosePixelFormat(wanted, &format, &count) != 0 || format == nullptr)
+        if ((CGLChoosePixelFormat(onCard, &format, &count) != 0 || format == nullptr) && (CGLChoosePixelFormat(anywhere, &format, &count) != 0 || format == nullptr))
             return false;
         const bool made = CGLCreateContext(format, nullptr, &context) == 0 && CGLSetCurrentContext(context) == 0;
         CGLDestroyPixelFormat(format);

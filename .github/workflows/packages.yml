@@ -80,8 +80,22 @@ jobs:
       - name: Build
         run: cmake --build --preset windows-release --parallel 4
 
+      # A runner has no graphics card, and Windows' own OpenGL is 1.1: Mesa's draws on the processor, for the 3D piano's tests (beside the
+      # program that is tested; no package takes it).
+      - name: Mesa (OpenGL without a card)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 26.3.2 -R pal1000/mesa-dist-win -p mesa3d-26.3.2-release-msvc.7z -D mesa
+          if ((Get-FileHash mesa/mesa3d-26.3.2-release-msvc.7z -Algorithm SHA256).Hash -ne "C84F03AB5732298821E9D72C9D459F5301A1F1A98CE9A195F0E5FABFC8056D08") { throw "Mesa's archive is not the one expected" }
+          7z x mesa/mesa3d-26.3.2-release-msvc.7z -omesa/all x64 | Out-Null
+          Copy-Item mesa/all/x64/opengl32.dll, mesa/all/x64/libgallium_wgl.dll build/windows-msvc/stage/Release/
+
       # obs_plugin starts OBS's renderer, which a runner has no session for; obs_overlay checks the plugin's drawing.
       - name: Test
+        env:
+          GALLIUM_DRIVER: llvmpipe
         run: ctest --preset windows-release -E obs_plugin
 
       - name: The installer and the archives
