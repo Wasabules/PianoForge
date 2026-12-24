@@ -41,7 +41,14 @@ if(OBS_DLL AND EXISTS "${OBS_DLL}")
         file(COPY_FILE "${OBS_LOCALES}/${language}.ini" "${STAGE}/obs/${language}.ini")
     endforeach()
     get_filename_component(obs_data "${OBS_LOCALES}" DIRECTORY)
-    file(COPY_FILE "${obs_data}/pianoforge-keyboard.effect" "${STAGE}/obs/pianoforge-keyboard.effect")
+    foreach(effect keyboard hands) # all that obs/data has
+        file(COPY_FILE "${obs_data}/pianoforge-${effect}.effect" "${STAGE}/obs/pianoforge-${effect}.effect")
+    endforeach()
+    file(GLOB obs_effects RELATIVE "${obs_data}" "${obs_data}/*.effect")
+    list(LENGTH obs_effects obs_effects)
+    if(NOT obs_effects EQUAL 2)
+        message(FATAL_ERROR "The OBS plugin has ${obs_effects} shaders, the installer knows of two (here and in pianoforge.iss)")
+    endif()
     set(with_obs 1)
 endif()
 
@@ -63,7 +70,7 @@ endif()
 # Never the corpus nor a profile calibrated on it (rendered from a commercial library: its licence forbids passing
 # them on). Only the files above, by name; and the executable carries no data of that size (a profile is tens of MB).
 set(allowed PianoForge.exe pianoforge-stage.exe LICENSE.txt NOTICE.md msvcp140.dll vcruntime140.dll vcruntime140_1.dll obs/pianoforge-obs.dll obs/en-US.ini obs/fr-FR.ini
-    obs/pianoforge-keyboard.effect
+    obs/pianoforge-keyboard.effect obs/pianoforge-hands.effect
     vst3/PianoForge.vst3/Contents/x86_64-win/PianoForge.vst3 vst3/PianoForge.vst3/Contents/Resources/moduleinfo.json
     vst3/PianoForge.vst3/desktop.ini vst3/PianoForge.vst3/Plugin.ico)
 file(GLOB_RECURSE staged RELATIVE "${STAGE}" "${STAGE}/*")
@@ -86,6 +93,50 @@ if(exe_size GREATER 40000000)
     message(FATAL_ERROR "PianoForge.exe is ${exe_size} bytes: does it carry data it should not?")
 endif()
 
+# The same in archives, for who installs nothing (a memory stick, a locked computer) or wants the OBS plugin alone. The settings
+# are where the installed application has them, in %APPDATA%.
+function(pianoforge_zip name) # ${ZIPS}/<name>/ into ${OUTPUT}/<name>.zip
+    file(REMOVE "${OUTPUT}/${name}.zip")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${OUTPUT}/${name}.zip" --format=zip "${name}" WORKING_DIRECTORY "${ZIPS}" RESULT_VARIABLE made)
+    if(NOT made EQUAL 0)
+        message(FATAL_ERROR "Cannot make ${name}.zip")
+    endif()
+endfunction()
+set(ZIPS "${STAGE}-zips")
+file(REMOVE_RECURSE "${ZIPS}")
+set(name "PianoForge-${VERSION}-windows-x64")
+file(COPY "${STAGE}/" DESTINATION "${ZIPS}/${name}" PATTERN "obs" EXCLUDE)
+file(WRITE "${ZIPS}/${name}/INSTALL.txt"
+"PianoForge ${VERSION}, nothing to install: unpack this folder where you like and open PianoForge.exe.
+
+It is not signed: the first time, Windows shows a blue window. Choose \"More info\", then \"Run anyway\".
+Your settings and your takes are where the installed one has them, and are kept when this folder is replaced by a newer one.
+
+vst3\\PianoForge.vst3: the plugin, to copy into C:\\Program Files\\Common Files\\VST3
+It needs a piano to play: https://github.com/Wasabules/PianoForge/releases (salamander-grand-v3.modal-profile.bin,
+then Engine > Profile B... in PianoForge).
+")
+pianoforge_zip("${name}")
+if(with_obs)
+    set(name "PianoForge-${VERSION}-OBS-plugin-windows-x64")
+    set(plugin "${ZIPS}/${name}/pianoforge-obs")
+    file(MAKE_DIRECTORY "${plugin}/bin/64bit" "${plugin}/data/locale")
+    file(COPY_FILE "${STAGE}/obs/pianoforge-obs.dll" "${plugin}/bin/64bit/pianoforge-obs.dll")
+    file(GLOB locales "${STAGE}/obs/*.ini")
+    file(COPY ${locales} DESTINATION "${plugin}/data/locale")
+    file(GLOB effects "${STAGE}/obs/*.effect")
+    file(COPY ${effects} DESTINATION "${plugin}/data")
+    file(COPY "${SOURCE}/LICENSE" DESTINATION "${ZIPS}/${name}")
+    file(WRITE "${ZIPS}/${name}/INSTALL.txt"
+"PianoForge's plugin for OBS Studio ${OBS_VERSION} and later: the sound, the keyboard, the 3D piano, the text.
+
+Close OBS, copy the folder pianoforge-obs into C:\\ProgramData\\obs-studio\\plugins (a hidden folder: write its name in the
+address bar, and make \"plugins\" if it is not there), then open OBS: its sources are under + > PianoForge.
+(PianoForge's installer does the same when its OBS plugin is ticked.)
+")
+    pianoforge_zip("${name}")
+endif()
+
 if(NOT EXISTS "${ICON}")
     message(FATAL_ERROR "No icon at ${ICON} (made by the application's build)")
 endif()
@@ -97,7 +148,7 @@ if(NOT compiled EQUAL 0)
 endif()
 
 # The update manifest (see app/src/UpdateChecker.h) and the SHA-256 on its own (a GitHub release asset).
-set(name "PianoForge-${VERSION}-setup.exe")
+set(name "PianoForge-${VERSION}-setup.exe") # (the archives have theirs above)
 set(setup "${OUTPUT}/${name}")
 file(SHA256 "${setup}" sum)
 file(SIZE "${setup}" size)
