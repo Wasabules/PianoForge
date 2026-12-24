@@ -10,6 +10,10 @@ Status: proof of concept. The modal engine plays modes measured on a reference c
 grand piano (unison strings and their beating, the soundboard body, a short attack residual); the listening lab
 switches between that reference and the modal engine while playing.
 
+**To play it**: the [releases](https://github.com/Wasabules/PianoForge/releases) have it for Windows, Linux and macOS, with a
+free piano to load in it (what each file is: [Releases](#releases)); or [in the browser](https://geoffrey-lecoq.fr/PianoForge/), with
+nothing to install.
+
 ## In pictures
 
 **The application** (Windows, Linux, macOS), playing a piece of its MIDI library, Debussy's *Clair de lune*: the
@@ -127,7 +131,8 @@ cmake --install build/linux-gcc --component pianoforge --prefix ~/.local     # o
   application, its menu entry (with "Start a recording" and "Recordings and takes"), icons and AppStream metadata
   (`org.pianoforge.PianoForge`), and the VST3 and LV2 plugins in `/usr/lib/vst3` and `/usr/lib/lv2`
   (`cmake/packaging.cmake`). A package asks for the C library it was built against: build it on the oldest
-  distribution aimed at (the CI makes the .deb on Ubuntu 24.04).
+  distribution aimed at (the CI makes them on Ubuntu 24.04). `tools/release/linux_archives.sh` makes the AppImage and the
+  archives from the same build folder.
 - Settings > Desktop, each part a setting, on by default:
   - the interface's size (automatic, or 100 to 200 %: XWayland may blur or shrink it under a 125 or 150 % desktop);
   - while playing (a note in the last ten minutes, a MIDI file, a recording): the screen kept on and no suspend (the
@@ -154,9 +159,9 @@ PianoForge.exe --selftest corpus/reference/noire-dry/single-notes selftest.txt
 ## Platforms
 
 Windows is where PianoForge is used and tested every day. The code is written for Linux and macOS too, and the
-continuous integration (`.github/workflows/build.yml`: Windows, Ubuntu, macOS on Apple silicon, the forge's tests,
-the WebAssembly build) builds and tests it on all three at every push to main and every pull request once the
-repository is public, and by hand at any time (Actions > build > Run workflow, or `gh workflow run build.yml`); while
+continuous integration (`.github/workflows/build.yml`: Windows, Ubuntu on a PC's processor and on ARM, macOS on Apple silicon and
+Intel, the forge's tests, the WebAssembly build) builds it, tests it and tries its packages on all of them at every push to main and
+every pull request once the repository is public, and by hand at any time (Actions > build > Run workflow, or `gh workflow run build.yml`); while
 the repository is private, its jobs skip (minutes counted). On Linux it has run too (Ubuntu
 26.04, GCC 15, PipeWire): every test, the application's self-test, the plugin in a host, and a free bank's profile
 built from scratch and played (Salamander: the download, the renders and the forge in about 35 minutes). macOS has
@@ -171,10 +176,10 @@ not run it yet.
 | MP3 export | Media Foundation | LAME, when installed (libmp3lame) | LAME, when installed (Homebrew's lame) |
 | Videos | FFmpeg, when installed (`winget install Gyan.FFmpeg`) | FFmpeg, when installed (the .deb and .rpm suggest it) | FFmpeg, when installed (`brew install ffmpeg`) |
 | Settings | %APPDATA%\PianoForge | ~/.config/PianoForge | ~/Library/Application Support/PianoForge |
-| Updates | the installer, from the app | as it was installed | as it was installed |
-| Installer | Inno Setup | `cmake --install` (menu entry, icons); .deb and .rpm by `cpack` | none yet (nor signing) |
+| Updates | the installer, from the app | the .deb, from the app; otherwise the release's page | the release's page |
+| Installer | Inno Setup; an archive | .deb and .rpm by `cpack`; an AppImage and an archive; `cmake --install` (menu entry, icons) | a disk image, signed by no certificate |
 | VST3 plugin | ~/AppData/Local/Programs/Common/VST3 | ~/.vst3 | ~/Library/Audio/Plug-Ins/VST3, and an Audio Unit |
-| OBS plugin | built against the installed OBS, tested in libobs | a Flatpak OBS: built in its SDK, tested in its libobs (OpenGL); a system OBS: against libobs | a .plugin bundle (untried) |
+| OBS plugin | built against the installed OBS, tested in libobs | a Flatpak OBS: built in its SDK, tested in its libobs (OpenGL); a system OBS: against libobs. The releases' serves both, from OBS 30.0 | a .plugin bundle (untried) |
 | 3D piano | WGL, tried by the CI's build only | EGL on the graphics card itself, no display needed | CGL, tried by the CI's build only |
 | OBS feed, stream look channel | shared memory (Local\\) | POSIX shared memory (a Flatpak OBS: `--device=shm`, see `obs/README.md`) | POSIX shared memory |
 
@@ -519,7 +524,7 @@ host the first time. The installer offers it too.
   `PianoForgePluginTest <PianoForge.vst3> --show-editor 10` opens its window.
 - The engine needs a processor with AVX2. VST3 only for now (CLAP later).
 
-## Install (Windows)
+## The Windows installer
 
 With Inno Setup 6 installed:
 
@@ -528,12 +533,13 @@ cmake --build --preset windows-release --target installer
 ```
 
 makes `build/windows-msvc/installer/output/PianoForge-<version>-setup.exe` (the version is the project's, in the
-root `CMakeLists.txt`), with `latest.json` (the update manifest) and the installer's SHA-256 next to it. The
+root `CMakeLists.txt`), with `latest.json` (the update manifest) and the installer's SHA-256 next to it, and
+the same in archives (`PianoForge-<version>-windows-x64.zip`, which needs no installing, and the OBS plugin alone). The
 installer holds the application, the Visual C++ runtime it needs (next to it: nothing else to install), the VST3
 plugin (in the VST3 folder of every user, or of the current user) and, optionally, the OBS plugin (when OBS Studio is installed; a plugin OBS is using moves aside and the new one loads at
 its next start). It installs for the current user without administrator rights (`%LOCALAPPDATA%\Programs\PianoForge`),
 or for every user if chosen. Settings, takes and recordings are never touched, by an update or an uninstall.
-It never holds the corpus nor a profile calibrated on it (the build refuses anything but its ten files): the
+It never holds the corpus nor a profile calibrated on it (the build refuses anything but the files it knows): the
 installed application asks for its corpus (File > Change corpus). Not code-signed: Windows SmartScreen warns
 about it the first time.
 
@@ -541,35 +547,60 @@ about it the first time.
 
 A version tag makes a release (`.github/workflows/release.yml`): set the version in `CMakeLists.txt`
 (`project(PianoForge VERSION x.y.z)`), commit, then `git tag vx.y.z && git push origin vx.y.z`. The workflow checks
-that the tag is that version, builds and tests on Windows, Ubuntu 24.04 and macOS, and opens a **draft** release with:
+that the tag is that version, builds, tests, makes the packages, tries each of them, and opens a **draft** release with:
 
 | Asset | For |
 |---|---|
 | `PianoForge-x.y.z-setup.exe` | Windows 10 and 11: the application, the VST3 plugin, the OBS plugin (built against OBS 33.0.1) |
-| `pianoforge_x.y.z_amd64.deb` | Ubuntu 24.04 and later, Debian 13: the application, the VST3 and LV2 plugins |
-| `pianoforge-x.y.z-1.x86_64.rpm` | Fedora 40 and later: the same |
-| `PianoForge-x.y.z-macOS-arm64.zip` | macOS 11 and later on Apple silicon: the application, VST3 and AU, not signed (`INSTALL.txt` inside) |
+| `PianoForge-x.y.z-windows-x64.zip` | the same without installing: a folder to unpack, the VST3 plugin beside it |
+| `PianoForge-x.y.z-OBS-plugin-windows-x64.zip` | the OBS plugin alone |
+| `PianoForge-x.y.z-macOS-arm64.dmg`, `-macOS-x86_64.dmg` | macOS 11 and later, on Apple silicon or Intel: the application, VST3 and AU |
+| `pianoforge_x.y.z_amd64.deb`, `_arm64.deb` | Ubuntu 24.04 and later, Debian 13: the application, the VST3 and LV2 plugins |
+| `pianoforge-x.y.z-1.x86_64.rpm`, `.aarch64.rpm` | Fedora 40 and later: the same |
+| `PianoForge-x.y.z-x86_64.AppImage`, `-aarch64.AppImage` | any other Linux as recent: the application in one file |
+| `PianoForge-x.y.z-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` | the same in a folder, with the VST3 and LV2 plugins |
+| `PianoForge-x.y.z-OBS-plugin-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz` | the OBS plugin for OBS 30.0 and later, the distribution's or Flathub's, and what installs it |
+| `PianoForge-x.y.z-web.zip` | the browser version, to serve oneself |
+| `salamander-grand-v3.modal-profile.bin` and `.json` | the piano: a profile from a free bank and its credit (the Salamander Grand Piano V3, CC-BY 3.0), the same from one release to the next |
 | `SHA256SUMS` | every asset's SHA-256 |
-| `<bank>.modal-profile.bin` and `.json` | a modal profile from a free bank and its credit (v0.1.0: the Salamander Grand Piano V3, CC-BY 3.0), uploaded by hand to the release; the web page offers it |
 
-Read and complete the notes GitHub wrote (the commits since the last release), then publish the draft: only then does
-Help > Check for updates see it (with `https://api.github.com/repos/<owner>/<repo>/releases/latest` as its address).
-Nothing is signed, so Windows' SmartScreen and macOS's Gatekeeper ask for a confirmation at the first start. No
-release holds a corpus or a profile.
+(v0.1.0, the first, has the installer, the .deb, the .rpm, the piano and an archive for Apple silicon.) That table is
+`tools/release/release.py`'s: it refuses a release where a file is missing, unexpected, too large, or holds a corpus or a
+profile, and writes the notes, the downloads then what changed since the last tag, by area, from the commits' subjects.
+Read them and complete them, then publish the draft: only then does Help > Check for updates see it.
+
+**No surprise on the day**: the same packages (`.github/workflows/packages.yml`) are made at every pull request, and
+tried where nothing of PianoForge's is: the installer run, its application started, then uninstalled; the disk image opened;
+the .deb, the archive and the AppImage started in a bare Debian 13, the .rpm in the latest Fedora; the OBS plugin's calls all
+found in Debian's OBS. A release is then rehearsed: its files checked, its notes in the run's summary. The packages stay two
+weeks on the run's page, to try a pull request without building it. The same trial at home, with Docker:
+`tools/release/linux_archives.sh build/linux-gcc x.y.z <folder>`, then `tools/release/try_linux.sh <folder> x.y.z` (the .deb and
+the .rpm of `cpack` put in that folder).
+
+Nothing is signed by a certificate, so Windows' SmartScreen and macOS's Gatekeeper ask for a confirmation at the first
+start. Each file has GitHub's attestation that this repository's workflow built it: `gh attestation verify <file> --repo
+Wasabules/PianoForge`. No package holds a corpus or a profile: the piano is an asset of its own, and only from a free bank.
 
 ## Updates
 
-Help > Update settings (Windows and Linux): the address of an update manifest (`latest.json` as written by the
-installer build; on Linux its `deb` entry: `url`, `sha256`, `size`; its
-`url` may be relative to it, or set at build time with `-DPIANOFORGE_UPDATE_BASE_URL=https://...`) or of a GitHub
-release (`https://api.github.com/repos/<owner>/<repo>/releases/latest`: the asset ending in `-setup.exe`, on Linux in
-`_amd64.deb`, its digest
-or a `.sha256` asset). https or a file; empty by default, and then nothing is looked for. Help > Check for updates,
-or at start once a day if ticked. A newer version is offered (install, skip this version, later); it is downloaded
-to the temporary folder, its size and SHA-256 checked, then PianoForge closes, the installer runs silently and opens
-it again; on Linux the package goes to the system's software installer (which asks for the right to install it), and
-PianoForge is restarted once it is in. `PianoForge.exe --check-update <address> report.txt` reads an address and
-checks its installer without running it.
+Help > Update settings: the address to look at. PianoForge proposes its own releases'
+(`https://api.github.com/repos/Wasabules/PianoForge/releases/latest`); until it is saved there, nothing is looked for and
+nothing leaves the computer. Then Help > Check for updates, or at start once a day if ticked. A newer version is offered (skip
+this version, later, or):
+
+- **Windows**: install. The installer is downloaded to the temporary folder, its size and SHA-256 checked, PianoForge closes, the
+  installer runs silently and opens it again.
+- **The .deb** (Ubuntu, Debian): install. The package, checked the same way, goes to the system's software installer (which asks
+  for the right to install it), and PianoForge is restarted once it is in.
+- **The .rpm, the AppImage, the archives, macOS**: the release's page opens, to take the new file as the first one was.
+
+On Linux an https address is read with the system's libcurl (`libcurl4t64`, `libcurl`; every desktop has it), loaded when it is
+needed. Another address will do, https or a file: a GitHub release's
+(`https://api.github.com/repos/<owner>/<repo>/releases/latest`: the asset ending in `-setup.exe`, `_amd64.deb`, `_arm64.deb`..., its
+digest or a `.sha256` asset), or an update manifest (`latest.json` as written by the installer build; on Linux its `deb` entry: `url`,
+`sha256`, `size`; its `url` may be relative to it, or set at build time with `-DPIANOFORGE_UPDATE_BASE_URL=https://...`). A fork
+proposes its own with `-DPIANOFORGE_UPDATE_ADDRESS=https://...`. `PianoForge.exe --check-update <address> report.txt` reads an address
+and checks its installer without running it.
 
 ## Reference bench
 

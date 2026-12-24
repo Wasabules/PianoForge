@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# All that a release gives, built, tested, made into packages, and each package installed and started on a system that has nothing of
+# PianoForge's. Not run by itself: build.yml calls it for every pull request, so that a release has no surprise in store (and anybody can
+# try a pull request: its packages are kept two weeks on its page), and release.yml for a version tag. What the files are called and are for:
+# tools/release/release.py, which both check them with.
+#
+# The reference corpus and the profiles calibrated on it are never in the repository (rendered from a commercial library, their licence
+# forbids passing them on): the tests that need them skip. The timing checks are informative here (shared machines: PIANOFORGE_NO_TIMING).
+name: packages
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "What to build: a tag; nothing, what the caller runs on"
+        type: string
+        default: ""
+    outputs:
+      version:
+        description: "The project's version (CMakeLists.txt)"
+        value: ${{ jobs.version.outputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  PIANOFORGE_NO_TIMING: "1"
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - id: read
+        run: echo "version=$(sed -nE 's/^project\(PianoForge VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)" >> "$GITHUB_OUTPUT"
+      - name: The release's own tools
+        run: python3 -m unittest discover -s tools/release/tests
+
+  windows:
+    name: Windows
+    needs: version
+    runs-on: windows-2022
+    env:
+      OBS_VERSION: "33.0.1" # the OBS Studio the plugin is built against (obs/CMakeLists.txt: PIANOFORGE_OBS_VERSION)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Inno Setup 6, FFmpeg (the films' test)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          choco install ffmpeg -y --no-progress
+
+      # The OBS plugin links to OBS's own DLLs (import libraries made from them): the portable build of the release its headers come
+      # from, unpacked here, not installed.
+      - name: OBS Studio (its DLLs, for the plugin)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:OBS_VERSION -R obsproject/obs-studio -p "OBS-Studio-$env:OBS_VERSION-Windows-x64.zip" -D obs-download
+          Expand-Archive "obs-download/OBS-Studio-$env:OBS_VERSION-Windows-x64.zip" -DestinationPath obs-portable
+          $dll = Get-ChildItem obs-portable -Recurse -Filter obs.dll | Where-Object { $_.FullName -match '64bit' } | Select-Object -First 1
+          if (-not $dll) { throw "obs.dll not found in OBS $env:OBS_VERSION's portable build" }
+          $dir = $dll.Directory.Parent.Parent.FullName -replace '\\', '/'
+          "OBS_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure
+        # (each -D quoted: PowerShell splits an unquoted -DPIANOFORGE_OBS_VERSION=33.0.1 at its dots)
+        run: cmake --preset windows-msvc -DPIANOFORGE_OBS_PLUGIN=ON "-DPIANOFORGE_OBS_DIR=${{ env.OBS_DIR }}" "-DPIANOFORGE_OBS_VERSION=${{ env.OBS_VERSION }}"
+
+      - name: Build
+        run: cmake --build --preset windows-release --parallel 4
+
+      # obs_plugin starts OBS's renderer, which a runner has no session for; obs_overlay checks the plugin's drawing.
+      - name: Test
+        run: ctest --preset windows-release -E obs_plugin
+
+      - name: The installer and the archives
+        run: cmake --build --preset windows-release --target installer
+
+      - name: Installed, started, taken away
+        shell: pwsh
+        run: tools/release/try_windows.ps1 build/windows-msvc/installer/output ${{ needs.version.outputs.version }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PianoForge-windows
+          path: |
+            build/windows-msvc/installer/output/*-setup.exe
+            build/windows-msvc/installer/output/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux (${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # the oldest Ubuntu aimed at: a package asks for the C library it was built against
+          - { arch: x86_64, os: ubuntu-24.04 }
+          - { arch: aarch64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      # libobs-dev is OBS 30.0's: the plugin built against it loads in every OBS since, Flathub's too.
+      - name: Dependencies (JUCE, ALSA, OBS; a virtual display for the plugin's host test; the packages' tools)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev \
+            libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libxext-dev libxrender-dev \
+            libgl1-mesa-dev libxi-dev libcurl4-openssl-dev libobs-dev libsimde-dev xvfb ffmpeg \
+            desktop-file-utils appstream rpm squashfs-tools
+
+      - name: Configure
+        run: cmake --preset linux-gcc -DPIANOFORGE_OBS_PLUGIN=ON
+
+      - name: Build
+        run: cmake --build --preset linux-release --parallel 4
+
+      # (obs_plugin draws with OBS's renderer, on a graphics card's display)
+      - name: Test (with a virtual display)
+        run: xvfb-run -a ctest --preset linux-release -E obs_plugin
+
+      - name: The packages and the archives
+        run: |
+          desktop-file-validate app/linux/org.pianoforge.PianoForge.desktop
+          appstreamcli validate --no-net app/linux/org.pianoforge.PianoForge.metainfo.xml
+          (cd build/linux-gcc && cpack -G "DEB;RPM")
+          mkdir packages
+          cp build/linux-gcc/pianoforge_*.deb build/linux-gcc/pianoforge-*.rpm packages/
+          tools/release/linux_archives.sh build/linux-gcc ${{ needs.version.outputs.version }} packages
+
+      - name: Installed and started, in Debian and in Fedora
+        run: tools/release/try_linux.sh packages ${{ needs.version.outputs.version }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PianoForge-linux-${{ matrix.arch }}
+          path: packages/*
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    name: macOS (${{ matrix.arch }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-15 }
+          - { arch: x86_64, os: macos-15-intel }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Ninja, FFmpeg (the films' test)
+        run: brew install ninja ffmpeg
+
+      - name: Configure
+        run: cmake --preset macos-clang
+
+      - name: Build
+        run: cmake --build --preset macos-release --parallel 4
+
+      - name: Test
+        run: ctest --preset macos-release
+
+      - name: The disk image, opened and started
+        run: tools/release/macos_image.sh build/macos-clang ${{ needs.version.outputs.version }} packages
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PianoForge-macos-${{ matrix.arch }}
+          path: packages/*
+          if-no-files-found: error
+          retention-days: 14
+
+  web:
+    name: Web (WebAssembly)
+    needs: version
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: mymindstorm/setup-emsdk@v16
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configure
+        run: emcmake cmake -S . -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build/wasm
+      - name: Test (the engine's tests and the page's, under Node)
+        run: ctest --test-dir build/wasm --output-on-failure
+      - name: The page, to serve from anywhere
+        run: |
+          name="PianoForge-${{ needs.version.outputs.version }}-web"
+          mkdir packages
+          cp -R web/site "$name"
+          cp LICENSE "$name/"
+          test -s "$name/pianoforge.wasm" && test -s "$name/pianoforge-relaxed.wasm" && test -s "$name/instrument.json"
+          echo '[]' > "$name/profiles.json" # (GitHub Pages' lists the pianos of the releases: here, one's own)
+          cat > "$name/INSTALL.txt" <<'EOF'
+          PianoForge in a browser. A browser does not run it from a folder: it has to be served, on this computer with
+              python3 -m http.server
+          run in this folder, then http://localhost:8000; or by any web server (https, beyond this computer).
+          Choose "my own profile" and give it salamander-grand-v3.modal-profile.bin, from
+          https://github.com/Wasabules/PianoForge/releases: it stays in the browser.
+          EOF
+          zip -qr "packages/$name.zip" "$name"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: PianoForge-web
+          path: packages/*
+          if-no-files-found: error
+          retention-days: 14

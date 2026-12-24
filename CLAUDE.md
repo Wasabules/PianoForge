@@ -72,8 +72,13 @@ WebAssembly (see `web/README.md`): `emcmake cmake -S . -B build/wasm -G Ninja -D
 needs a profile). `node --test web/tests/page.test.mjs` runs the page's tests alone (after a build: they need the modules).
 
 CI (`.github/workflows/build.yml`) runs on push to main and on pull requests only once the repo is public (its jobs
-skip while it is private: Actions minutes are counted), and by hand. `release.yml` turns a `vX.Y.Z` tag (equal to
-`project(... VERSION)`) into a draft GitHub release with the Windows installer, .deb, .rpm and macOS zip; `pages.yml`
+skip while it is private: Actions minutes are counted), and by hand. It calls `packages.yml`, which builds, tests, packages and
+tries each package on every system, then rehearses a release; `release.yml` calls the same for a `vX.Y.Z` tag (equal to
+`project(... VERSION)`) and opens a draft GitHub release. What a release holds is one table, `FILES` in
+`tools/release/release.py` (the checks and the notes come from it; its tests: `python3 -m unittest discover -s
+tools/release/tests`): a new package goes there, in `packages.yml`, and in the README's table. The notes are made from the
+commits' subjects, so an area new to them goes in `HEADINGS`. The application's update check picks an asset by the end of its name
+(`UpdateChecker::packageSuffix`): no two may end alike. `pages.yml`
 publishes the WebAssembly page (web/site + the module) to GitHub Pages at pushes touching `web/` or `engine/`. Do not
 trigger them by hand (`gh workflow run`, pushing a tag) unless asked.
 
