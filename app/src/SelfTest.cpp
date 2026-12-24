@@ -1779,14 +1779,15 @@ int runSelfTest(const juce::StringArray& arguments)
             "\"digest\":\"sha256:" + sum + "\"}]}", "1.2.2", "https://api.github.com/repos/o/r/releases/latest", "-setup.exe");
         // The same release with Windows' installer and the Debian package: each system finds its own.
         const auto debian = UpdateChecker::parse(
-            "{\"tag_name\":\"v1.2.3\",\"assets\":[{\"name\":\"PianoForge-1.2.3-setup.exe\",\"browser_download_url\":"
+            "{\"tag_name\":\"v1.2.3\",\"html_url\":\"https://github.com/o/r/releases/tag/v1.2.3\",\"assets\":[{\"name\":\"PianoForge-1.2.3-setup.exe\",\"browser_download_url\":"
             "\"https://github.com/o/r/releases/download/v1.2.3/PianoForge-1.2.3-setup.exe\",\"digest\":\"sha256:" + sum + "\"},"
             "{\"name\":\"pianoforge_1.2.3_amd64.deb\",\"size\":7,\"browser_download_url\":"
             "\"https://github.com/o/r/releases/download/v1.2.3/pianoforge_1.2.3_amd64.deb\",\"digest\":\"sha256:" + sum + "\"}]}",
             "1.2.2", "https://api.github.com/repos/o/r/releases/latest", "_amd64.deb");
         const bool githubOk = github.ok && github.newer && github.release.version == "1.2.3" && github.release.sha256 == sum
                            && github.release.size == 42 && github.release.fileName() == "PianoForge-1.2.3-setup.exe"
-                           && debian.ok && debian.release.size == 7 && debian.release.fileName() == "pianoforge_1.2.3_amd64.deb";
+                           && debian.ok && debian.release.size == 7 && debian.release.fileName() == "pianoforge_1.2.3_amd64.deb"
+                           && debian.release.page == "https://github.com/o/r/releases/tag/v1.2.3" && github.release.page.isEmpty();
         const bool httpRefused = !UpdateChecker::addressAllowed("http://example.com/latest.json")
                               && !UpdateChecker::fetch("http://example.com/latest.json", "0.1.0").ok;
         r.check(versions && good && refusedSum && refusedSize && githubOk && httpRefused,

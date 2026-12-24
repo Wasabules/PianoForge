@@ -884,7 +884,7 @@ void MainComponent::askUpdateSettings()
                                          "(https://api.github.com/repos/<owner>/<repo>/releases/latest). https or a file. Empty: "
                                          "nothing is looked for, nothing leaves this computer.",
                                          juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor("address", s->getValue("updateAddress"), "Address");
+    window->addTextEditor("address", s->getValue("updateAddress", PIANOFORGE_UPDATE_ADDRESS), "Address"); // (proposed: kept, and read, once it is saved)
     auto atStart = std::make_shared<juce::ToggleButton>("Look when PianoForge starts (once a day at most)");
     atStart->setToggleState(s->getBoolValue("updateAtStart", false), juce::dontSendNotification);
     atStart->setSize(420, 26);
@@ -917,6 +917,24 @@ void MainComponent::offerUpdate(const UpdateChecker::Release& release)
     if (notes.length() > 700)
         notes = notes.substring(0, 700).trimEnd() + "...";
     const auto size = release.size > 0 ? " (" + juce::String((double) release.size / 1048576.0, 1) + " MB)" : juce::String();
+    if (!UpdateChecker::installsItself() && release.page.isNotEmpty()) { // (as it was installed: from the release's page)
+        juce::AlertWindow::showAsync(juce::MessageBoxOptions {}
+                                         .withIconType(juce::MessageBoxIconType::InfoIcon)
+                                         .withTitle("PianoForge " + release.version)
+                                         .withMessage("PianoForge " + release.version + " is available; this is " PIANOFORGE_VERSION ".\n\n"
+                                                      "Its page has a file for each system, to put in the place of this one. The settings, takes and recordings stay.")
+                                         .withButton("Open its page", 1)
+                                         .withButton("Skip this version", 2)
+                                         .withButton("Later", 0)
+                                         .withAssociatedComponent(this),
+                                     [safe = juce::Component::SafePointer<MainComponent>(this), release](int result) {
+                                         if (result == 1)
+                                             juce::URL(release.page).launchInDefaultBrowser();
+                                         else if (result == 2 && safe != nullptr)
+                                             safe->properties.getUserSettings()->setValue("updateSkipped", release.version);
+                                     });
+        return;
+    }
     juce::AlertWindow::showAsync(juce::MessageBoxOptions {}
                                      .withIconType(juce::MessageBoxIconType::InfoIcon)
                                      .withTitle("PianoForge " + release.version)

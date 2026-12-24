@@ -37,7 +37,7 @@ set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION "sound")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "libx11-6, libxext6, libxcursor1, libxinerama1, libxi6, libxrandr2, libxss1")
-set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "libmp3lame0, rtkit, libegl1, ffmpeg") # (libEGL: the 3D piano; ffmpeg: its videos)
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "libmp3lame0, rtkit, libegl1, ffmpeg, libcurl4t64 | libcurl4") # (libEGL: the 3D piano; ffmpeg: its videos; curl: updates)
 set(CPACK_DEBIAN_PACKAGE_SUGGESTS "pipewire-jack")
 
 set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
@@ -45,7 +45,7 @@ set(CPACK_RPM_PACKAGE_LICENSE "AGPL-3.0-or-later")
 set(CPACK_RPM_PACKAGE_GROUP "Applications/Multimedia")
 set(CPACK_RPM_PACKAGE_AUTOREQ ON)
 set(CPACK_RPM_PACKAGE_REQUIRES "libX11, libXext, libXcursor, libXinerama, libXi, libXrandr, libXScrnSaver")
-set(CPACK_RPM_PACKAGE_SUGGESTS "lame-libs, rtkit, libglvnd-egl, pipewire-jack-audio-connection-kit, /usr/bin/ffmpeg")
+set(CPACK_RPM_PACKAGE_SUGGESTS "lame-libs, rtkit, libglvnd-egl, pipewire-jack-audio-connection-kit, libcurl, /usr/bin/ffmpeg")
 # The folders the system owns, not the package.
 set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
     /usr/share/applications /usr/share/icons /usr/share/icons/hicolor /usr/share/icons/hicolor/32x32

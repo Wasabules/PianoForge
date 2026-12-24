@@ -62,14 +62,19 @@ target_sources(PianoForgeApp PRIVATE
     src/OfflineRender.cpp
     src/EngineSwitch.h)
 
+# Where Help > Check for updates proposes to look (asked, the first time; nothing is looked for until then).
+set(PIANOFORGE_UPDATE_ADDRESS "https://api.github.com/repos/Wasabules/PianoForge/releases/latest" CACHE STRING
+    "The address of the releases that the update settings propose (empty: none)")
+
 target_compile_definitions(PianoForgeApp PRIVATE
     JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0
+    JUCE_USE_CURL=$<PLATFORM_ID:Linux>
     JUCE_USE_FLAC=1
     JUCE_WASAPI=1
     JUCE_DIRECTSOUND=1
     JUCE_ALSA=1
-    PIANOFORGE_VERSION="${PROJECT_VERSION}")
+    PIANOFORGE_VERSION="${PROJECT_VERSION}"
+    PIANOFORGE_UPDATE_ADDRESS="${PIANOFORGE_UPDATE_ADDRESS}")
 
 target_compile_options(PianoForgeApp PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
@@ -102,6 +107,24 @@ if(WIN32)
         target_include_directories(PianoForgeApp PRIVATE "${asiosdk_SOURCE_DIR}/common")
         target_compile_definitions(PianoForgeApp PRIVATE JUCE_ASIO=1)
     endif()
+endif()
+
+# HTTPS on Linux, for Help > Check for updates (Windows and macOS have their own): libcurl, loaded at run time when it is there,
+# so that only its headers are needed: the system's (libcurl4-openssl-dev), or else those of the version of Ubuntu 24.04.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_path(PIANOFORGE_CURL_INCLUDE_DIR curl/curl.h)
+    set(curl_include "${PIANOFORGE_CURL_INCLUDE_DIR}")
+    if(NOT PIANOFORGE_CURL_INCLUDE_DIR)
+        FetchContent_Declare(curl_headers
+            URL      https://github.com/curl/curl/releases/download/curl-8_5_0/curl-8.5.0.tar.xz
+            URL_HASH SHA256=42ab8db9e20d8290a3b633e7fbb3cec15db34df65fd1015ef8ac1e4723750eeb
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            SOURCE_SUBDIR do-not-build) # the headers only
+        FetchContent_MakeAvailable(curl_headers)
+        set(curl_include "${curl_headers_SOURCE_DIR}/include")
+    endif()
+    target_include_directories(PianoForgeApp SYSTEM PRIVATE "${curl_include}")
+    target_compile_definitions(PianoForgeApp PRIVATE JUCE_LOAD_CURL_SYMBOLS_LAZILY=1)
 endif()
 
 # JACK and PipeWire (Linux): JUCE's JACK device type, which plays through PipeWire where its JACK library is installed

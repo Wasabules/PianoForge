@@ -74,12 +74,31 @@ juce::String UpdateChecker::packageSuffix()
 {
 #if JUCE_WINDOWS
     return "-setup.exe";
-#elif JUCE_LINUX && (defined(__aarch64__) || defined(__arm64__))
-    return "_arm64.deb";
 #elif JUCE_LINUX
-    return "_amd64.deb";
+ #if defined(__aarch64__) || defined(__arm64__)
+    const juce::String debian = "_arm64.deb", image = "-aarch64.AppImage";
+ #else
+    const juce::String debian = "_amd64.deb", image = "-x86_64.AppImage";
+ #endif
+    return juce::SystemStats::getEnvironmentVariable("APPIMAGE", {}).isNotEmpty() ? image : debian;
+#elif JUCE_MAC && JUCE_ARM
+    return "-macOS-arm64.dmg";
+#elif JUCE_MAC
+    return "-macOS-x86_64.dmg";
 #else
     return {};
+#endif
+}
+
+bool UpdateChecker::installsItself()
+{
+#if JUCE_WINDOWS
+    return true;
+#elif JUCE_LINUX
+    return packageSuffix().endsWith(".deb") && juce::File("/var/lib/dpkg/info/pianoforge.list").existsAsFile()
+        && juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName().startsWith("/usr/bin/");
+#else
+    return false;
 #endif
 }
 
@@ -133,6 +152,8 @@ UpdateChecker::Result UpdateChecker::parse(const juce::String& text, const juce:
         if (release.version.startsWithIgnoreCase("v"))
             release.version = release.version.substring(1);
         release.notes = json["body"].toString();
+        if (const auto page = json["html_url"].toString(); page.startsWithIgnoreCase("https://"))
+            release.page = page;
         if (const auto* assets = json["assets"].getArray()) {
             juce::String installerName;
             for (const auto& asset : *assets) {
