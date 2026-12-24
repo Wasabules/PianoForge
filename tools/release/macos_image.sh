@@ -59,6 +59,7 @@ app="$work/PianoForge.app/Contents/MacOS"
 codesign --verify --deep --strict "$work/PianoForge.app"
 "$app/PianoForge" --moods-check > "$work/said" || { cat "$work/said"; exit 1; }
 grep -q "4 of the gallery" "$work/said" || { cat "$work/said"; echo "the gallery is not in the application"; exit 1; }
+"$app/PianoForge" --parts-check > "$work/said" || { cat "$work/said"; echo "what is installed with the application is not found"; exit 1; }
 "$app/pianoforge-stage" --mood-numbers | grep -q video-start
 echo "$name.dmg: opens, its application starts"
 ls -l "$out/$name.dmg"

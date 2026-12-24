@@ -11,6 +11,8 @@ function Start-Tried([string]$What, [string]$Folder) {
     $p = Start-Process -FilePath (Join-Path $Folder "PianoForge.exe") -ArgumentList "--moods-check" -Wait -PassThru -RedirectStandardOutput $said
     $text = Get-Content $said -Raw
     if ($p.ExitCode -ne 0 -or $text -notmatch "4 of the gallery") { Write-Host $text; throw "${What}: the application does not start, or its moods are wrong ($($p.ExitCode))" }
+    $p = Start-Process -FilePath (Join-Path $Folder "PianoForge.exe") -ArgumentList "--parts-check" -Wait -PassThru -RedirectStandardOutput $said
+    if ($p.ExitCode -ne 0) { Get-Content $said; throw "${What}: what is installed with the application is not found" }
     $numbers = & (Join-Path $Folder "pianoforge-stage.exe") --mood-numbers
     if ($LASTEXITCODE -ne 0 -or -not ($numbers -match "video-start")) { throw "${What}: the 3D piano does not start ($LASTEXITCODE)" }
     Write-Host "${What}: starts"

@@ -46,6 +46,11 @@ public:
             quit();
             return;
         }
+        if (arguments.contains("--parts-check")) {
+            setApplicationReturnValue(runPartsCheck(arguments));
+            quit();
+            return;
+        }
         if (arguments.contains("--midi-monitor")) {
             setApplicationReturnValue(runMidiMonitor(arguments));
             quit();

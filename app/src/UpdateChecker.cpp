@@ -2,6 +2,8 @@
 
 #include "UpdateChecker.h"
 
+#include "OwnLocation.h"
+
 #include <juce_cryptography/juce_cryptography.h>
 
 #include <array>
@@ -96,7 +98,7 @@ bool UpdateChecker::installsItself()
     return true;
 #elif JUCE_LINUX
     return packageSuffix().endsWith(".deb") && juce::File("/var/lib/dpkg/info/pianoforge.list").existsAsFile()
-        && juce::File::getSpecialLocation(juce::File::currentExecutableFile).getFullPathName().startsWith("/usr/bin/");
+        && executableFolder() == juce::File("/usr/bin");
 #else
     return false;
 #endif

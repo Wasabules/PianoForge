@@ -45,6 +45,12 @@
   </recommends>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.1" date="2026-12-24">
+      <description>
+        <p>Started from a terminal by its name, PianoForge finds again its 3D piano, its pieces and its moods; its settings follow
+        XDG_CONFIG_HOME.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-24">
       <description>
         <p>The piano in 3D: notes that fall on a keyboard in seventeen moods, each with its place, its waves and its lights, that can be

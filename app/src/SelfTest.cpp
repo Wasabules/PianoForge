@@ -10,6 +10,7 @@
 #include "KeyboardInput.h"
 #include "MidiFilePlayer.h"
 #include "Improviser.h"
+#include "Improvisers.h"
 #include "MidiLibrary.h"
 #include "Moods.h"
 #include "OfflineRender.h"
@@ -22,6 +23,7 @@
 #include "ui/StreamLookPanel.h"
 #include "ReferencePlayer.h"
 #include "SampleBank.h"
+#include "SettingsLocation.h"
 #include "Stage.h"
 #include "StreamLook.h"
 #include "TakeRecorder.h"
@@ -79,8 +81,10 @@ juce::AudioBuffer<float> renderNote(ReferencePlayer& p, int note, int velocity, 
 /// again; and files that are not what they say they are, refused, or held inside the folder of the moods.
 void checkMoods(Report& r)
 {
-    const auto base = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-selftest-moods");
-    base.deleteRecursively();
+    // (Deep in a folder of its own, all of which is looked at for what would be written outside: the temporary folder is every
+    // program's, and changes meanwhile.)
+    const auto own = juce::File::createTempFile("moods");
+    const auto base = own.getChildFile("one/two/three");
     base.createDirectory();
     {
         juce::PropertiesFile settings(base.getChildFile("PianoForge.settings"), juce::PropertiesFile::Options());
@@ -218,13 +222,21 @@ void checkMoods(Report& r)
         const bool refused = Moods::open(zipped({ { "readme.txt", good } }), odd).isNotEmpty() && Moods::open(zipped({ { "mood.txt", words("name = A\nbase = fire\n" + std::string(70000, '#')) } }), odd).isNotEmpty()
                              && Moods::open(zipped({ { "mood.txt", good }, { "picture.png", words(huge) } }), odd).isNotEmpty()
                              && Moods::open(zipped({ { "mood.txt", good }, { "place.glsl", words("#include \"x\"\nvec3 place() { return vec3(0.0); }") } }), odd).isNotEmpty() && Moods::open(shot, odd).isNotEmpty();
-        const auto around = base.getParentDirectory().findChildFiles(juce::File::findFilesAndDirectories, false).size();
+        const auto around = [&] {
+            juce::StringArray all;
+            for (const auto& f : own.findChildFiles(juce::File::findFilesAndDirectories, true))
+                if (f != Moods::ownFolder(settings) && !f.isAChildOf(Moods::ownFolder(settings)))
+                    all.add(f.getFullPathName());
+            all.sort(false);
+            return all;
+        };
+        const auto before = around();
         juce::String outside;
         const bool opened = Moods::open(zipped({ { "../../mood.txt", good }, { "../../../evil.sh", words("no") } }), odd).isEmpty() && moods.add(odd, true, outside).isEmpty();
-        r.check(refused && opened && moods.find(outside) != nullptr && moods.find(outside)->folder.isAChildOf(Moods::ownFolder(settings)) && base.getParentDirectory().findChildFiles(juce::File::findFilesAndDirectories, false).size() == around,
+        r.check(refused && opened && moods.find(outside) != nullptr && moods.find(outside)->folder.isAChildOf(Moods::ownFolder(settings)) && around() == before,
                 "moods: what is no mood is refused, and nothing is written but in the folder of the moods");
     }
-    base.deleteRecursively();
+    own.deleteRecursively();
 }
 
 /// Fades everything out and flushes the tails before the next check.
@@ -2221,6 +2233,33 @@ int runMoodsCheck(const juce::StringArray&)
 {
     Report r;
     checkMoods(r);
+    std::printf("%s", r.text.toRawUTF8());
+    return r.passed ? 0 : 1;
+}
+
+int runPartsCheck(const juce::StringArray&)
+{
+    Report r;
+    const auto stage = Stage::program();
+    r.check(stage.existsAsFile(), "the 3D piano's program: " + stage.getFullPathName());
+    const auto pieces = MidiLibrary::pieces().size();
+    r.check(pieces > 0, "the MIDI library: " + juce::String((int) pieces) + " pieces, " + MidiLibrary::folder().getFullPathName());
+    const auto gallery = Moods::galleryFolder();
+    r.check(gallery.isDirectory(), "the moods' gallery: " + gallery.getFullPathName());
+    const auto engines = Improvisers::ownFolder();
+    r.check(engines.isDirectory(), "the autopilot's engines: " + engines.getFullPathName());
+#if JUCE_LINUX || JUCE_BSD
+    // Where the settings go: as the environment says, unless there are some at the usual place only.
+    const auto scratch = juce::File::createTempFile("parts");
+    const auto usual = scratch.getChildFile("usual/PianoForge"), other = scratch.getChildFile("other");
+    const auto keep = [](const juce::File& folder) { return folder.createDirectory().wasOk() && folder.getChildFile("PianoForge.settings").replaceWithText("x"); };
+    bool right = settingsFolder(usual, {}) == usual && settingsFolder(usual, "somewhere") == usual
+              && settingsFolder(usual, other.getFullPathName()) == other.getChildFile("PianoForge");
+    right = right && keep(usual) && settingsFolder(usual, other.getFullPathName()) == usual;
+    right = right && keep(other.getChildFile("PianoForge")) && settingsFolder(usual, other.getFullPathName()) == other.getChildFile("PianoForge");
+    scratch.deleteRecursively();
+    r.check(right, "the settings' folder: XDG_CONFIG_HOME's, unless the settings are at the usual place only: " + settingsFolder().getFullPathName());
+#endif
     std::printf("%s", r.text.toRawUTF8());
     return r.passed ? 0 : 1;
 }

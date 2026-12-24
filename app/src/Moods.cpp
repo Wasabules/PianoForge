@@ -2,6 +2,8 @@
 
 #include "Moods.h"
 
+#include "OwnLocation.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -171,7 +173,7 @@ juce::File Moods::ownFolder(const juce::PropertiesFile& s) { return s.getFile().
 
 juce::File Moods::galleryFolder()
 {
-    const auto here = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    const auto here = executableFolder();
     const auto is = [](const juce::File& f) { return f.getChildFile("rainy-window/mood.txt").existsAsFile(); };
     for (const auto& f : { here.getChildFile("moods"), here.getSiblingFile("share").getChildFile("pianoforge/moods"), here.getSiblingFile("Resources").getChildFile("moods") })
         if (is(f))
