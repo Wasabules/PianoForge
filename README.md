@@ -2,23 +2,33 @@
 
 # PianoForge
 
-A concert grand piano simulator played from a MIDI keyboard: a calibrated hybrid modal engine, with
-recording of every take and technician-level settings. Cross-platform (Windows, Linux, macOS: see Platforms),
-low latency (key to sound <= 10 ms, jitter <= 1 ms).
+A concert grand piano simulator played from a MIDI keyboard, and a piano in 3D that shows what it plays. Cross-platform
+(Windows, Linux, macOS: see Platforms), low latency (key to sound <= 10 ms, jitter <= 1 ms).
 
-Status: proof of concept. The modal engine plays modes measured on a reference corpus rendered from a sampled
-grand piano (unison strings and their beating, the soundboard body, a short attack residual); the listening lab
-switches between that reference and the modal engine while playing.
+![The 3D piano playing Chopin's Fantaisie-Impromptu, from one mood to another](docs/images/stage-moving.webp)
 
 **To play it**: the [releases](https://github.com/Wasabules/PianoForge/releases) have it for Windows, Linux and macOS, with a
 free piano to load in it (what each file is: [Releases](#releases)); or [in the browser](https://geoffrey-lecoq.fr/PianoForge/), with
-nothing to install.
+nothing to install (the sound; the 3D piano is the application's).
+
+Status: proof of concept. A calibrated hybrid modal engine plays modes measured on a reference corpus rendered from a sampled
+grand piano (unison strings and their beating, the soundboard body, a short attack residual), with recording of every take and
+technician-level settings; the listening lab switches between that reference and the modal engine while playing.
 
 ## In pictures
 
+**The 3D piano** (Ctrl+B): the notes to come fall on a lacquered keyboard, in seventeen moods that each have their place, their
+waves and their lights, and that can be tuned and shared; two hands play what is heard, a file's notes or yours, live. It is
+drawn here, in OBS, over a film of your own piano too, and in videos.
+
+![The 3D piano](docs/images/stage.jpg)
+
+**Videos** (Player > Make a video): a piece or a passage of it with its sound, wide for YouTube or upright for Shorts and TikTok.
+
+![Make a video, and two upright ones](docs/images/stage-video.jpg)
+
 **The application** (Windows, Linux, macOS), playing a piece of its MIDI library, Debussy's *Clair de lune*: the
-keys it plays, the sustain pedal down and 86 free strings ringing with it, the audio load, the piece's level along
-its length.
+keys it plays, the strings that ring, the audio load, the piece's level along its length.
 
 ![The application playing Clair de lune](docs/images/app.png)
 
@@ -31,12 +41,15 @@ its length.
       <sub>The room around the piano (its volume, decay, brightness, width) and where it is heard from, on speakers
       or headphones.</sub></td>
   </tr>
+  <tr>
+    <td width="56%"><img src="docs/images/obs-keyboard.jpg" alt="Three looks of the OBS keyboard"><br>
+      <sub>In OBS Studio: the piano's sound, its keyboard, lit as you play, in the look you give it (three of them here), and
+      the 3D piano (<a href="obs/README.md">the plugin</a>).</sub></td>
+    <td width="44%"><img src="docs/images/autopilot.png" alt="The autopilot"><br>
+      <sub>The autopilot goes on from what was just played, or from a piece, and can be played along with. Its engine is chosen
+      in a list: a few rules, or a model to download.</sub></td>
+  </tr>
 </table>
-
-**The 3D piano** (Ctrl+B): the notes to come fall as lit glass on a lacquered keyboard, here, in OBS and in videos made for YouTube,
-wide or upright.
-
-![The 3D piano](docs/images/stage.jpg)
 
 **The plugin** (VST3; AU on macOS, LV2 on Linux): the same engine, room and settings in a host.
 
@@ -47,15 +60,20 @@ the first note (a piano, the engine, the keys); the MIDI gallery gives each piec
 sound presets, the hammers' voicing, the tone, the convolution reverb, the temperaments, the recording and the exports
 of the application; the autopilot stays the application's.
 
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/web-gallery.png" alt="The web page's MIDI gallery"></td>
+    <td width="50%"><img src="docs/images/web-sound.png" alt="The web page's settings: the hammers and the touch"></td>
+  </tr>
+</table>
+
 ![The web page, before the first note](docs/images/web-start.png)
 
-![The web page's MIDI gallery](docs/images/web-gallery.png)
-
-![The web page's settings: the hammers and the touch](docs/images/web-sound.png)
-
 The pictures come from the programs themselves: `PianoForge <piece.mid> --window-snapshot <file.png> [seconds]`
-(the window, the piece playing silently; `--stage`: the 3D piano's, `--customise`: with its mood taken apart), `PianoForge --ui-snapshots <folder>` (the panels), the web page driven in
-a headless browser.
+(the window, the piece playing silently; `--stage`: the 3D piano's, `--customise`: with its mood taken apart; `--video <file.mp4>`:
+"Make a video" at work), `PianoForge --ui-snapshots <folder>` (the panels), `pianoforge-stage --midi <piece.mid> --then
+neon@16.2,storm@19.4 --raw -` into FFmpeg (the one that moves), the OBS plugin's test (its keyboards), the web page driven in a
+headless browser.
 
 ## Layout
 

@@ -25,6 +25,7 @@ sound takes about 16 MB of memory. The autopilot is the application's only.
 - `site/`: the page (`index.html`, `app.js`, `style.css`).
   - `host.js`: the module and its memory, a command per setting; the audio worklet (`worklet.js`) and the exports'
     worker (`render-worker.js`) both play through it, so an export sounds as what is heard.
+  - `share.jpg`: the picture shown where the page's address is shared (the repository's too: Settings > Social preview, by hand).
   - `sound.js`: the settings' sliders, the presets and the gestures, as the page's controls and as commands.
   - `recording.js` (what is heard, gathered on the audio thread), `take.js` (what was played; the MIDI and WAV files).
   - The build copies the modules and the MIDI library (`media/midi`, as `site/midi/`) next to them.
