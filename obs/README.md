@@ -120,6 +120,14 @@ a plugin in use is moved aside (removed by a later install) and the new one load
 
 ### Linux
 
+**Ready-made**: each release has `PianoForge-<version>-OBS-plugin-linux-x86_64.tar.gz` (and `-aarch64`); unpacked, `./install.sh`
+puts the plugin where the distribution's OBS and Flathub's look for it (`obs/linux/install.sh`; `--remove` takes it away), and gives
+Flathub's the shared memory it needs. It is built on Ubuntu 24.04 against OBS 30.0, whose libraries have kept their names since: one
+file serves every OBS from 30.0 on (it was tried in Flathub's 33.0.3). What came later is asked for when it is there: OBS keeps
+chapter markers since 30.2, and an older one says in its log that it does not.
+
+To build it:
+
 **A Flatpak OBS** (Flathub's, the usual one on Ubuntu): the plugin is built inside that OBS's own SDK, against its
 libobs (the SDK of OBS's runtime, which `flatpak info com.obsproject.Studio` names: `flatpak install flathub
 org.freedesktop.Sdk//26.08` for OBS 33), and `install-obs-plugin` puts it where that OBS looks,
