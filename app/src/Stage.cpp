@@ -267,11 +267,13 @@ juce::File Stage::program()
     const auto here = executableFolder();
     if (const auto beside = here.getChildFile(name); beside.existsAsFile())
         return beside;
-    // A build folder: <build>/app/PianoForgeApp_artefacts/<configuration>/ and <build>/stage/ (macOS: inside the .app).
+    // A build folder: <build>/app/PianoForgeApp_artefacts/<configuration>/ and <build>/stage/ (macOS: inside the .app), or
+    // <build>/stage/<configuration>/ (Visual Studio's).
     auto up = here;
     for (int i = 0; i < 7; ++i, up = up.getParentDirectory())
-        if (const auto built = up.getChildFile("stage/" + name); built.existsAsFile())
-            return built;
+        for (const auto& built : { up.getChildFile("stage/" + name), up.getChildFile("stage/" + here.getFileName() + "/" + name) })
+            if (built.existsAsFile())
+                return built;
     return {};
 }
 
