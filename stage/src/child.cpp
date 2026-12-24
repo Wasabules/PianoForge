@@ -163,7 +163,8 @@ bool Child::start(const std::vector<std::string>& command, Pipe way)
     for (const auto& word : command) {
         std::wstring quoted = line.empty() ? L"\"" : L" \"";
         std::size_t slashes = 0;
-        for (const wchar_t c : fs::path(std::u8string(word.begin(), word.end())).native()) {
+        const fs::path wide(std::u8string(word.begin(), word.end())); // (named: the loop would otherwise read what is gone already)
+        for (const wchar_t c : wide.native()) {
             if (c == L'\\') {
                 ++slashes;
                 continue;
