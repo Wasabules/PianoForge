@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace pf::stage {
 
@@ -32,6 +33,10 @@ struct HandScan {
     std::uint32_t pointCount = 0, indexCount = 0;
     /// False when these bytes are not one. They must stay, and be placed as 4-byte numbers are.
     bool read(const void* bytes, std::size_t size);
+    /// The triangles of a hand a quarter as fine, on the same points: the scan as it was before tools/hand/make_hand.py cut
+    /// each of its faces in four, whose corners are the first of these points. Light, for each of them, is reckoned with
+    /// what hides it: 24,000 times a hand on an integrated card, a quarter of it so. Empty when the triangles are not cut so.
+    std::vector<std::uint16_t> lighter() const;
 };
 
 inline constexpr std::size_t kHandBones = 23; // the wrist's, the forearm, the palm's four, each finger's three, the thumb's web's two

@@ -26,6 +26,15 @@ add_custom_command(OUTPUT ${stage_hand_header}
     COMMAND ${CMAKE_COMMAND} "-DOUT=${stage_hand_header}" "-DFILE=${CMAKE_CURRENT_SOURCE_DIR}/assets/hand.mesh" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_hand.cmake
     DEPENDS assets/hand.mesh cmake/embed_hand.cmake VERBATIM)
 
+# In a web page: the same scene and the same drawing, with the browser's OpenGL, as a library for web/stage; no program.
+if(EMSCRIPTEN)
+    add_library(pianoforge_drawing STATIC src/renderer.cpp src/renderer_web.cpp src/noise.cpp src/gl.cpp src/gl_web.cpp ${stage_shaders_header} ${stage_hand_header})
+    target_include_directories(pianoforge_drawing PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    target_link_libraries(pianoforge_drawing PUBLIC pianoforge_scene)
+    target_compile_options(pianoforge_drawing PRIVATE -Wall -Wextra)
+    return()
+endif()
+
 add_executable(pianoforge_stage src/main.cpp src/serve.cpp src/renderer.cpp src/own_place.cpp src/child.cpp src/video.cpp src/film.cpp src/noise.cpp src/gl.cpp src/context.cpp
     $<IF:$<BOOL:${WIN32}>,src/context_wgl.cpp,$<IF:$<BOOL:${APPLE}>,src/context_cgl.cpp,src/context_egl.cpp>>
     ${stage_shaders_header} ${stage_hand_header})

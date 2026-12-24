@@ -33,7 +33,17 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
+    /// Asks for the shaders that every picture needs; start() asks if nobody did, waits for them, and makes all the rest. Who would
+    /// rather not wait looks at arrived() meanwhile.
+    void ask();
+    bool arrived() const;
     bool start(std::string& error);
+    /// What only some pictures are drawn with. All of it is asked for at once here; in a web page, where it is compiled for each
+    /// visitor, when it is first wanted (the living notes alone are a third of the whole: 3.5 s). Whether it is there.
+    enum Some : unsigned { someNotes = 1, somePanel = 2, someLiving = 4, someDrawn = 8, someGlassHands = 16, someFlesh = 32 };
+    bool has(unsigned some);
+    /// The hands of flesh a quarter as fine (HandScan::lighter), for a card that does not follow.
+    bool lighterHands = false;
     /// `smoothing`: as pf::StageLook's. Several points a pixel tell the outlines apart; from 3 on each of them is drawn whole,
     /// so that a line of light thinner than a pixel no longer crawls: as many times the card's work on what is drawn.
     bool resize(int width, int height, float smoothing, std::string& error);
@@ -65,6 +75,8 @@ public:
     /// later call (the card is not waited for). `finish`: all that was asked for, now.
     void request();
     bool fetch(std::uint8_t* pixels, bool finish);
+    /// In a web page: the picture on its canvas (renderer_web.cpp).
+    void show();
 
     /// Milliseconds of the graphics card for the last picture measured (0: none yet).
     double cardMs() const noexcept { return lastMs; }
@@ -92,6 +104,8 @@ private:
     std::string wrong;
     void prepare(Mood mood);
     bool compiled(const PlaceShaders& p) const;
+    bool compiled(GLuint one) const;
+    void want(unsigned some);
     void layGround(PlaceShaders& p);
     void drop(PlaceShaders& p);
     PlaceShaders& placeShaders(Mood mood);
@@ -159,7 +173,7 @@ private:
     std::uint64_t placesDrawn = 0;
     GLuint meshVao = 0, meshBuffer = 0, meshIndex = 0, instances = 0, spriteVao = 0, spriteBuffer = 0, emptyVao = 0, frameBlock = 0, lightBlock = 0, handBlock = 0, skinVao = 0, skinBuffer = 0, skinIndex = 0, skinBlock = 0, waveBlock = 0, placeBlock = 0;
     HandScan scan;
-    int meshCount = 0;
+    int meshCount = 0, lighterCount = 0;
     GLuint msFbo = 0, msColour = 0, msDepth = 0, mirrorDepth = 0;
     Target flat, mirrorKeys, opaque, picture, sum, output, before, turned, place, placeOnce, distant, placeSoft; // place: what is behind the piano; placeOnce: the same before its outlines are smoothed; placeSoft: at half its size, out of focus
     GLuint keyLightFbo = 0, keyLight[2] {}, handShadeFbo = 0, handShade[2] {}, airFbo = 0, air[2] {}, cloud = 0;
@@ -167,7 +181,13 @@ private:
     std::vector<Target> bloom;
     int samples = 0;     // points a pixel
     bool whole = false;  // each of them drawn
-    static constexpr int kLightWidth = 768, kLightDepth = 48, kShadeWidth = 1536, kShadeDepth = 192, kAirWidth = 1024, kAirHeight = 256;
+    static constexpr int kLightWidth = 768, kLightDepth = 48, kAirWidth = 1024, kAirHeight = 256;
+#if defined(__EMSCRIPTEN__) // (half as fine each way for visitors' cards: whole, an integrated one took 25 ms for it alone)
+    static constexpr int kShadeWidth = 768, kShadeDepth = 96;
+#else
+    static constexpr int kShadeWidth = 1536, kShadeDepth = 192;
+#endif
+    unsigned there = 0; // Some, waited for
     std::vector<Pending> pending; // a ring of three
     std::size_t asked = 0, had = 0;
     GLuint queries[4] {};

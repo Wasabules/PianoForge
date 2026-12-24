@@ -131,6 +131,15 @@
 
     <p id="message" class="message"></p>
     <p class="hint">Computer keyboard from C<span id="octave">4</span>: A W S E D F T G Y H U J K O L P (QWERTY places; Q Z S E... on AZERTY) &nbsp; Z / X octave &nbsp; C / V velocity <output id="velocityOut">100</output> &nbsp; Space pedal &nbsp; B sostenuto &nbsp; N soft pedal &nbsp; R record. The mouse plays too: lower on a key is louder.</p>
+    <section class="player card" aria-label="The piano in 3D">
+      <h2>Piano in 3D</h2>
+      <button id="stageShow" title="The notes fall on a piano in 3D, played by two hands: drawn by your graphics card (WebGL 2)">Show the piano in 3D</button>
+      <label class="field">Mood <select id="stageMood"></select></label>
+      <label class="field">Hands <select id="stageHands"></select></label>
+      <button id="stageFull" disabled title="The piano alone, on the whole screen (Esc to come back)">Full screen</button>
+      <span id="stageStatus" class="dim" role="status"></span>
+    </section>
+    <div id="stageView" class="stage" hidden></div>
     <div id="keyboard" class="keyboard" aria-label="88-key keyboard"></div>
     <input id="profileFile" type="file" accept=".bin" hidden>
     <p class="dim">PianoForge is free software under the GNU Affero General Public License, version 3 or later, with no

@@ -18,6 +18,14 @@ namespace pf::stage {
 
 namespace {
 
+#if defined(__EMSCRIPTEN__) // in a web page (WebGL 2, gl_web.cpp): the same shaders, in its own version of their language
+constexpr bool kWeb = true;
+constexpr const char* kShaderHead = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler3D;\n";
+#else
+constexpr bool kWeb = false;
+constexpr const char* kShaderHead = "#version 410 core\n";
+#endif
+
 constexpr int kMaxShining = 24; // (keys at once: ten fingers', and those that fade)
 constexpr float kAirLow = -1.0f, kAirHigh = 15.0f; // the heights that the waves' picture is of (common.glsl)
 
@@ -79,7 +87,7 @@ GLuint Renderer::program(const char* vertex, const char* fragment)
     const GLuint p = glCreateProgram();
     for (const auto& [kind, body] : { std::pair { GL_VERTEX_SHADER, vertex }, std::pair { GL_FRAGMENT_SHADER, fragment } }) {
         const GLuint s = glCreateShader(kind);
-        const char* parts[3] = { "#version 410 core\n", shaders::common, body };
+        const char* parts[3] = { kShaderHead, shaders::common, body };
         glShaderSource(s, 3, parts, nullptr);
         glCompileShader(s);
         glAttachShader(p, s);
@@ -115,9 +123,11 @@ void Renderer::settle(GLuint p, std::string& error)
             glUniformBlockBinding(p, b, i);
 }
 
-bool Renderer::start(std::string& error)
+void Renderer::ask()
 {
     using namespace shaders;
+    if (pKeys != 0)
+        return;
     GLint many = 0;
     glGetIntegerv(GL_NUM_EXTENSIONS, &many);
     for (GLint e = 0; e < many; ++e)
@@ -126,10 +136,8 @@ bool Renderer::start(std::string& error)
     if (compilesAside) // NVIDIA's does nothing aside until it is told to: 3.7 s then for all of these the first time, 6.1 before
         glMaxShaderCompilerThreadsKHR(4);
     pKeys = program(box_vert, (std::string(hands_common) + keys_frag).c_str());
-    pPanel = program(panel_vert, panel_frag);
-    pNote = program(box_vert, note_frag);
-    pLiving = program(box_vert, living_frag);
-    pDrawn = program(box_vert, drawn_frag);
+    if (!kWeb)
+        want(~0u);
     pFlat = program(flat_vert, flat_frag);
     pKeyLight = program(screen_vert, (std::string(hands_common) + keylight_frag).c_str());
     pSprite = program(sprite_vert, sprite_frag);
@@ -139,14 +147,67 @@ bool Renderer::start(std::string& error)
     pFinal = program(screen_vert, final_frag);
     pTurn = program(screen_vert, turn_frag);
     pHandShade = program(screen_vert, (std::string(hands_common) + handshade_frag).c_str());
-    pHand = program(hand_vert, (std::string(hands_common) + hand_frag).c_str());
-    pSkin = program((std::string(hands_common) + skin_vert).c_str(), (std::string(hands_common) + skin_frag).c_str());
     pAir = program(screen_vert, air_frag);
     pWaves = program(waves_vert, waves_frag);
     pWindow = program(panel_vert, window_frag);
     pOutline = program(screen_vert, outline_frag);
+}
+
+bool Renderer::arrived() const
+{
+    for (const GLuint p : { pKeys, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pTurn, pHandShade, pAir, pWaves, pWindow, pOutline })
+        if (!compiled(p))
+            return false;
+    return true;
+}
+
+/// Asks for what only some pictures are drawn with, if it was not.
+void Renderer::want(unsigned some)
+{
+    using namespace shaders;
+    const auto wanted = [some](unsigned one, GLuint p) { return (some & one) != 0 && p == 0; };
+    if (wanted(somePanel, pPanel))
+        pPanel = program(panel_vert, panel_frag);
+    if (wanted(someNotes, pNote))
+        pNote = program(box_vert, note_frag);
+    if (wanted(someLiving, pLiving))
+        pLiving = program(box_vert, living_frag);
+    if (wanted(someDrawn, pDrawn))
+        pDrawn = program(box_vert, drawn_frag);
+    if (wanted(someGlassHands, pHand))
+        pHand = program(hand_vert, (std::string(hands_common) + hand_frag).c_str());
+    if (wanted(someFlesh, pSkin))
+        pSkin = program((std::string(hands_common) + skin_vert).c_str(), (std::string(hands_common) + skin_frag).c_str());
+}
+
+bool Renderer::has(unsigned some)
+{
+    if ((some & ~there) == 0)
+        return true;
+    want(some);
+    bool all = true;
+    for (const auto& [one, p] : { std::pair { (unsigned) someNotes, pNote }, { (unsigned) somePanel, pPanel }, { (unsigned) someLiving, pLiving },
+                                  { (unsigned) someDrawn, pDrawn }, { (unsigned) someGlassHands, pHand }, { (unsigned) someFlesh, pSkin } }) {
+        if ((some & ~there & one) == 0)
+            continue;
+        if (!compiled(p)) {
+            all = false;
+            continue;
+        }
+        settle(p, wrong);
+        there |= one;
+    }
+    return all;
+}
+
+bool Renderer::start(std::string& error)
+{
+    ask();
     for (const GLuint p : { pKeys, pPanel, pNote, pLiving, pDrawn, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pTurn, pHandShade, pHand, pSkin, pAir, pWaves, pWindow, pOutline })
-        settle(p, error); // (asked for all together, then waited for)
+        if (p != 0)
+            settle(p, error); // (asked for all together, then waited for)
+    if (!kWeb)
+        there = ~0u;
     if (error.empty() && !scan.read(kHandScan, kHandScanBytes))
         error = "the hand's scan is not whole";
     if (!error.empty())
@@ -223,6 +284,10 @@ bool Renderer::start(std::string& error)
     glBufferData(GL_UNIFORM_BUFFER, kMaxWaves * sizeof(Wave), nullptr, GL_DYNAMIC_DRAW);
     glBindBuffer(GL_UNIFORM_BUFFER, placeBlock);
     glBufferData(GL_UNIFORM_BUFFER, sizeof(PlaceBlock), nullptr, GL_DYNAMIC_DRAW);
+    const GLuint blocks[] = { frameBlock, lightBlock, handBlock, 0, waveBlock, placeBlock }; // (settle()'s numbers; a browser wants them all there)
+    for (GLuint i = 0; i < std::size(blocks); ++i)
+        if (blocks[i] != 0)
+            glBindBufferBase(GL_UNIFORM_BUFFER, i, blocks[i]);
 
     // The scan the hands of flesh are made from, and where its bones go.
     glGenVertexArrays(1, &skinVao);
@@ -232,7 +297,11 @@ bool Renderer::start(std::string& error)
     glBindBuffer(GL_ARRAY_BUFFER, skinBuffer);
     glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr) (scan.pointCount * sizeof(HandScan::Point)), scan.points, GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, skinIndex);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr) scan.indexCount * 2, scan.indices, GL_STATIC_DRAW);
+    const std::vector<std::uint16_t> lighter = scan.lighter(); // (after the others, in the same buffer)
+    lighterCount = (int) lighter.size();
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr) (scan.indexCount + lighter.size()) * 2, nullptr, GL_STATIC_DRAW);
+    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, (GLsizeiptr) scan.indexCount * 2, scan.indices);
+    glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, (GLintptr) scan.indexCount * 2, (GLsizeiptr) lighter.size() * 2, lighter.data());
     const auto whole_ = [](GLuint at, GLenum kind, std::size_t offset) {
         glEnableVertexAttribArray(at);
         glVertexAttribPointer(at, 4, kind, 0, (GLsizei) sizeof(HandScan::Point), reinterpret_cast<const void*>(offset));
@@ -245,6 +314,7 @@ bool Renderer::start(std::string& error)
     glBindVertexArray(0);
     glBindBuffer(GL_UNIFORM_BUFFER, skinBlock);
     glBufferData(GL_UNIFORM_BUFFER, 2 * sizeof(HandBones), nullptr, GL_DYNAMIC_DRAW);
+    glBindBufferBase(GL_UNIFORM_BUFFER, 3, skinBlock);
 
     constexpr int kCloud = 64;
     const auto cube = noiseCube(kCloud);
@@ -324,7 +394,10 @@ void Renderer::dropSized()
     bloom.clear();
     if (msFbo != 0) {
         glDeleteFramebuffers(1, &msFbo);
-        glDeleteTextures(1, &msColour);
+        if (kWeb)
+            glDeleteRenderbuffers(1, &msColour);
+        else
+            glDeleteTextures(1, &msColour);
         const GLuint depths[2] = { msDepth, mirrorDepth };
         glDeleteRenderbuffers(2, depths);
         msFbo = 0;
@@ -367,12 +440,19 @@ bool Renderer::resize(int width, int height, float smoothing, std::string& error
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, mirrorDepth);
 
     glGenFramebuffers(1, &msFbo);
-    glGenTextures(1, &msColour);
     glGenRenderbuffers(1, &msDepth);
     glBindFramebuffer(GL_FRAMEBUFFER, msFbo);
-    glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msColour);
-    glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, samples, GL_RGBA16F, w, h, 1);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msColour, 0);
+    if (kWeb) { // (no shader reads such a picture there: the browser makes its points one)
+        glGenRenderbuffers(1, &msColour);
+        glBindRenderbuffer(GL_RENDERBUFFER, msColour);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA16F, w, h);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msColour);
+    } else {
+        glGenTextures(1, &msColour);
+        glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, msColour);
+        glTexImage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, samples, GL_RGBA16F, w, h, 1);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D_MULTISAMPLE, msColour, 0);
+    }
     glBindRenderbuffer(GL_RENDERBUFFER, msDepth);
     glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, msDepth);
@@ -385,6 +465,8 @@ bool Renderer::resize(int width, int height, float smoothing, std::string& error
         if (!target(bloom.back(), bw, bh, GL_RGBA16F, false, error))
             return false;
     }
+    if (kWeb) // (its picture is shown where it is: show())
+        return true;
     pending.resize(3);
     for (Pending& p : pending) {
         glGenBuffers(1, &p.buffer);
@@ -430,6 +512,11 @@ void Renderer::flesh(const Frame& f, int mirror)
     glBindVertexArray(skinVao);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
+    const bool light = lighterHands && lighterCount > 0;
+    const auto drawn = [&] {
+        glDrawElementsInstanced(GL_TRIANGLES, light ? lighterCount : (GLsizei) scan.indexCount, GL_UNSIGNED_SHORT,
+                                reinterpret_cast<const void*>(light ? (std::size_t) scan.indexCount * 2 : 0), 1);
+    };
     for (int i = 0; i < 2; ++i) {
         const HandShape& s = f.hands[(std::size_t) i];
         if (s.colour[3] <= 0.0f)
@@ -438,13 +525,13 @@ void Renderer::flesh(const Frame& f, int mirror)
         glFrontFace((s.back[3] < 0.0f) != (mirror == 1) ? GL_CW : GL_CCW); // (a left one is a right one in a mirror)
         if (s.colour[3] < 1.0f) {
             glColorMask(0, 0, 0, 0);
-            glDrawElementsInstanced(GL_TRIANGLES, (GLsizei) scan.indexCount, GL_UNSIGNED_SHORT, nullptr, 1);
+            drawn();
             glColorMask(1, 1, 1, 1);
             glDepthFunc(GL_LEQUAL);
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         }
-        glDrawElementsInstanced(GL_TRIANGLES, (GLsizei) scan.indexCount, GL_UNSIGNED_SHORT, nullptr, 1);
+        drawn();
         glDepthFunc(GL_LESS);
         glDisable(GL_BLEND);
     }
@@ -536,16 +623,15 @@ bool Renderer::ready(Mood mood)
 
 bool Renderer::compiled(const PlaceShaders& p) const
 {
-    if (!compilesAside)
-        return true;
-    for (const GLuint one : { p.near_, p.far_, p.draws }) {
-        GLint done = 1;
-        if (one != 0)
-            glGetProgramiv(one, GL_COMPLETION_STATUS_KHR, &done);
-        if (done == 0)
-            return false;
-    }
-    return true;
+    return compiled(p.near_) && compiled(p.far_) && compiled(p.draws);
+}
+
+bool Renderer::compiled(GLuint one) const
+{
+    GLint done = 1;
+    if (compilesAside && one != 0)
+        glGetProgramiv(one, GL_COMPLETION_STATUS_KHR, &done);
+    return done != 0;
 }
 
 /// The shaders of a mood's place, waited for if they must be; its ground, drawn here once and for all.
@@ -1109,9 +1195,17 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     glDisable(GL_DEPTH_TEST);
+    if (kWeb) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, msFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, opaque.fbo);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, picture.fbo);
     use(pResolve);
-    image(pResolve, "samples", 0, msColour, GL_TEXTURE_2D_MULTISAMPLE);
+    if (kWeb)
+        image(pResolve, "samples", 0, opaque.tex);
+    else
+        image(pResolve, "samples", 0, msColour, GL_TEXTURE_2D_MULTISAMPLE);
     glUniform1i(glGetUniformLocation(pResolve, "count"), samples);
     glBindVertexArray(emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);

@@ -1,5 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // The samples of a pixel into one, each weighed by how dark it is: a bright edge stays smooth.
+#ifdef GL_ES // (a browser gives no shader such a picture: its points come here as one already)
+uniform sampler2D samples;
+uniform int count;
+out vec4 colour;
+void main()
+{
+	vec4 s = texelFetch(samples, ivec2(gl_FragCoord.xy), 0);
+	colour = any(isnan(s)) || any(isinf(s)) ? vec4(0.0, 0.0, 0.0, 1.0) : s;
+}
+#else
 uniform sampler2DMS samples;
 uniform int count;
 out vec4 colour;
@@ -17,3 +27,4 @@ void main()
 	}
 	colour = all > 0.0 ? sum / all : vec4(0.0, 0.0, 0.0, 1.0);
 }
+#endif

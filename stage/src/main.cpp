@@ -133,7 +133,7 @@ int main(int argc, char** argv)
                              "                  one's own (moods/README.md)] [--tune \"thrown=200; shape=petal\"] [--left hue] [--right hue]\n"
                              "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
                              "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
-                             "                 [--hands 40 [--skin amber, or 50,45]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
+                             "                 [--hands 40 [--skin amber, or 50,45 [--lighter-hands]]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
                              "                 [--light 60 (the notes')] [--lamp candles, or shadows/power,warmth,hue,tint,side,height,nearness,softness,flicker/... (each mood's own)]\n"
                              "                 [--eye x,y,z --toward x,y,z [--lens degrees] [--beside left|right (that hand followed)]]\n"
                              "                 --raw - | --bench | --moods [folder] (each mood drawn once: which are wrong)\n"
@@ -278,6 +278,7 @@ int main(int argc, char** argv)
     }
     std::fprintf(stderr, "%s, %d x %d\n", (const char*) glGetString(GL_RENDERER), width, height);
     renderer.patient = !options.count("live");
+    renderer.lighterHands = options.count("lighter-hands") != 0;
     NoteList notes;
     notes.set(withHands(notesOf(*sequence), look));
     // --live: as if someone were playing it now. Nobody knows the next note then, nor which hand will take it.

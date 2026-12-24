@@ -80,6 +80,44 @@ bool HandScan::read(const void* bytes, std::size_t size)
     return true;
 }
 
+std::vector<std::uint16_t> HandScan::lighter() const
+{
+    // Eight triangles a face, two for each of its quarters, which go round it. The face's corner is what a quarter has to
+    // itself: its middle is in all four, the middle of an edge in two.
+    std::vector<std::uint16_t> out;
+    if (indexCount % 24 != 0)
+        return out;
+    out.reserve(indexCount / 4);
+    const auto at = [this](std::uint16_t i) { const auto& p = points[i].place; return Vec3 { (float) p[0], (float) p[1], (float) p[2] }; };
+    for (std::uint32_t face = 0; face < indexCount; face += 24) {
+        const std::uint16_t* t = indices + face;
+        const auto has = [t](int quarter, std::uint16_t point) { return std::find(t + 6 * quarter, t + 6 * quarter + 6, point) != t + 6 * quarter + 6; };
+        std::array<std::uint16_t, 4> corner {};
+        for (int q = 0; q < 4; ++q) {
+            int found = 0;
+            for (int k = 0; k < 6; ++k) {
+                const std::uint16_t point = t[6 * q + k];
+                if (std::find(t + 6 * q, t + 6 * q + k, point) == t + 6 * q + k && !has((q + 1) % 4, point) && !has((q + 2) % 4, point) && !has((q + 3) % 4, point)) {
+                    corner[(std::size_t) q] = point;
+                    ++found;
+                }
+            }
+            if (found != 1)
+                return {};
+        }
+        // (the shorter diagonal, and the side the first quarter shows)
+        const Vec3 a = at(corner[0]), b = at(corner[1]), c = at(corner[2]), d = at(corner[3]);
+        const Vec3 shown = cross(at(t[1]) - at(t[0]), at(t[2]) - at(t[0]));
+        if (dot(cross(c - a, d - b), shown) < 0.0f)
+            std::swap(corner[1], corner[3]);
+        if (length(c - a) <= length(d - b))
+            out.insert(out.end(), { corner[0], corner[1], corner[2], corner[0], corner[2], corner[3] });
+        else
+            out.insert(out.end(), { corner[0], corner[1], corner[3], corner[1], corner[2], corner[3] });
+    }
+    return out;
+}
+
 Vec3 moved(const std::array<float, 12>& m, Vec3 p) noexcept
 {
     return { m[0] * p.x + m[1] * p.y + m[2] * p.z + m[3], m[4] * p.x + m[5] * p.y + m[6] * p.z + m[7], m[8] * p.x + m[9] * p.y + m[10] * p.z + m[11] };

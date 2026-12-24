@@ -4,6 +4,7 @@
 // worklet that runs the engine (worklet.js, pianoforge.wasm).
 import { SLIDERS, SOUND, GESTURE_ACTIONS, engineCommands, presetControls, describeGesture, gestureKeys, noteName } from './sound.js';
 import { TakeLog, WavFile, midiFile as takeMidi } from './take.js';
+import { HANDS, MOODS, Stage } from './stage.js';
 
 const $ = (id) => document.getElementById(id);
 /// The rooms, the listening positions, the temperaments and the factory presets: the engine's own, written by the build.
@@ -60,6 +61,7 @@ const COMPUTER_KEYS = ['KeyA', 'KeyW', 'KeyS', 'KeyE', 'KeyD', 'KeyF', 'KeyT', '
   'KeyK', 'KeyO', 'KeyL', 'KeyP', 'Semicolon']; // physical places: QWERTY names, AZERTY keys alike
 
 let context = null, node = null, profile = null, midi = null;
+let stage = null;              // the piano in 3D, while it is shown
 let midiFile = null;           // { name, bytes, notes, tracks, length, parts } once the worklet has read it
 let transposition = 0;
 let filePosition = 0, filePlaying = false, seeking = false;
@@ -118,6 +120,7 @@ function showTaskViews() {
 const MB = (bytes) => (bytes / 1e6).toFixed(0);
 
 function send(command, transfer) {
+  stage?.follow(command);
   if (node) node.port.postMessage(command, transfer ?? []);
 }
 
@@ -1542,6 +1545,7 @@ function showLatency() {
   const say = () => {
     if (!context || context.state !== 'running') return;
     const latency = (context.baseLatency || 0) + (firefox ? 0 : context.outputLatency || 0);
+    stage?.setLatency(firefox ? latency : context.outputLatency || latency); // (the worklet's own blocks are counted there: 14 to 20 ms late with both)
     $('latencyLine').textContent = firefox
       ? 'Output latency: Firefox does not report it safely (its own, plus the system\'s)'
       : latency > 0 ? `Output latency about ${(latency * 1000).toFixed(0)} ms (browser and system)` : 'Output latency: not reported by this browser';
@@ -1557,6 +1561,7 @@ function received(data) {
       $('engineLine').textContent = 'Modal engine running';
       $('audioLine').textContent = `${(data.sampleRate / 1000).toFixed(1)} kHz, blocks of 128 (the browser converts to the device's rate)`;
       showLatency();
+      stage?.listenTo(node, data.sampleRate);
       takes.clear(data.sampleRate);
       sendImpulse();
       sendGestures();
@@ -1644,8 +1649,60 @@ function received(data) {
   }
 }
 
+// ---- The piano in 3D (stage.js): over the keyboard, when it is asked for ----
+function stageLook() { return { mood: Number($('stageMood').value), ...HANDS[Number($('stageHands').value)].look, smoothing: 1 }; }
+
+function showStage() {
+  const view = $('stageView');
+  if (stage) {
+    stage.close();
+    stage = null;
+  } else {
+    view.hidden = false;
+    stage = new Stage(view, stageLook(), stageSaid);
+    $('stageStatus').textContent = 'Preparing it: some seconds the first time...';
+    if (midiFile) { // opened already
+      stage.follow({ type: 'midiFile', bytes: midiFile.bytes.slice(0) });
+      (midiFile.parts ?? []).forEach((part, i) => stage.follow({ type: 'midiPart', part: i, on: part.enabled }));
+      stage.follow({ type: 'midiTranspose', semitones: transposition });
+    }
+    if (node && context) {
+      stage.listenTo(node, context.sampleRate);
+      showLatency();
+    }
+  }
+  view.hidden = !stage;
+  $('stageShow').textContent = stage ? 'Hide' : 'Show the piano in 3D';
+  $('stageFull').disabled = !stage;
+  if (!stage) $('stageStatus').textContent = '';
+}
+
+function stageSaid(data) {
+  if (data.type === 'started') $('stageStatus').title = data.card;
+  else if (data.type === 'state')
+    $('stageStatus').textContent = data.state === 'wrong' ? 'It cannot be shown: ' + data.message : data.state === 'preparing' ? 'Preparing the mood...' : '';
+  else if (data.type === 'pace')
+    $('stageStatus').textContent = `${data.perSecond.toFixed(0)} pictures a second, ${data.width} x ${data.height}`;
+}
+
+function buildStage() {
+  MOODS.forEach((name, i) => $('stageMood').add(new Option(name, String(i))));
+  HANDS.forEach((h, i) => $('stageHands').add(new Option(h.name, String(i))));
+  $('stageMood').value = String(store.get('stageMood', 12));
+  $('stageHands').value = String(store.get('stageHands', 2));
+  for (const id of ['stageMood', 'stageHands'])
+    $(id).addEventListener('change', () => {
+      store.set(id, Number($(id).value));
+      stage?.setLook(stageLook());
+      $(id).blur(); // (the computer keyboard plays)
+    });
+  $('stageShow').addEventListener('click', showStage);
+  $('stageFull').addEventListener('click', () => $('stageView').requestFullscreen?.());
+}
+
 // ---- Page start ----
 buildKeyboard();
+buildStage();
 buildSettings();
 buildGestures();
 buildPlayer();

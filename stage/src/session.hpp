@@ -10,6 +10,7 @@
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <future>
 
 namespace pf::stage {
@@ -39,6 +40,12 @@ public:
     void at(double feedFrame, double dt, std::vector<Layer>& layers, View& view);
     /// The virtual hands at that same frame (asked after at()): the music's while its notes fall, else the player's.
     void handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan::Aim& right);
+    /// Reckons the hands of a music, elsewhere than here: on threads of its own, unless it is given another way (a web page has none).
+    using Plans = std::array<HandPlan, 2>;
+    static Plans plansOf(const std::vector<Note>& notes);
+    std::function<std::future<Plans>(std::vector<Note>)> planner = [](std::vector<Note> notes) {
+        return std::async(std::launch::async, [notes = std::move(notes)] { return plansOf(notes); });
+    };
     /// Waits for the hands' plan of the whole music (a film: it would begin without them), as at that frame.
     void settle(double feedFrame);
 
@@ -65,7 +72,7 @@ private:
     pfobs::ViewFollower follower;
     HandPlan plans[2] { HandPlan(Hand::left), HandPlan(Hand::right) };
     bool planned = false;                  // the plans are this score's, or will be:
-    std::future<std::array<HandPlan, 2>> planning; // a whole piece takes half a second to two, elsewhere than here
+    std::future<Plans> planning; // a whole piece takes half a second to two, elsewhere than here
     std::uint32_t piece = 0, plannedPiece = 0; // which music it is, and the one that is being reckoned
     double plannedAt = 0, plannedTo = -1e18; // when that began, and the last note it knew
     LiveHand players[2] { LiveHand(Hand::left), LiveHand(Hand::right) };

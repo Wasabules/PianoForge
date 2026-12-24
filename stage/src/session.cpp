@@ -294,6 +294,16 @@ void Session::settle(double feedFrame)
         t = {};
 }
 
+Session::Plans Session::plansOf(const std::vector<Note>& notes)
+{
+    Plans made { HandPlan(Hand::left), HandPlan(Hand::right) };
+    auto other = std::async(kAside, [&] { made[1].set(notes); });
+    made[0].set(notes);
+    other.get();
+    HandPlan::makeWay(made[0], made[1]);
+    return made;
+}
+
 void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan::Aim& right)
 {
     const bool music = underWay();
@@ -312,14 +322,7 @@ void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan
         plannedAt = now;
         plannedTo = first ? -1e18 : notes.empty() ? 1e18 : notes.back().start;
         plannedPiece = piece;
-        planning = std::async(std::launch::async, [notes = std::move(notes)] {
-            std::array<HandPlan, 2> made { HandPlan(Hand::left), HandPlan(Hand::right) };
-            auto other = std::async(std::launch::async, [&] { made[1].set(notes); });
-            made[0].set(notes);
-            other.get();
-            HandPlan::makeWay(made[0], made[1]);
-            return made;
-        });
+        planning = planner(std::move(notes));
     }
     if (planning.valid() && planning.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         auto made = planning.get();

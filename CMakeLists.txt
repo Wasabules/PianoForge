@@ -13,6 +13,7 @@ include(CTest) # BUILD_TESTING, on by default
 # WebAssembly (emcmake): the engine, its tests (run by Node) and the browser module (web/); no JUCE, no app.
 if(EMSCRIPTEN)
     add_subdirectory(engine)
+    add_subdirectory(stage)
     add_subdirectory(web)
     return()
 endif()

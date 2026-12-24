@@ -80,7 +80,7 @@ tries each package on every system, then rehearses a release; `release.yml` call
 tools/release/tests`): a new package goes there, in `packages.yml`, and in the README's table. The notes are made from the
 commits' subjects, so an area new to them goes in `HEADINGS`. The application's update check picks an asset by the end of its name
 (`UpdateChecker::packageSuffix`): no two may end alike. `pages.yml`
-publishes the WebAssembly page (web/site + the module) to GitHub Pages at pushes touching `web/` or `engine/`. Do not
+publishes the WebAssembly page (web/site + the modules) to GitHub Pages at pushes touching `web/`, `engine/` or `stage/`. Do not
 trigger them by hand (`gh workflow run`, pushing a tag) unless asked.
 
 ## Architecture
@@ -210,7 +210,12 @@ setting usually has to be mirrored in several places:
 - `web/` — `src/exports.cpp` is a C API (`pf_*`); every new export must also be added to `EXPORTED_FUNCTIONS` in
   `web/CMakeLists.txt`. The page lives in `web/site/`: `host.js` (the module; shared by the audio worklet and the exports'
   worker), `sound.js` (settings and presets as commands), `app.js` (the interface). The module is built twice, plain and
-  with relaxed SIMD (`simd::madd` in `mode_bank.hpp`); the page picks. No autopilot there (by choice).
+  with relaxed SIMD (`simd::madd` in `mode_bank.hpp`); the page picks. No autopilot there (by choice). The 3D piano is there
+  too: `stage/` compiled as a library (`pianoforge_drawing`; `gl_web.cpp` and `renderer_web.cpp` in place of the desktop's parts), its C
+  API (`pfs_*`) in `web/stage/exports.cpp`, the export list in `web/CMakeLists.txt` as well; `stage-worker.js` draws on an
+  OffscreenCanvas, `stage-planner.js` plans the hands (no threads: GitHub Pages sends no COOP/COEP). So a shader must
+  be GLSL ES 3.00 as well as 4.10 (no implicit int to float, no `sampler2DMS` but under `#ifndef GL_ES`), and a change to the
+  stage is seen in the browser too.
 
 The rooms, listening positions, temperaments and factory presets are one table for all shells,
 `engine/include/pianoforge/instrument.hpp` (the application's settings names as keys); the web build writes it as
