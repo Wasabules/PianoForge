@@ -81,8 +81,10 @@ juce::AudioBuffer<float> renderNote(ReferencePlayer& p, int note, int velocity, 
 /// again; and files that are not what they say they are, refused, or held inside the folder of the moods.
 void checkMoods(Report& r)
 {
-    const auto base = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("pianoforge-selftest-moods");
-    base.deleteRecursively();
+    // (Deep in a folder of its own, all of which is looked at for what would be written outside: the temporary folder is every
+    // program's, and changes meanwhile.)
+    const auto own = juce::File::createTempFile("moods");
+    const auto base = own.getChildFile("one/two/three");
     base.createDirectory();
     {
         juce::PropertiesFile settings(base.getChildFile("PianoForge.settings"), juce::PropertiesFile::Options());
@@ -220,13 +222,21 @@ void checkMoods(Report& r)
         const bool refused = Moods::open(zipped({ { "readme.txt", good } }), odd).isNotEmpty() && Moods::open(zipped({ { "mood.txt", words("name = A\nbase = fire\n" + std::string(70000, '#')) } }), odd).isNotEmpty()
                              && Moods::open(zipped({ { "mood.txt", good }, { "picture.png", words(huge) } }), odd).isNotEmpty()
                              && Moods::open(zipped({ { "mood.txt", good }, { "place.glsl", words("#include \"x\"\nvec3 place() { return vec3(0.0); }") } }), odd).isNotEmpty() && Moods::open(shot, odd).isNotEmpty();
-        const auto around = base.getParentDirectory().findChildFiles(juce::File::findFilesAndDirectories, false).size();
+        const auto around = [&] {
+            juce::StringArray all;
+            for (const auto& f : own.findChildFiles(juce::File::findFilesAndDirectories, true))
+                if (f != Moods::ownFolder(settings) && !f.isAChildOf(Moods::ownFolder(settings)))
+                    all.add(f.getFullPathName());
+            all.sort(false);
+            return all;
+        };
+        const auto before = around();
         juce::String outside;
         const bool opened = Moods::open(zipped({ { "../../mood.txt", good }, { "../../../evil.sh", words("no") } }), odd).isEmpty() && moods.add(odd, true, outside).isEmpty();
-        r.check(refused && opened && moods.find(outside) != nullptr && moods.find(outside)->folder.isAChildOf(Moods::ownFolder(settings)) && base.getParentDirectory().findChildFiles(juce::File::findFilesAndDirectories, false).size() == around,
+        r.check(refused && opened && moods.find(outside) != nullptr && moods.find(outside)->folder.isAChildOf(Moods::ownFolder(settings)) && around() == before,
                 "moods: what is no mood is refused, and nothing is written but in the folder of the moods");
     }
-    base.deleteRecursively();
+    own.deleteRecursively();
 }
 
 /// Fades everything out and flushes the tails before the next check.
