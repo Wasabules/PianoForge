@@ -31,7 +31,8 @@ sound takes about 16 MB of memory. The autopilot is the application's only.
   - `sound.js`: the settings' sliders, the presets and the gestures, as the page's controls and as commands.
   - `recording.js` (what is heard, gathered on the audio thread), `take.js` (what was played; the MIDI and WAV files).
   - `stage.js`: the piano in 3D as the page has it, a canvas given to `stage-worker.js`, which draws on it, away from the page
-    and from the sound; `stage-planner.js` reckons the hands of a piece meanwhile. See below.
+    and from the sound; `stage-planner.js` reckons the hands of a piece meanwhile,
+    and `stage-clock.js` says what is heard at an instant. See below.
   - The build copies the modules and the MIDI library (`media/midi`, as `site/midi/`) next to them.
 - `stage/exports.cpp`: the 3D piano's C interface (`pfs_*`), the application's own scene and drawing (`stage/`) as
   `stage-module.js` and `.wasm`.
@@ -60,8 +61,13 @@ profile from a free bank is ever published (never one calibrated on a commercial
 `stage/` compiled for WebGL 2: its sixty shaders are the application's to the letter, and what a browser has not (reading a
 picture of several points a pixel, for one) is answered in `stage/src/gl_web.cpp` and `renderer_web.cpp`. There are no threads (they ask
 for headers that GitHub Pages does not send), so that what the application does aside is another worker's. The audio worklet
-tells the drawing which frame it made when, on a port of its own; the picture shown is that of what is heard then, within 6 ms
-of the browser's clock (Chrome; `tests` do not measure it).
+tells the drawing which frame it made when, on a port of its own; the picture shown is that of what is heard then. A worklet is late
+to say so when the machine is loaded (the picture fell up to 0.2 s behind the sound): the page gives the browser's own word four times
+a second (`getOutputTimestamp`; not in Firefox, where the question may wait on the audio thread), the worklet's serving until then. Measured in Chrome against
+that clock: within 8 ms, and 5 ms with every core busy.
+
+What does not load (the network cut, the graphics card's context lost) is tried again by itself after 1, 3, 8 and 20 s, and as soon
+as the browser is on line again; then a button does.
 
 0.75 MB, asked for at the button only. Then the graphics card's compiler: 4 to 6 s before the first picture on a GTX 1660 Ti, about 10 on
 a UHD 630, a little less at the next visit (3.8 s for 5.2). Measured in Chrome on Linux at 1280 x 720, the comet and hands of skin:
