@@ -30,6 +30,10 @@ int runAudioHold(const juce::StringArray& arguments);
 /// wait between them, the latency it reports, its xruns, its thread's scheduling (made realtime as the application
 /// does), and on PipeWire its graph's block, rate and xruns. 0 if it opened and played.
 int runAudioCheck(const juce::StringArray& arguments);
+
+/// `--overload-check`: an audio thread that cannot follow does not end the program (Linux; LinuxAudio.h's `Breath`). A ctest. The
+/// number of failures.
+int runOverloadCheck(const juce::StringArray& arguments);
 /// What the desktop offers PianoForge (Settings > Desktop), each tried:
 ///   PianoForge --desktop-check [--hold <seconds>] [--notify] [<report file>]
 /// the screen kept on and the performance profile held for a few seconds (to be seen from outside), the media

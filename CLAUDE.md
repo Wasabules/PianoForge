@@ -21,7 +21,7 @@ cmake --build --preset linux-release --target modal_engine_test   # one target
 ctest --preset linux-release                               # all C++ tests
 ctest --preset linux-release -R modal_engine               # one test (names: velocity_curve, mode_bank, modal_engine,
                                                            # room, sequence, upsampler, limiter, tone, piano_gestures,
-                                                           # audio_feed, stream_look, stage_mood, application_moods, application_parts, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_program, stage_film (needs FFmpeg, else it skips),
+                                                           # audio_feed, stream_look, stage_mood, application_moods, application_parts, application_overload, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_program, stage_film (needs FFmpeg, else it skips),
                                                            # obs_overlay, obs_eye, obs_plugin)
 xvfb-run -a ctest --preset linux-release                   # headless Linux: plugin_host needs a display
 build/linux-gcc/app/PianoForgeApp_artefacts/Release/PianoForge
@@ -48,7 +48,7 @@ is used only when the corpus has none.
 App headless modes (see `app/src/Main.cpp`): `--selftest <corpus pass folder> <report>`,
 `--render in.mid out.wav <corpus pass folder> [--engine modal]`, `--check-update <address> <report>`, `--list-audio`,
 `--midi-monitor`, `--moods-check` (the moods' library alone: a ctest), `--parts-check` (what is installed with it, found: a ctest, and
-how each package is tried), `--ui-snapshots`, `--mirror-check`, `<piece.mid> --window-snapshot <file.png> [seconds] [--window-size
+how each package is tried), `--overload-check` (Linux: an audio thread that cannot keep up does not get the program killed, a ctest), `--ui-snapshots`, `--mirror-check`, `<piece.mid> --window-snapshot <file.png> [seconds] [--window-size
 WxH] [--stage [--customise]] [--video out.mp4]` (the main window, or the 3D piano's, perhaps with the mood's editor open, or "Make a video" making that file as the settings say, with the piece playing silently: README's docs/images; run with a scratch HOME and
 `PIANOFORGE_AUDIO_FEED` set so that the real settings and the OBS feed stay untouched).
 
@@ -118,7 +118,8 @@ setting usually has to be mirrored in several places:
   `PIPEWIRE_PROPS` around the JACK client's creation: PipeWire applies those variables after a stream's own
   properties, to every stream of the process, so they are only ever set around an opening, `linuxaudio::ScopedProps`).
   `LinuxAudio.cpp`: PipeWire's libjack preloaded for JUCE's JACK type, the audio thread made realtime (RLIMIT_RTPRIO
-  or rtkit over sd-bus), PipeWire's clock read with `pw-metadata`. `PianoForge --audio-check` measures an output
+  or rtkit over sd-bus; rtkit's limit has the kernel kill a program whose realtime thread calculates 200 ms without waiting: `Breath`
+  and `watchOver` hold it off), PipeWire's clock read with `pw-metadata`. `PianoForge --audio-check` measures an output
   headless (see `Diagnostics.h`). `Mp3Encoder.cpp` uses Media Foundation on Windows and `libmp3lame` (dlopen'd)
   elsewhere.
   The desktop (Settings > Desktop, `DesktopIntegration` driving `DesktopBus.cpp`): GIO dlopen'd with its own minimal

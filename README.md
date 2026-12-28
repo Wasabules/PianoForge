@@ -138,6 +138,11 @@ cmake --install build/linux-gcc --component pianoforge --prefix ~/.local     # o
     runs. JUCE runs its ALSA thread at a normal priority: PianoForge makes it realtime, by the user's own limit (the
     audio group's `rtprio`) or else through rtkit, as PipeWire does.
 
+  A realtime thread that calculates for 0.2 s without a rest gets its program ended by the kernel (rtkit's rule), without
+  a word. A hard passage at 192 kHz in blocks of 256 came to that: PianoForge closed by itself. Its audio thread now rests
+  for an instant when it is late, and falls back to a normal priority before that limit, for five seconds; the sound may
+  crackle, the application stays, and says what to change (a larger block, the engine's rate).
+
   Audio > PipeWire turns the asking off (the graph then keeps its own block, never under its `clock.min-quantum`)
   and shows what the graph does (its block, its rate, the latency to the device, its xruns); Audio > Performance
   advises. Settings saved with ALSA's PipeWire device move to the PipeWire device once, the block brought to 128.
@@ -457,7 +462,8 @@ Settings > Recording and naming holds:
 - a folder per piece.
 
 When the device runs faster than 50 kHz (the Windows mixer can impose 192 kHz), the engine runs at the device's
-rate divided by 2, 4 or 8 (44.1 or 48 kHz) and its sound is brought up to the device's: Audio > Engine rate.
+rate divided by 2, 4 or 8 (44.1 or 48 kHz) and its sound is brought up to the device's: Audio > Engine rate. Set to run
+at the device's own rate, it comes back to this by itself, and says so, when the machine does not keep up.
 
 A room around the piano, heard from a listening position (the engine's sound is the piano heard from the keyboard,
 1 m away; further, the direct sound falls as 1/r, loses its highs to the air and narrows, and the room's energy

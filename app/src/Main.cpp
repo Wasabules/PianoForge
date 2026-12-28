@@ -91,6 +91,11 @@ public:
             quit();
             return;
         }
+        if (arguments.contains("--overload-check")) {
+            setApplicationReturnValue(runOverloadCheck(arguments));
+            quit();
+            return;
+        }
         if (arguments.contains("--audio-check")) {
             setApplicationReturnValue(runAudioCheck(arguments));
             quit();
