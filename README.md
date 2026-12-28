@@ -242,8 +242,8 @@ Player > Autopilot (Ctrl+I) has an engine improvise: from what was just played, 
 (taking over from where it is, or after its first half minute), or from nothing. How many notes, how loud and how
 surprising it plays can be changed while it plays; Finish brings the piece to its end. Its notes go to the piano as if
 played, so they can be recorded, saved (Ctrl+S) and played along with. The engine is chosen in a list: Aria, RWKV-7
-piano and musicar-S piano are models, installed from the window from their authors (the last two are not for commercial
-use), and Broken chords is a few rules with nothing to download. Others can be added as folders, without a change to
+piano, musicAR-S and its large version musicAR-L are models, installed from the window from their authors (all but Aria
+are not for commercial use), and Broken chords is a few rules with nothing to download. Others can be added as folders, without a change to
 PianoForge: [improvisers/README.md](improvisers/README.md). Engines need Python 3.11 or later on the computer.
 
 Under the position, the level along the piece shows where it is loud. It is read from the recording next to the

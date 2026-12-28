@@ -66,8 +66,7 @@ nor in PianoForge's packages: who installs one downloads it from its authors, un
 
 - **Aria** by EleutherAI (Louis Bradshaw and others): model and code under Apache-2.0.
 - **RWKV-7 piano** by Hermes Reisner: model under CC BY-NC-SA 4.0 (not for commercial use), code under MIT.
-- **musicar-S piano** by Dmytro Hilei: model under CC BY-NC-SA 4.0 (not for commercial use); its code is published
-  without a licence, so none of it may be copied here.
+- **musicAR-S** and **musicAR-L** by Dmytro Hilei: models under CC BY-NC-SA 4.0 (not for commercial use), code under MIT.
 
 ## The hand of flesh
 

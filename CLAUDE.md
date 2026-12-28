@@ -234,7 +234,7 @@ The rooms, listening positions, temperaments and factory presets are one table f
 program that PianoForge runs beside itself. The protocol (JSON lines) and the manifest are in `improvisers/README.md`;
 `lib/pianoforge_improviser.py` is the engines' side, `app/src/Improviser.cpp` (session), `Improvisers.cpp` (the list),
 `ImproviserPlayer.cpp` (audio thread) and `PipedProcess.cpp` the application's: change both sides together. Nothing in
-the application may name an engine. The models are never in the repository or the packages (two are non-commercial):
+the application may name an engine. The models are never in the repository or the packages (three are non-commercial):
 `manage.py` downloads them to the user's data folder. The self-test plays one whole (`PIANOFORGE_TEST_ENGINE=<id>`).
 
 **`moods/`** is the gallery of the 3D piano's moods, a folder each (`mood.txt`, perhaps `picture.jpg` and `place.glsl`), shipped as the MIDI
