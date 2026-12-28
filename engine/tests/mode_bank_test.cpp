@@ -3,6 +3,7 @@
 // Mode bank tests (no framework): exits with a non-zero code on the first failure.
 #include <pianoforge/mode_bank.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstdio>
@@ -149,6 +150,38 @@ int main()
         check(v.size() == 0 && v.level() == 0.0f, "clear() empties the bank");
     }
 
+    {   // What is no longer heard rests: a low mode that lasts, and thirty high ones that die within half a second.
+        std::vector<TestMode> string { { 110.0, 0.5, { 0.1, 0.0 }, { 0.0, 0.1 } } };
+        for (int k = 0; k < 30; ++k)
+            string.push_back({ 2000.0 + 300.0 * k, 30.0, { 0.01, 0.0 }, { 0.0, 0.01 } });
+        pf::ModeBank whole, resting;
+        for (auto* bank : { &whole, &resting }) {
+            bank->reserve(40);
+            for (const auto& m : string)
+                bank->add(pf::modePole(m.freq, m.decay, kRate), std::complex<float>(m.left), std::complex<float>(m.right));
+        }
+        double most = 0.0;
+        for (int block = 0; block < 1500; ++block) { // two seconds
+            std::vector<float> a(64, 0.0f), b(64, 0.0f), c(64, 0.0f), d(64, 0.0f);
+            whole.process(a.data(), b.data(), 64);
+            resting.process(c.data(), d.data(), 64);
+            resting.rest(1.0e-12f);
+            for (int s = 0; s < 64; ++s)
+                most = std::max({ most, (double) std::abs(a[(std::size_t) s] - c[(std::size_t) s]), (double) std::abs(b[(std::size_t) s] - d[(std::size_t) s]) });
+        }
+        std::printf("        %d modes of %d still calculated, at most %.1f dB off\n", resting.sounding(), resting.size(), 20.0 * std::log10(most + 1e-12));
+        check(resting.sounding() == 8 && whole.sounding() == 31, "rest: the modes that have died are not calculated any more");
+        check(most < 1.0e-5, "rest: within -100 dB of the whole bank");
+        resting.excite(20, { 0.01f, 0.0f }, { 0.0f, 0.01f });
+        std::vector<float> l(64, 0.0f), r(64, 0.0f), wl(64, 0.0f), wr(64, 0.0f);
+        whole.excite(20, { 0.01f, 0.0f }, { 0.0f, 0.01f });
+        resting.process(l.data(), r.data(), 64);
+        whole.process(wl.data(), wr.data(), 64);
+        double off = 0.0;
+        for (int s = 0; s < 64; ++s)
+            off = std::max(off, (double) std::abs(l[(std::size_t) s] - wl[(std::size_t) s]));
+        check(resting.sounding() == 16 && off < 1.0e-5, "rest: a mode struck again sounds, and its group with it");
+    }
     std::printf(failures ? "%d failure(s)\n" : "All mode bank tests passed\n", failures);
     return failures ? 1 : 0;
 }

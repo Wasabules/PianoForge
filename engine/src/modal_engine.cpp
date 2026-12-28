@@ -22,6 +22,10 @@ constexpr double kTwoPi = 6.283185307179586;
 constexpr double kInterferingLog = 0.11512925464970229;
 constexpr double kFastFadeS = 0.015;     // cut, voice stealing: long enough to avoid a click
 constexpr float kSilentEnergy = 1.0e-10f; // -100 dB (amplitude 1e-5) for the sum of the modes: the voice is freed
+constexpr float kRestEnergy = 1.0e-12f;  // -120 dB for eight modes of a voice: let go of, they cost nothing more (ModeBank::rest).
+                                         // Six-note chords four times a second under the pedal: a quarter of the modes, and the
+                                         // sound within -114 dBFS of what it was
+constexpr double kRestEveryS = 0.01;     // how often a voice looks for some
 constexpr double kBodyFadeS = 0.02;       // the soundboard fading out under kBodySilentEnergy
 constexpr float kBodySilentEnergy = 1.0e-12f; // -120 dB: the soundboard rings as low as the reference's (top notes:
                                               // -105 to -125 dBFS at 60-120 Hz 2 to 3 s after the strike)
@@ -638,7 +642,7 @@ void ModalEngine::process(float* const* outputs, int numChannels, int n, const E
     for (const auto& v : voices)
         if (v.active) {
             ++active;
-            modes += v.bank.size();
+            modes += v.bank.sounding();
         }
     int ringing = 0;
     for (const bool r : stringRinging)
@@ -1082,7 +1086,7 @@ void ModalEngine::noteOn(const ModalProfile& p, int note, int velocity) noexcept
     const float driven = v.driveGain * std::sqrt(v.bank.energy());
     v.driveOnset = carriedDrive > 0.0f && driven > 0.0f ? std::min(1.0f, carriedDrive / driven) : 0.0f;
     v.driveFade = 1.0f;
-    v.sinceOn = 0;
+    v.sinceOn = v.nextRest = 0;
     v.age = ++ageCounter;
 }
 
@@ -1274,6 +1278,9 @@ void ModalEngine::renderStrings(int m) noexcept
     std::fill(stringsR.begin(), stringsR.begin() + m, 0.0f);
     const auto fast = (float) std::exp(-1.0 / (kFastFadeS * sampleRate));
     bool anyRinging = false;
+    const bool together = m <= DrivenBank::kMaxBlock;
+    if (together)
+        strings.begin(m);
     for (int note = 0; note < 128; ++note) {
         const int g = stringGroup[(std::size_t) note];
         if (g < 0)
@@ -1301,7 +1308,10 @@ void ModalEngine::renderStrings(int m) noexcept
         }
         if (input == nullptr && !stringRinging[(std::size_t) note])
             continue;
-        strings.process(g, input, stringsL.data(), stringsR.data(), m);
+        if (together)
+            strings.accumulate(g, input, m);
+        else
+            strings.process(g, input, stringsL.data(), stringsR.data(), m);
         stringRinging[(std::size_t) note] = true;
         if (input == nullptr && strings.energy(g) < kSilentEnergy) {
             strings.silence(g);
@@ -1309,6 +1319,8 @@ void ModalEngine::renderStrings(int m) noexcept
         }
         anyRinging = anyRinging || stringRinging[(std::size_t) note];
     }
+    if (together)
+        strings.finish(stringsL.data(), stringsR.data(), m);
     if (stringsCut && !anyRinging)
         stringsCut = false;
     const float gain = sympatheticGain.load(std::memory_order_relaxed);
@@ -1482,8 +1494,7 @@ bool ModalEngine::produce(const ModalProfile& p, Voice& v, int m) noexcept
     }
 
     if (v.voicing.on) { // the voicing: the voice's whole sound through its shelf
-        v.voicing.f.process(l, m, 0);
-        v.voicing.f.process(r, m, 1);
+        v.voicing.f.process(l, r, m);
     }
     if (v.attack.on) // the attack's softness, fading out
         softenAttack(v, l, r, m);
@@ -1543,6 +1554,11 @@ bool ModalEngine::produce(const ModalProfile& p, Voice& v, int m) noexcept
     }
     v.sinceOn += m;
     const float g = v.gain * v.curveGain;
+    // Not while the levels still move (a partial may be coming in from -60 dB), nor while a hammer is on the string.
+    if (v.sinceOn >= v.nextRest && v.ramp == Ramp::none && v.mergeAt < 0) {
+        v.nextRest = v.sinceOn + (std::int64_t) (kRestEveryS * sampleRate);
+        v.bank.rest(kRestEnergy / std::max(g * g, 1e-12f)); // (a voice's own gain only ever goes down)
+    }
     return residualLeft || v.bank.energy() * g * g > kSilentEnergy;
 }
 

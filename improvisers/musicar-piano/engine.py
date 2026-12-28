@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""musicar-S piano (Dmytro Hilei) as an improvising engine. The model writes a few notes at a time from the last
-hundreds, so that the settings are followed within a few seconds; the density goes to its own controller, the loudness
-moves its velocities, and a pedal is changed with the bass, the model writing none."""
+"""musicAR (Dmytro Hilei) as an improvising engine: the small model here, the large one from ../musicar-large. The model
+writes a few notes at a time from the last hundreds, so that the settings are followed within a few seconds; the density
+goes to its own controller, the loudness moves its velocities, and a pedal is changed with the bass, the model writing
+none. It plays 129 instruments: told that the window is a piano's, and that every note is (program 0)."""
 import os
 import sys
 
@@ -41,14 +42,18 @@ def play(session, loaded, start):
         asked = sum(v for *_, v in notes) / len(notes)
     else:  # a chord to start from: C major, softly
         history, clock, asked = [(k, 12, 80, 0) for k in (48, 55, 64, 72)], -0.5, 50.0
+    piano = torch.zeros(1, model.config.n_programs, device=device)
+    piano[0, 0] = 1
+    window = (piano, torch.zeros(1, dtype=torch.long, device=device))  # its instruments; no density of its own (0)
     bass, pedalled = None, -9.0
     loud = asked  # the model's own mean loudness, followed: the setting is reached by what it lacks
     while session.wants(clock):
         c = session.controls
         rows = torch.tensor(history[-CONTEXT:], device=device).T
         with torch.inference_mode():
-            made = generate(model, *(r[None] for r in rows), CHUNK, temperature=0.8 + 0.3 * c["variety"], min_p=0.02,
-                            target_nps=1.0 * 14.0 ** c["density"], dt_seconds=BIN, cuda_graph=False, max_gap=2.5)
+            made = generate(model, *(r[None] for r in rows), CHUNK, program=0, cond=window, min_new=CHUNK,  # (no end)
+                            temperature=0.8 + 0.3 * c["variety"], min_p=0.02, target_nps=1.0 * 14.0 ** c["density"],
+                            dt_seconds=BIN, cuda_graph=False, max_gap=2.5)
         for key, velocity, duration, gap in zip(*(m[0, rows.shape[1]:].tolist() for m in made[:4])):
             if not session.wants(clock):
                 return

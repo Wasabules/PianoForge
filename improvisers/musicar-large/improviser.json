@@ -1,0 +1,24 @@
+{
+  "protocol": 1,
+  "id": "musicar-large",
+  "name": "musicAR-L",
+  "description": "The large one of the same family, 464 M parameters: closer to how a piano piece goes on, but it needs an NVIDIA card. It knows 129 instruments and is asked for the piano alone. It writes no pedal: a simple one is added.",
+  "author": "Dmytro Hilei",
+  "homepage": "https://huggingface.co/Dimitri-206265/musicar-L",
+  "license": { "name": "CC BY-NC-SA 4.0 (the model), MIT (its code)", "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/", "commercial": false },
+  "run": ["{python}", "{here}/../musicar-piano/engine.py", "{files}"],
+  "start": "optional",
+  "controls": ["density", "loudness", "variety"],
+  "ending": false,
+  "install": {
+    "environment": "torch",
+    "packages": ["{torch}", "numpy", "safetensors", "mido", "pretty_midi", "tqdm", "huggingface_hub"],
+    "packages_alone": ["https://github.com/DmytroHilei/Music_generative_model/archive/e6695c2fbc9c0ab1e083bb482ed2675750a823a2.zip"],
+    "files": [
+      { "path": "model/model.safetensors", "size": 928505312, "sha256": "b2a367454dfef966c70a018c8d1eb6e0c70da2cec15beddea36d4f9d201d948d",
+        "url": "https://huggingface.co/Dimitri-206265/musicar-L/resolve/5bf3c1f8e855cb403a6ec189d5db7bb02ebf698b/model.safetensors" },
+      { "path": "model/config.json", "sha256": "3e02b71aaf46cb5544bd3e3affbf64d70b99154370fdcd1fbb833dccecf7fd0a",
+        "url": "https://huggingface.co/Dimitri-206265/musicar-L/resolve/5bf3c1f8e855cb403a6ec189d5db7bb02ebf698b/config.json" }
+    ]
+  }
+}

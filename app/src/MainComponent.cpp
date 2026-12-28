@@ -2904,6 +2904,15 @@ void MainComponent::timerCallback()
             ++realtimeTries;
             nextRealtimeTry = now + 5000.0;
         }
+        if (audioScheduling.realtime)
+            linuxaudio::watchOver(tid);
+        if (const int n = linuxaudio::overruns(); n != audioOverruns) { // the net under it was needed: realtime again in a while
+            audioOverruns = n;
+            audioScheduling = {};
+            audioScheduling.how = "it calculated for 0.1 s without a pause";
+            realtimeTries = 0;
+            nextRealtimeTry = now + 5000.0;
+        }
     }
 #endif
 
@@ -2997,6 +3006,24 @@ void MainComponent::timerCallback()
     loadTracker.update(host.load, device != nullptr ? device->getXRunCount() : -1);
     const auto& load = loadTracker.snapshot();
     loadMeter.set(load.average, load.peakRecent, load.dropouts);
+    if (device != nullptr && load.dropouts > 50 && load.peakMinute >= theme::kOverloaded) {
+        const double rate = device->getCurrentSampleRate();
+        if (rate > 50000.0 && host.rateFactor() == 1 && load.average >= theme::kOverloaded) { // (the average: not a hiccup)
+            // The engine at the device's 192 kHz does four times the work of 48 kHz for nothing audible. A hard passage asked for 1.5 to 5
+            // times what there was, and the sound came in pieces: it is brought back, as made. (The device starts again: a short silence.)
+            audioPanel->engineBelowDevice();
+            performancePanel.onReset();
+            showMessage("Audio: at " + juce::String(juce::roundToInt(rate / 1000.0)) + " kHz the engine did not keep up. It now runs at "
+                            + juce::String(host.currentRate() / 1000.0, 1) + " kHz, brought up to the device's: the same sound for "
+                            + juce::String(host.rateFactor()) + " times less work (Audio > Audio, MIDI and streaming).",
+                        theme::busy);
+        } else if (!overloadTold && (juce::Time::getCurrentTime() - load.since).inSeconds() > 20.0) { // (what the start costs is over)
+            overloadTold = true;
+            showMessage("Audio: the sound does not keep up with blocks of " + juce::String(1000.0 * device->getCurrentBufferSizeSamples() / std::max(1.0, rate), 1)
+                            + " ms (" + juce::String(load.dropouts) + " dropouts). A larger block leaves it time: Audio > Audio, MIDI and streaming.",
+                        theme::busy);
+        }
+    }
     levelMeter.push(host.load.peakLeft.exchange(0.0f), host.load.peakRight.exchange(0.0f));
     player.outputPeak.exchange(0.0f);
     modal.outputPeak.exchange(0.0f);

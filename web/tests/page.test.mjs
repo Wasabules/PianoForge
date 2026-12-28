@@ -10,6 +10,7 @@ import { Host } from '../site/host.js';
 import { Recording } from '../site/recording.js';
 import { GESTURE_ACTIONS, SLIDERS, SOUND, describeGesture, engineCommands, presetControls, unknownKeys } from '../site/sound.js';
 import { HANDS, MOODS } from '../site/stage.js';
+import { HeardClock } from '../site/stage-clock.js';
 import { TakeLog, WavFile, midiFile, pcm24 } from '../site/take.js';
 
 const site = new URL('../site/', import.meta.url);
@@ -206,4 +207,31 @@ test('the hands of a piece are reckoned by the module alone', async () => {
   const pointer = module._malloc(notes.byteLength);
   module.HEAPU8.set(new Uint8Array(notes.buffer), pointer);
   assert.ok(module._pfs_plan(pointer, notes.byteLength) > 16 * 40);
+});
+
+// The picture in 3D and the sound: which frame is heard at a moment, on a machine so loaded that the worklet is called late.
+test('the picture keeps to the sound on a loaded machine', () => {
+  const rate = 48000, latency = 0.040, zero = 1e12;
+  const heardAt = (at) => ((at - zero) / 1000 - latency) * rate;
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const late = () => (random() < 0.35 ? 60 + 140 * random() : 6 * random()); // ms: a call in three comes long after its time
+  const clock = Object.assign(new HeardClock(rate), { latency });
+  let worst = 0;
+  for (let ms = 0; ms < 20000; ms += 33) {
+    const at = Math.round(zero + ms + late());
+    clock.fromWorklet((ms / 1000) * rate, at);
+    if (ms > 2000) worst = Math.max(worst, Math.abs(clock.frameAt(at) - heardAt(at)) / rate);
+  }
+  assert.ok(worst < 0.012, `the worklet alone: ${(1000 * worst).toFixed(1)} ms`);
+  worst = 0;
+  for (let ms = 20000; ms < 30000; ms += 250) { // the browser's own word, which being late does not change
+    const at = zero + ms + late();
+    clock.fromBrowser(zero + 1000 * latency + 2 * random() - 1, at);
+    clock.fromWorklet((ms / 1000) * rate, at);
+    if (ms > 21000) worst = Math.max(worst, Math.abs(clock.frameAt(at) - heardAt(at)) / rate);
+  }
+  assert.ok(worst < 0.002, `the browser's word: ${(1000 * worst).toFixed(1)} ms`);
+  clock.fromBrowser(zero + 5000, zero + 31000); // the sound stopped for a while, then taken up: at once
+  assert.equal(Math.round(clock.frameAt(zero + 31000) / rate), 26);
 });

@@ -8,9 +8,14 @@
 #include <cstddef>
 #include <vector>
 
-// Groups of 8 modes interleaved in the AVX2 sample loop (2 measured best with MSVC: 4 spills registers).
+// Groups of 8 modes interleaved in the AVX2 sample loop. 4 with GCC and Clang (a quarter less time than 2: i7-9750H, 2.3 ns
+// against 3.1 a group and sample); 2 measured best with MSVC, which spills registers with 4.
 #ifndef PF_INTERLEAVE
+#if defined(_MSC_VER) && !defined(__clang__)
 #define PF_INTERLEAVE 2
+#else
+#define PF_INTERLEAVE 4
+#endif
 #endif
 
 #if defined(__AVX2__)
@@ -59,6 +64,7 @@ public:
         const std::size_t n = roundUp((std::size_t) std::max(modes, 0));
         for (auto* v : { &ur, &ui, &pr, &pi, &er, &ei, &lr, &li, &rr, &ri })
             v->assign(n, 0.0f);
+        resting.assign(n / kLanes, 0);
         acc.assign((std::size_t) kMaxBlock * kLanes * 2, 0.0f);
         count = 0;
     }
@@ -70,6 +76,7 @@ public:
         const auto used = (std::ptrdiff_t) roundUp((std::size_t) count);
         for (auto* v : { &ur, &ui, &pr, &pi, &er, &ei, &lr, &li, &rr, &ri })
             std::fill(v->begin(), v->begin() + used, 0.0f); // padding lanes must stay silent
+        std::fill(resting.begin(), resting.end(), (unsigned char) 0);
         count = 0;
     }
 
@@ -80,6 +87,7 @@ public:
         if (count >= capacity())
             return false;
         const auto k = (std::size_t) count++;
+        resting[k / kLanes] = 0;
         er[k] = pr[k] = (float) pole.real();
         ei[k] = pi[k] = (float) pole.imag();
         // The amplitudes are folded into a unit phasor: u starts at 1, a carries the amplitude.
@@ -97,6 +105,7 @@ public:
     void excite(int k, std::complex<float> left, std::complex<float> right) noexcept
     {
         const auto i = (std::size_t) k;
+        resting[i / kLanes] = 0;
         // a u stays the same plus the new excitation at the current phasor: a' = a + e / u.
         const std::complex<float> u { ur[i], ui[i] };
         const float m = std::norm(u);
@@ -121,6 +130,7 @@ public:
     /// Silences every mode but keeps the poles (a shared bank waiting for its next excitation).
     void silence() noexcept
     {
+        std::fill(resting.begin(), resting.end(), (unsigned char) 0);
         for (std::size_t k = 0; k < (std::size_t) count; ++k) {
             ur[k] = 1.0f;
             ui[k] = lr[k] = li[k] = rr[k] = ri[k] = 0.0f;
@@ -168,6 +178,7 @@ public:
         const auto used = roundUp((std::size_t) count);
         for (auto* v : { &ur, &ui, &pr, &pi, &er, &ei, &lr, &li, &rr, &ri })
             std::fill(v->begin() + n, v->begin() + (std::ptrdiff_t) used, 0.0f);
+        std::fill(resting.begin() + (std::ptrdiff_t) (roundUp((std::size_t) n) / kLanes), resting.end(), (unsigned char) 0);
         count = n;
     }
 
@@ -210,6 +221,36 @@ public:
         return s;
     }
 
+    /// Lets go of what is no longer heard: a lane group whose modes together hold less than `quiet` (as energy() counts) is silent
+    /// from here on, and process() goes past it. Most of a string's modes are high ones that die within a second, while the low ones
+    /// keep the voice ringing for twenty under the pedal. A mode excited again, or added, takes its group back.
+    void rest(float quiet) noexcept
+    {
+        for (std::size_t g = 0; g * kLanes < (std::size_t) count; ++g) {
+            if (resting[g])
+                continue;
+            const std::size_t o = g * kLanes;
+            float s = 0.0f;
+            for (std::size_t k = o; k < o + kLanes; ++k)
+                s += (ur[k] * ur[k] + ui[k] * ui[k]) * (lr[k] * lr[k] + li[k] * li[k] + rr[k] * rr[k] + ri[k] * ri[k]);
+            if (s >= quiet)
+                continue;
+            std::fill(ur.begin() + (std::ptrdiff_t) o, ur.begin() + (std::ptrdiff_t) (o + kLanes), 0.0f);
+            std::fill(ui.begin() + (std::ptrdiff_t) o, ui.begin() + (std::ptrdiff_t) (o + kLanes), 0.0f);
+            resting[g] = 1;
+        }
+    }
+
+    /// The modes process() still calculates (whole lane groups, but for the last).
+    int sounding() const noexcept
+    {
+        int n = count;
+        for (std::size_t g = 0; g * kLanes < (std::size_t) count; ++g)
+            if (resting[g])
+                n -= std::min(kLanes, count - (int) (g * kLanes));
+        return n;
+    }
+
     /// Brings the phasors back to unit magnitude (folding the magnitude into the amplitudes): over a long note,
     /// float32 phasors of slow modes would otherwise go denormal long after the amplitudes would have.
     void renormalise() noexcept
@@ -230,11 +271,33 @@ public:
     /// The phasors of modes that have died out (|u| under 1e-12, -240 dB) set to zero: they would otherwise go on
     /// decaying into denormal numbers, which the CPU computes about 100 times slower. The native build flushes them
     /// in hardware (flush-to-zero); WebAssembly cannot.
-    static void flushDead(float* xr, float* xi, std::size_t n) noexcept
+    static void flushDead([[maybe_unused]] float* xr, [[maybe_unused]] float* xi, [[maybe_unused]] std::size_t n) noexcept
     {
+#if !defined(__AVX2__) // (the engine sets flush-to-zero there: looking at every phasor was 4 % of its work)
         for (std::size_t k = 0; k < n; ++k)
             if (xr[k] * xr[k] + xi[k] * xi[k] < 1e-24f)
                 xr[k] = xi[k] = 0.0f;
+#endif
+    }
+
+    /// out[s] += the sum of sample s's lanes. In pairs, not one after the other: the compiler may not change the order of a sum of
+    /// floats, and eight additions each waiting for the last took as long as sixteen modes of the bank.
+    static void addLanes(const float* acc, float* out, int n) noexcept
+    {
+        int s = 0;
+#if defined(__AVX2__)
+        for (; s + 8 <= n; s += 8) {
+            const float* a = acc + (std::size_t) s * kLanes;
+            const auto pair = [a](int i) { return _mm256_hadd_ps(_mm256_loadu_ps(a + i * kLanes), _mm256_loadu_ps(a + (i + 1) * kLanes)); };
+            const __m256 x = _mm256_hadd_ps(pair(0), pair(2)), y = _mm256_hadd_ps(pair(4), pair(6)); // four samples each, by halves
+            const __m256 sum = _mm256_add_ps(_mm256_permute2f128_ps(x, y, 0x20), _mm256_permute2f128_ps(x, y, 0x31));
+            _mm256_storeu_ps(out + s, _mm256_add_ps(_mm256_loadu_ps(out + s), sum));
+        }
+#endif
+        for (; s < n; ++s) {
+            const float* a = acc + (std::size_t) s * kLanes;
+            out[s] += ((a[0] + a[1]) + (a[2] + a[3])) + ((a[4] + a[5]) + (a[6] + a[7]));
+        }
     }
 
 private:
@@ -334,19 +397,34 @@ private:
         float* accR = acc.data() + (std::size_t) kMaxBlock * kLanes;
         std::fill(accL, accL + (std::size_t) n * kLanes, 0.0f);
         std::fill(accR, accR + (std::size_t) n * kLanes, 0.0f);
-        const std::size_t groups = roundUp((std::size_t) count) / kLanes;
-#if defined(__wasm_simd128__) && !defined(__AVX2__)
-        {
-            std::size_t g = 0;
-            for (; g + 2 <= groups; g += 2)
-                renderGroupsWasm<2>(g * kLanes, accL, accR, n);
-            for (; g < groups; ++g)
-                renderGroupsWasm<1>(g * kLanes, accL, accR, n);
+        const std::size_t all = roundUp((std::size_t) count) / kLanes;
+        for (std::size_t from = 0; from < all;) { // the runs of groups that sound
+            if (resting[from]) {
+                ++from;
+                continue;
+            }
+            std::size_t to = from + 1;
+            while (to < all && !resting[to])
+                ++to;
+            renderRun(from, to, accL, accR, n);
+            from = to;
         }
+        flushDead(ur.data(), ui.data(), all * kLanes);
+        addLanes(accL, left, n);
+        addLanes(accR, right, n);
+    }
+
+    /// The lane groups [g, groups) through n samples, into the per-lane buffers.
+    void renderRun(std::size_t g, std::size_t groups, float* accL, float* accR, int n) noexcept
+    {
+#if defined(__wasm_simd128__) && !defined(__AVX2__)
+        for (; g + 2 <= groups; g += 2)
+            renderGroupsWasm<2>(g * kLanes, accL, accR, n);
+        for (; g < groups; ++g)
+            renderGroupsWasm<1>(g * kLanes, accL, accR, n);
 #elif defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER)) // MSVC: /arch:AVX2 implies FMA
         // Each phasor update waits for the previous one (a multiply then a fused multiply-add, about 8 cycles):
         // several groups are interleaved in the sample loop so that their updates overlap.
-        std::size_t g = 0;
         if constexpr (PF_INTERLEAVE >= 4)
             for (; g + 4 <= groups; g += 4)
                 renderGroupsAvx<4>(g * kLanes, accL, accR, n);
@@ -356,7 +434,7 @@ private:
         for (; g < groups; ++g)
             renderGroupsAvx<1>(g * kLanes, accL, accR, n);
 #else
-        for (std::size_t g = 0; g < groups; ++g) {
+        for (; g < groups; ++g) {
             const std::size_t o = g * kLanes;
             float xr[kLanes], xi[kLanes], qr[kLanes], qi[kLanes], al[kLanes], bl[kLanes], ar[kLanes], br[kLanes];
             for (int j = 0; j < kLanes; ++j) {
@@ -387,21 +465,12 @@ private:
             }
         }
 #endif
-        flushDead(ur.data(), ui.data(), groups * kLanes);
-        for (int s = 0; s < n; ++s) {
-            float l = 0.0f, r = 0.0f;
-            for (int j = 0; j < kLanes; ++j) {
-                l += accL[(std::size_t) s * kLanes + j];
-                r += accR[(std::size_t) s * kLanes + j];
-            }
-            left[s] += l;
-            right[s] += r;
-        }
     }
 
     // Structure of arrays, padded to a multiple of kLanes (padding lanes have zero amplitude); er, ei: the exact
     // poles, as added.
     std::vector<float> ur, ui, pr, pi, er, ei, lr, li, rr, ri;
+    std::vector<unsigned char> resting; // per lane group: silent, not calculated (rest())
     std::vector<float> acc;
     int count = 0;
 };
@@ -506,8 +575,24 @@ public:
     {
         for (int start = 0; start < n; start += kMaxBlock) {
             const int m = std::min(kMaxBlock, n - start);
-            renderBlock(g, input != nullptr ? input + start : nullptr, left + start, right + start, m);
+            begin(m);
+            accumulate(g, input != nullptr ? input + start : nullptr, m);
+            finish(left + start, right + start, m);
         }
+    }
+
+    /// The same for many groups, whose sound goes to one place: begin(n), each group through the n samples (kMaxBlock at most), then
+    /// finish(), which adds their sum. Under the pedal every free string rings, a few lane groups each: emptying and summing the
+    /// lanes once instead of eighty times takes a third less.
+    void begin(int n) noexcept
+    {
+        std::fill(acc.begin(), acc.begin() + (std::ptrdiff_t) n * kLanes, 0.0f);
+        std::fill(acc.begin() + (std::ptrdiff_t) kMaxBlock * kLanes, acc.begin() + (std::ptrdiff_t) (kMaxBlock + n) * kLanes, 0.0f);
+    }
+    void finish(float* left, float* right, int n) noexcept
+    {
+        ModeBank::addLanes(acc.data(), left, n);
+        ModeBank::addLanes(acc.data() + (std::size_t) kMaxBlock * kLanes, right, n);
     }
 
 private:
@@ -606,12 +691,11 @@ private:
     }
 #endif
 
-    void renderBlock(int g, const float* input, float* left, float* right, int n) noexcept
+public:
+    void accumulate(int g, const float* input, int n) noexcept
     {
         float* accL = acc.data();
         float* accR = acc.data() + (std::size_t) kMaxBlock * kLanes;
-        std::fill(accL, accL + (std::size_t) n * kLanes, 0.0f);
-        std::fill(accR, accR + (std::size_t) n * kLanes, 0.0f);
         const std::size_t end = last(g);
         std::size_t o = first(g);
 #if defined(__wasm_simd128__) && !defined(__AVX2__)
@@ -620,6 +704,9 @@ private:
         for (; o + kLanes <= end; o += kLanes)
             renderLanesWasm<1>(o, input, accL, accR, n);
 #elif defined(__AVX2__) && (defined(__FMA__) || defined(_MSC_VER))
+        if constexpr (PF_INTERLEAVE >= 4)
+            for (; o + 4 * kLanes <= end; o += 4 * kLanes)
+                renderLanesAvx<4>(o, input, accL, accR, n);
         for (; o + 2 * kLanes <= end; o += 2 * kLanes)
             renderLanesAvx<2>(o, input, accL, accR, n);
         for (; o + kLanes <= end; o += kLanes)
@@ -658,17 +745,9 @@ private:
         }
 #endif
         ModeBank::flushDead(ur.data() + first(g), ui.data() + first(g), last(g) - first(g)); // (see ModeBank)
-        for (int s = 0; s < n; ++s) {
-            float l = 0.0f, r = 0.0f;
-            for (int j = 0; j < kLanes; ++j) {
-                l += accL[(std::size_t) s * kLanes + j];
-                r += accR[(std::size_t) s * kLanes + j];
-            }
-            left[s] += l;
-            right[s] += r;
-        }
     }
 
+private:
     // Structure of arrays; er, ei: the exact poles; gain: input gain per sample. Padding lanes stay silent.
     std::vector<float> ur, ui, pr, pi, er, ei, gain, lr, li, rr, ri;
     std::vector<float> acc;

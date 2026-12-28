@@ -5,6 +5,7 @@
 import create from './stage-module.js';
 
 const loading = create();
+loading.catch(() => postMessage(null)); // its program did not arrive: another is started
 onmessage = async ({ data }) => {
   const module = await loading;
   const pointer = module._malloc(Math.max(1, data.length));

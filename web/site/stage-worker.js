@@ -5,9 +5,9 @@
 // and where the music is come straight from the audio worklet, by a port of their own; the hands of a piece, a second or
 // three of reckoning, are another worker's (stage-planner.js).
 //
-// A picture shows what is heard as it is seen. The worklet says at which moment (Date.now) it made which frame of the sound;
-// from many of those comes the frame made now, and from the output's latency, which the page knows, the one heard.
+// A picture shows what is heard as it is seen: stage-clock.js says which frame of the sound that is.
 import create from './stage-module.js';
+import { HeardClock } from './stage-clock.js';
 
 /**
  * What is given up in turn when the card does not follow: first the hands of flesh are made of a quarter of their triangles, which
@@ -17,8 +17,8 @@ const STEPS = [{ fine: 1, light: false }, { fine: 1, light: true }, { fine: 0.8,
 const TOO_SLOW = 24; // ms from a picture to the next, on the average of a second
 
 let module, gl, canvas, timer, planner;
-let rate = 44100, latency = 0;
-let anchor = null;        // the moment, in ms, that the sound's frame 0 was made at, smoothed
+let asked = null;         // the last notes whose hands were wanted
+let clock = new HeardClock();
 let size = { width: 0, height: 0 }, step = 0, slow = 0, settled = false;
 let best = { each: Infinity, step: 0, vain: 0 }; // the step that last made it better, how long a picture took there, how many since
 const chosen = {};        // the look, as the page set it
@@ -48,10 +48,7 @@ function withBytes(bytes, use) {
 
 /** From the audio worklet: { frame, at, song, speed, playing, events: [frame, status, data1, data2, ...] }. */
 function fromSound(data) {
-  const made = data.at - (data.frame / rate) * 1000;
-  // The blocks come by several at once, and the clock is a whole number of ms: followed slowly, unless it is another one.
-  if (anchor === null || Math.abs(made - anchor) > 250) anchor = made;
-  else anchor += 0.03 * (made - anchor);
+  clock.fromWorklet(data.frame, data.at);
   if (data.events?.length)
     withBytes(new Uint8Array(Float64Array.from(data.events).buffer), (pointer) => module._pfs_events(pointer, data.events.length / 4));
   if (data.song !== undefined) module._pfs_transport(data.frame, data.song, data.speed, data.playing ? 1 : 0);
@@ -64,7 +61,8 @@ function askForHands() {
   const from = module._pfs_asked();
   const notes = module.HEAPU8.slice(from, from + length);
   module._pfs_asked_taken();
-  planner.postMessage(notes, [notes.buffer]);
+  asked = notes;
+  planner.postMessage(notes);
 }
 
 /** A side of the picture, even, as fine as the card can follow. */
@@ -82,8 +80,8 @@ function draw(now) {
   last = now;
   const began = performance.now();
   const at = performance.timeOrigin + now;
-  const frame = anchor === null ? ((at - begun) / 1000) * rate : Math.max(0, ((at - anchor) / 1000 - latency) * rate);
-  heard = { at, seconds: frame / rate }; // (what is taken to be heard, and when: a test compares it with the browser's own clock)
+  const frame = clock.frameAt(at) ?? ((at - begun) / 1000) * clock.rate;
+  heard = { at, seconds: frame / clock.rate }; // (what is taken to be heard, and when: a test compares it with the browser's own clock)
   const query = timer && timings.length < 6 ? gl.createQuery() : null;
   if (query) gl.beginQuery(timer.TIME_ELAPSED_EXT, query);
   const said = module._pfs_draw(frame, Math.min(since, 0.25), (at / 1000) % 3600, width, height);
@@ -149,6 +147,20 @@ function pace(ms) {
     longest: seen.longest, late: seen.late, width: canvas.width, height: canvas.height, light: STEPS[step].light, heard });
 }
 
+/** Who reckons the hands. When its files do not arrive (the network was cut), it is tried again, and asked again. */
+function startPlanner(tries) {
+  planner = new Worker(new URL('stage-planner.js', import.meta.url), { type: 'module' });
+  const again = () => {
+    planner.terminate();
+    if (tries > 0) setTimeout(() => {
+      startPlanner(tries - 1);
+      if (asked) planner.postMessage(asked);
+    }, 2000);
+  };
+  planner.onmessage = ({ data: plan }) => plan ? withBytes(plan, (pointer, length) => module._pfs_planned(pointer, length)) : again();
+  planner.onerror = again;
+}
+
 async function start(data) {
   canvas = data.canvas;
   size = { width: data.width, height: data.height };
@@ -158,15 +170,18 @@ async function start(data) {
   timer = data.measure ? gl.getExtension('EXT_disjoint_timer_query_webgl2') : null;
   const named = gl.getExtension('WEBGL_debug_renderer_info');
   const before = performance.now();
-  module = await create();
+  canvas.addEventListener('webglcontextlost', () => { // (the card was reset, or another program needed it all)
+    running = false;
+    postMessage({ type: 'state', state: 'wrong', message: 'the graphics card took its memory back', again: true });
+  });
+  module = await create().catch((e) => { throw Object.assign(new Error('its program did not load'), { cause: e, again: true }); });
   const loaded = performance.now();
   const context = module.GL.registerContext(gl, { majorVersion: 2, minorVersion: 0, enableExtensionsByDefault: true });
   module.GL.makeContextCurrent(context);
   if (module._pfs_ask() !== 0) throw new Error(error());
   for (const [name, value] of Object.entries(data.look ?? {})) set(name, value);
   Object.assign(chosen, data.look);
-  planner = new Worker(new URL('stage-planner.js', import.meta.url), { type: 'module' });
-  planner.onmessage = ({ data: plan }) => withBytes(plan, (pointer, length) => module._pfs_planned(pointer, length));
+  startPlanner(3);
   while (!module._pfs_arrived()) await pause(20); // (asked for the result sooner, the browser would hold every page until it is there)
   if (module._pfs_start() !== 0) throw new Error(error());
   postMessage({ type: 'started', module: loaded - before, shaders: performance.now() - loaded, card: gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER) });
@@ -179,7 +194,7 @@ let starting = null;
 onmessage = async ({ data }) => {
   if (data.type === 'start') {
     starting = start(data).then(() => true, (e) => {
-      postMessage({ type: 'state', state: 'wrong', message: e.message });
+      postMessage({ type: 'state', state: 'wrong', message: e.message, again: e.again === true });
       return false;
     });
     return;
@@ -187,12 +202,12 @@ onmessage = async ({ data }) => {
   if (!(await starting)) return;
   switch (data.type) {
     case 'sound': // the audio worklet's port, and its rate
-      rate = data.rate;
-      anchor = null;
-      module._pfs_rate(rate);
+      clock = Object.assign(new HeardClock(data.rate), { latency: clock.latency });
+      module._pfs_rate(data.rate);
       data.port.onmessage = ({ data: d }) => fromSound(d);
       break;
-    case 'latency': latency = data.seconds; break;
+    case 'latency': clock.latency = data.seconds; break;
+    case 'heard': clock.fromBrowser(data.origin, performance.timeOrigin + performance.now()); break;
     case 'size':
       size = { width: data.width, height: data.height };
       afresh();

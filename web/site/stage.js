@@ -24,7 +24,8 @@ export class Stage {
     place.replaceChildren(this.canvas);
     this.worker = new Worker('stage-worker.js', { type: 'module' });
     this.worker.onmessage = ({ data }) => on(data);
-    this.worker.onerror = (e) => on({ type: 'state', state: 'wrong', message: e.message || 'its program did not load' });
+    // (without a message, it is the worker's own files that did not arrive)
+    this.worker.onerror = (e) => on({ type: 'state', state: 'wrong', message: e.message || 'its program did not load', again: !e.message });
     const canvas = this.canvas.transferControlToOffscreen();
     this.worker.postMessage({ type: 'start', canvas, ...this.size(), look, measure: true }, [canvas]);
     this.watching = new ResizeObserver(() => this.worker.postMessage({ type: 'size', ...this.size() }));
@@ -47,6 +48,12 @@ export class Stage {
   }
 
   setLatency(seconds) { this.worker.postMessage({ type: 'latency', seconds }); }
+
+  /** What the browser says of its output (AudioContext.getOutputTimestamp), a few times a second: the picture keeps to it. */
+  hear({ contextTime, performanceTime } = {}) {
+    if (contextTime > 0 && performanceTime > 0)
+      this.worker.postMessage({ type: 'heard', origin: performance.timeOrigin + performanceTime - 1000 * contextTime });
+  }
 
   /** The page's commands to the sound, of which it takes what changes the music to come. */
   follow(command) {

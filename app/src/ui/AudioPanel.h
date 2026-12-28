@@ -18,6 +18,8 @@ public:
     ~AudioPanel() override;
 
     juce::String mirrorSummary() const; // for the dashboard
+    /// "Engine at 44.1 or 48 kHz", chosen for the user (saved): the machine does not follow at the device's rate.
+    void engineBelowDevice() { rateChoice.setSelectedId(1, juce::sendNotificationSync); }
     void paint(juce::Graphics&) override;
     void resized() override;
 

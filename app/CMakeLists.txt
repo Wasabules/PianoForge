@@ -253,3 +253,5 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 else()
     add_test(NAME application_parts COMMAND PianoForgeApp --parts-check)
 endif()
+# An audio thread that cannot follow leaves the program alive (skipped where no realtime thread is to be had, CI's machines).
+add_test(NAME application_overload COMMAND PianoForgeApp --overload-check)

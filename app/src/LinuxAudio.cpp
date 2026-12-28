@@ -5,7 +5,10 @@
 #if defined(__linux__)
 
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <cmath>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <type_traits>
@@ -17,6 +20,7 @@
 #include <sched.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace pf::app::linuxaudio {
@@ -300,6 +304,61 @@ Scheduling makeRealtime(std::int64_t tid)
     return viaRtkit(tid);
 }
 
+void Breath::wait() noexcept
+{
+    const timespec little { 0, 20'000 };
+    clock_nanosleep(CLOCK_MONOTONIC, 0, &little, nullptr);
+}
+
+namespace {
+
+std::atomic<std::int64_t> watched { 0 }; // the audio thread
+std::atomic<int> warned { 0 };
+static_assert(std::atomic<std::int64_t>::is_always_lock_free);
+
+/// SIGXCPU: a realtime thread has calculated for half of what it may. System calls and atomics only: it may be anywhere.
+void overran(int)
+{
+    const int before = errno;
+    const auto normal = [](long tid) {
+        const int policy = (int) syscall(SYS_sched_getscheduler, tid);
+        if (policy < 0 || ((policy & ~SCHED_RESET_ON_FORK) != SCHED_FIFO && (policy & ~SCHED_RESET_ON_FORK) != SCHED_RR))
+            return false;
+        const sched_param none {};
+        return syscall(SYS_sched_setscheduler, tid, SCHED_OTHER | (policy & SCHED_RESET_ON_FORK), &none) == 0; // (rtkit's flag: to drop it is refused)
+    };
+    // The kernel gives the signal to the thread at fault when it can; else it is the audio thread's.
+    if (!normal(syscall(SYS_gettid)))
+        normal((long) watched.load());
+    // The kernel has put its next warning a second further, past the limit that kills: watchOver() brings it back, later, for what the
+    // thread has worked stays counted until it waits, and the warning would come again at every tick.
+    warned.fetch_add(1);
+    errno = before;
+}
+
+} // namespace
+
+void watchOver(std::int64_t tid)
+{
+    rlimit rt {};
+    if (getrlimit(RLIMIT_RTTIME, &rt) != 0 || rt.rlim_max == RLIM_INFINITY) // (the user's own realtime limit, without rtkit: nothing kills)
+        return;
+    const rlim_t half = rt.rlim_max / 2;
+    watched = tid;
+    static const bool installed = [] {
+        struct sigaction action {};
+        action.sa_handler = overran;
+        action.sa_flags = SA_RESTART;
+        return sigaction(SIGXCPU, &action, nullptr) == 0;
+    }();
+    if (installed && rt.rlim_cur != half) {
+        rt.rlim_cur = half;
+        setrlimit(RLIMIT_RTTIME, &rt);
+    }
+}
+
+int overruns() noexcept { return warned.load(std::memory_order_relaxed); }
+
 } // namespace pf::app::linuxaudio
 
 #else
@@ -321,6 +380,9 @@ PipeWireClock pipewireClock() { return {}; }
 std::int64_t threadId() noexcept { return 0; }
 Scheduling scheduling(std::int64_t) { return {}; }
 Scheduling makeRealtime(std::int64_t) { return {}; }
+void Breath::wait() noexcept {}
+void watchOver(std::int64_t) {}
+int overruns() noexcept { return 0; }
 
 } // namespace pf::app::linuxaudio
 

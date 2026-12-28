@@ -764,4 +764,60 @@ int runCheckUpdate(const juce::StringArray& arguments)
     return code;
 }
 
+int runOverloadCheck(const juce::StringArray&)
+{
+#if JUCE_LINUX
+    // A thread as the audio's, made realtime as the interface makes it, first given blocks that each take twice as long as they last, then
+    // one that takes 150 ms alone. Without what holds the limit off, the kernel ends this program in the first quarter of a second.
+    std::atomic<std::int64_t> tid { 0 };
+    std::atomic<int> phase { 0 };
+    std::atomic<bool> normal { false };
+    const auto work = [](double seconds) {
+        const double until = juce::Time::getMillisecondCounterHiRes() + 1000.0 * seconds;
+        while (juce::Time::getMillisecondCounterHiRes() < until) {
+        }
+    };
+    std::thread audio([&] {
+        tid = linuxaudio::threadId();
+        while (phase == 0)
+            juce::Thread::sleep(1);
+        if (phase == 1) {
+            linuxaudio::Breath breath;
+            constexpr double block = 256.0 / 192000.0;
+            for (double worked = 0.0; worked < 1.0; worked += 2.0 * block) {
+                work(2.0 * block);
+                breath.after(2.0 * block, 0.0, block);
+            }
+            phase = 2;
+            work(0.150);
+            normal = !linuxaudio::scheduling(tid).realtime;
+        }
+    });
+    while (tid == 0)
+        juce::Thread::sleep(1);
+    const auto made = linuxaudio::makeRealtime(tid);
+    linuxaudio::watchOver(tid);
+    std::printf("%s\n", made.how.c_str());
+    if (!made.realtime) { // (a container, a system without rtkit)
+        phase = 9;
+        audio.join();
+        std::printf("skipped: no realtime thread is to be had here\n");
+        return 0;
+    }
+    phase = 1;
+    while (phase == 1)
+        juce::Thread::sleep(5);
+    const int during = linuxaudio::overruns();
+    audio.join();
+    const bool held = during == 0, caught = linuxaudio::overruns() == 1 && normal;
+    std::printf("[%s]  a second of blocks that cannot be made in time: the program lives, its audio thread still realtime\n", held ? "PASS" : "FAIL");
+    std::printf("[%s]  a block of 150 ms alone: the thread was given a normal priority (%d warnings, %s)\n", caught ? "PASS" : "FAIL",
+                linuxaudio::overruns() - during, normal ? "normal since" : "still realtime");
+    return (held ? 0 : 1) + (caught ? 0 : 1);
+#else
+    std::printf("skipped: only Linux ends a program for this\n");
+    return 0;
+#endif
+}
+
 } // namespace pf::app

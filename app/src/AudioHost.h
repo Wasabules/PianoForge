@@ -188,7 +188,7 @@ public:
         upsampleR.prepare(k);
         carry = 0;
         samplesElapsed = 0;
-        lastCallbackTicks = 0;
+        lastCallbackTicks = lastEndTicks = 0;
         load.blockSeconds = blockSize / std::max(sampleRate, 1.0);
         device = sampleRate;
         recordingRate = rate;
@@ -461,6 +461,8 @@ private:
         const double rate = device.load(std::memory_order_relaxed);
         const double block = n / std::max(rate, 1.0);
         const auto used = (float) ((double) (endTicks - startTicks) * tick / block);
+        breath.after((double) (endTicks - startTicks) * tick, lastEndTicks != 0 ? (double) (startTicks - lastEndTicks) * tick : block, block);
+        lastEndTicks = endTicks;
         load.last.store(used, std::memory_order_relaxed);
         if (used > load.peak.load(std::memory_order_relaxed))
             load.peak.store(used, std::memory_order_relaxed);
@@ -549,7 +551,8 @@ private:
     std::int64_t samplesElapsed = 0; // audio thread
     std::atomic<double> callbackSeconds { 0.0 };     // the last callback's start (positionAt)
     std::atomic<std::int64_t> callbackElapsed { 0 }; // and the session position then
-    std::int64_t lastCallbackTicks = 0; // audio thread
+    std::int64_t lastCallbackTicks = 0, lastEndTicks = 0; // audio thread
+    linuxaudio::Breath breath; // likewise: Linux kills a program whose realtime thread never waits
     std::atomic<double> gapAllowance { 0.0 }; // Linux: the longest gap between callbacks the device's buffer covers, s
     bool lastWasLate = false;           // audio thread
     std::atomic<double> recordingRate { 0.0 }, device { 0.0 };

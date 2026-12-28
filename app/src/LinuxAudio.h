@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -79,5 +80,39 @@ Scheduling scheduling(std::int64_t tid);
 /// maximum (200 ms of CPU without blocking, as PipeWire's clients do; an audio thread blocks at every block). A
 /// thread already realtime (JACK's, PipeWire's) is left as it is.
 Scheduling makeRealtime(std::int64_t tid);
+
+/// What that limit does when the audio cannot follow: a realtime thread that calculates for 200 ms without once waiting is
+/// not warned, its program is killed at once (SIGKILL: no message, no trace in the journal). Blocks that take longer than
+/// they last come one after the other with no wait between them, so a hard passage at 192 kHz in blocks of 256 closed
+/// PianoForge in ten seconds. Two things hold it off. The audio thread waits 20 us of its own once it has worked 40 ms
+/// without having had to (`Breath`): the kernel counts from the last wait. And were one block alone to take that long, half
+/// the limit sends a signal, on which the thread goes back to a normal priority, that no limit holds (`watchOver`).
+class Breath {
+public:
+    /// Audio thread, after each callback: how long it took, how long the thread had been left before it, how long a block lasts
+    /// (seconds).
+    void after(double worked, double idle, double block) noexcept
+    {
+        if (idle > std::max(0.00025, 0.3 * block)) // it waited for the device (less may be the device's own work)
+            since = 0.0;
+        since += worked;
+        if (since > kMost) {
+            wait();
+            since = 0.0;
+        }
+    }
+
+    static constexpr double kMost = 0.040;
+
+private:
+    static void wait() noexcept;
+    double since = 0.0; // what was worked since the thread last waited
+};
+
+/// Message thread, often (PipeWire sets the limit again when it opens a device): the net under `tid`, the audio thread, once it is
+/// realtime.
+void watchOver(std::int64_t tid);
+/// How many times the net was needed: the audio thread has a normal priority since, until makeRealtime() is called again.
+int overruns() noexcept;
 
 } // namespace pf::app::linuxaudio

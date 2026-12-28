@@ -1540,8 +1540,8 @@ $('start').addEventListener('click', async () => {
 // The output latency, read once the sound runs, outside the engine's messages. Firefox's outputLatency waits on its
 // audio thread: read as the engine says "ready" (the thread still starting it), it froze the page for good (Firefox
 // 161, reproduced). Firefox's is therefore not read; its base latency only.
+const firefox = /firefox/i.test(navigator.userAgent);
 function showLatency() {
-  const firefox = /firefox/i.test(navigator.userAgent);
   const say = () => {
     if (!context || context.state !== 'running') return;
     const latency = (context.baseLatency || 0) + (firefox ? 0 : context.outputLatency || 0);
@@ -1553,6 +1553,8 @@ function showLatency() {
   $('latencyLine').textContent = 'Output latency: measured once the sound runs';
   setTimeout(say, 1500);
 }
+// The 3D piano's picture follows what the browser says it plays (Firefox's word may wait on its audio thread too: not asked).
+if (!firefox) setInterval(() => { if (stage && context?.state === 'running') stage.hear(context.getOutputTimestamp?.()); }, 250);
 
 function received(data) {
   switch (data.type) {
@@ -1652,11 +1654,34 @@ function received(data) {
 // ---- The piano in 3D (stage.js): over the keyboard, when it is asked for ----
 function stageLook() { return { mood: Number($('stageMood').value), ...HANDS[Number($('stageHands').value)].look, smoothing: 1 }; }
 
+const STAGE_WAITS = [1, 3, 8, 20]; // seconds before each new try, when its files did not arrive
+let stageTries = 0, stageRetry = 0;
+
+function hideStage() {
+  clearTimeout(stageRetry);
+  stageRetry = 0;
+  stage?.close();
+  stage = null;
+}
+
+/** Its files did not arrive, or the card let it go: from the start again, by itself some times, then when one asks. */
+function stageAgain(why) {
+  hideStage();
+  const wait = STAGE_WAITS[stageTries++];
+  $('stageStatus').textContent = `It cannot be shown: ${why}. ` + (wait ? `Trying again in ${wait} s...` : 'Click to try again.');
+  $('stageShow').textContent = 'Try again';
+  $('stageFull').disabled = true;
+  if (wait) stageRetry = setTimeout(showStage, 1000 * wait);
+}
+addEventListener('online', () => { if (stageRetry) showStage(); }); // (the network is back: no need to wait)
+
 function showStage() {
   const view = $('stageView');
+  clearTimeout(stageRetry);
+  stageRetry = 0;
   if (stage) {
-    stage.close();
-    stage = null;
+    hideStage();
+    stageTries = 0;
   } else {
     view.hidden = false;
     stage = new Stage(view, stageLook(), stageSaid);
@@ -1679,10 +1704,13 @@ function showStage() {
 
 function stageSaid(data) {
   if (data.type === 'started') $('stageStatus').title = data.card;
+  else if (data.type === 'state' && data.state === 'wrong' && data.again) stageAgain(data.message);
   else if (data.type === 'state')
     $('stageStatus').textContent = data.state === 'wrong' ? 'It cannot be shown: ' + data.message : data.state === 'preparing' ? 'Preparing the mood...' : '';
-  else if (data.type === 'pace')
+  else if (data.type === 'pace') {
+    stageTries = 0; // (it is drawn: another cut starts from the first wait)
     $('stageStatus').textContent = `${data.perSecond.toFixed(0)} pictures a second, ${data.width} x ${data.height}`;
+  }
 }
 
 function buildStage() {

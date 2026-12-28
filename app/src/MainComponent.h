@@ -357,7 +357,8 @@ private:
     // Linux: the audio thread made realtime (each new one: a device opened again starts another), and how; PipeWire's
     // clock (read at start and when the device changes).
     std::int64_t realtimeThread = 0;
-    int realtimeTries = 0;
+    int realtimeTries = 0, audioOverruns = 0;
+    bool overloadTold = false; // that the sound does not keep up: once is enough
     double nextRealtimeTry = 0.0;
     linuxaudio::Scheduling audioScheduling;
     linuxaudio::PipeWireClock pipewire;

@@ -108,7 +108,7 @@ int serve(const std::string& card)
     // A smoothing the card cannot follow is given up for the lightest, until it is chosen again or the picture's size changes.
     float asked = -1.0f, granted = 0.0f, busy = 0.0f;
     std::uint32_t askedWidth = 0, askedHeight = 0;
-    int measured = 0;
+    int measured = 0, heavy = 0; // (heavy: how many in a row took three times what there is)
 
     using namespace std::chrono_literals;
     for (;;) {
@@ -149,7 +149,7 @@ int serve(const std::string& card)
             asked = granted = look.smoothing;
             askedWidth = request.width;
             askedHeight = request.height;
-            measured = 0;
+            measured = heavy = 0;
             busy = 0.0f;
         }
         if (!renderer.resize((int) request.width, (int) request.height, granted, error)) {
@@ -191,11 +191,17 @@ int serve(const std::string& card)
         renderer.request();
         if (std::uint8_t* pixels = channel.begin(request.width, request.height); pixels != nullptr && renderer.fetch(pixels, true))
             channel.publish(request.feedFrame);
+        const float most = std::max(14.0f, (float) (interval * 900.0)); // ms of the card's time a picture may take
         if (++measured > 30) { // (past the first pictures, which wait for the shaders)
             busy += (busy == 0.0f ? 1.0f : 0.01f) * ((float) renderer.cardMs() - busy);
-            if (measured > 300 && granted > 1.0f && busy > std::max(14.0f, (float) (interval * 900.0)))
+            if (measured > 300 && granted > 1.0f && busy > most)
                 granted = 1.0f;
         }
+        // Far beyond the card, the three hundred pictures of a fair judgement would take over a minute (265 ms each were seen, with every
+        // point drawn eight times), and the whole desktop waits for that card: a few are enough.
+        heavy = (float) renderer.cardMs() > 3.0f * most ? heavy + 1 : 0;
+        if (heavy >= 8 && granted > 1.0f)
+            granted = 1.0f;
         const float took = (float) ((double) (pf::feedClockNs() - now) * 1e-6);
         ms += (ms == 0.0f ? 1.0f : 0.05f) * (took - ms);
     }

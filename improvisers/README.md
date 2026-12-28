@@ -8,11 +8,12 @@ PianoForge lists the folders it finds, so an engine is added, replaced or remove
 | Engine | What it is | Follows | Needs | Licence of the model |
 |---|---|---|---|---|
 | `aria` | 659 M parameters, trained on 60 000 h of piano; it needs a start | variety | an NVIDIA card, 3 GB free on it; 2.6 GB to download | Apache-2.0 |
-| `musicar-piano` | 107 M parameters, the fastest on a graphics card; no ending of its own | notes, loudness, variety | 0.2 GB to download | CC BY-NC-SA 4.0: not for commercial use; its code has no licence |
+| `musicar-piano` | musicAR-S, 108 M parameters, the fastest on a graphics card; no ending of its own | notes, loudness, variety | 0.2 GB to download | CC BY-NC-SA 4.0: not for commercial use |
+| `musicar-large` | musicAR-L, 464 M parameters, the same author's: closer to how a piano piece goes on | notes, loudness, variety | an NVIDIA card, 2 GB free on it; 0.9 GB to download | CC BY-NC-SA 4.0: not for commercial use |
 | `rwkv7-piano` | 93 M parameters, follows its settings closely, runs on the processor | notes, loudness, variety | 0.4 GB to download | CC BY-NC-SA 4.0: not for commercial use |
 | `broken-chords` | a few rules, no model; the example to copy | notes, loudness, variety | nothing | AGPL-3.0-or-later |
 
-The three models also need PyTorch, which they share: some 3 GB to download with an NVIDIA card, much less without. Only
+The four models also need PyTorch, which they share: some 3 GB to download with an NVIDIA card, much less without. Only
 the adapters are in this repository. The models and their code come from their authors, when someone installs them.
 
 ## Installing, trying, removing

@@ -25,7 +25,7 @@ class Descriptions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as data:
             found, problems = manage.engines(Path(data))
         self.assertEqual(problems, [])
-        self.assertLessEqual({"aria", "broken-chords", "musicar-piano", "rwkv7-piano"}, set(found))
+        self.assertLessEqual({"aria", "broken-chords", "musicar-large", "musicar-piano", "rwkv7-piano"}, set(found))
         for m in found.values():
             self.assertEqual(m["id"], m["folder"].name)
             self.assertTrue(m["license"]["name"])
