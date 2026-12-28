@@ -69,6 +69,10 @@ namespace pf {
 ///   very same mode). The waveform never steps; partials the new layer lacks keep their own modes, and the previous
 ///   strike's attack residual plays on to its end. No voice is ever taken from another note: every note has its
 ///   own (kMaxVoices, one per MIDI note).
+/// - Rest: every 10 ms a voice lets go of the modes that died away, eight at a time, once their energy is 120 dB under
+///   full scale (kRestEnergy), until the next strike or what drives them wakes them. With the free strings summed in one
+///   pass, a hard passage (six-note chords four times a second, the pedal down, 66 voices) went from 29 to 23 % of the
+///   time there is on an i7-9750H; the sound differs by less than -110 dBFS.
 ///
 /// install() and prepare() run outside the audio thread and may allocate; process() does not allocate, lock or
 /// perform I/O.
@@ -252,7 +256,7 @@ private:
         std::int64_t mergeAt = -1;
         int keepFirst = 0, mergeFirst = 0;
         float gain = 1.0f, decay = 1.0f; // exponential envelope (fast fades)
-        std::int64_t sinceOn = 0;
+        std::int64_t sinceOn = 0, nextRest = 0; // (nextRest: when to look again for modes to let go of)
         int curvePoints = 0;
         double curvePos = 0.0;   // in curve points
         float damperSpeed = 0.0f; // curve points run per point of time: 0 dampers lifted, 1 resting

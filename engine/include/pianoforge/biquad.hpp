@@ -30,6 +30,26 @@ struct Biquad {
         s2[channel] = z2;
     }
 
+    /// Both channels at once: each sample waits for the one before in its own channel only, so that two cost what one does.
+    void process(float* left, float* right, int n) noexcept
+    {
+        float l1 = s1[0], l2 = s2[0], r1 = s1[1], r2 = s2[1];
+        for (int k = 0; k < n; ++k) {
+            const float inL = left[k], inR = right[k];
+            const float outL = b0 * inL + l1, outR = b0 * inR + r1;
+            l1 = b1 * inL - a1 * outL + l2;
+            r1 = b1 * inR - a1 * outR + r2;
+            l2 = b2 * inL - a2 * outL;
+            r2 = b2 * inR - a2 * outR;
+            left[k] = outL;
+            right[k] = outR;
+        }
+        s1[0] = l1;
+        s2[0] = l2;
+        s1[1] = r1;
+        s2[1] = r2;
+    }
+
     /// The coefficients of another filter, the state kept (a control moved while sound goes through).
     void take(const Biquad& o) noexcept
     {
