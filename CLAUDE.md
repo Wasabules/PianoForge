@@ -21,7 +21,7 @@ cmake --build --preset linux-release --target modal_engine_test   # one target
 ctest --preset linux-release                               # all C++ tests
 ctest --preset linux-release -R modal_engine               # one test (names: velocity_curve, mode_bank, modal_engine,
                                                            # room, sequence, upsampler, limiter, tone, piano_gestures,
-                                                           # audio_feed, stream_look, stage_mood, application_moods, application_parts, application_overload, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_program, stage_film (needs FFmpeg, else it skips),
+                                                           # audio_feed, stream_look, stage_mood, application_moods, application_parts, application_overload, plugin_host, plugin_host_lv2, stage_scene, stage_hands, stage_flat, stage_program, stage_film (needs FFmpeg, else it skips),
                                                            # obs_overlay, obs_eye, obs_plugin)
 xvfb-run -a ctest --preset linux-release                   # headless Linux: plugin_host needs a display
 build/linux-gcc/app/PianoForgeApp_artefacts/Release/PianoForge
@@ -49,7 +49,7 @@ App headless modes (see `app/src/Main.cpp`): `--selftest <corpus pass folder> <r
 `--render in.mid out.wav <corpus pass folder> [--engine modal]`, `--check-update <address> <report>`, `--list-audio`,
 `--midi-monitor`, `--moods-check` (the moods' library alone: a ctest), `--parts-check` (what is installed with it, found: a ctest, and
 how each package is tried), `--overload-check` (Linux: an audio thread that cannot keep up does not get the program killed, a ctest), `--ui-snapshots`, `--mirror-check`, `<piece.mid> --window-snapshot <file.png> [seconds] [--window-size
-WxH] [--stage [--customise]] [--video out.mp4]` (the main window, or the 3D piano's, perhaps with the mood's editor open, or "Make a video" making that file as the settings say, with the piece playing silently: README's docs/images; run with a scratch HOME and
+WxH] [--stage [--customise] | --flat] [--video out.mp4]` (the main window, or the 3D piano's, perhaps with the mood's editor open, or the 2D one's, or "Make a video" making that file as the settings say, with the piece playing silently: README's docs/images; run with a scratch HOME and
 `PIANOFORGE_AUDIO_FEED` set so that the real settings and the OBS feed stay untouched).
 
 Python tools (three editable packages, one venv at the repo root, Python ≥ 3.11):
@@ -198,6 +198,10 @@ setting usually has to be mirrored in several places:
   bundled nor linked: a program run without a shell (`child.cpp`), found or said to be missing, its encoders tried in turn
   (`--film-tools`). A video behind the piano (`video.cpp`, the place `kVideo`) is read by it too, at `Look::music` when it follows the
   piece, else at `Look::clock`; only files, no address (`PF_ONLY_THIS_FILE`), and never in a mood that is sent.
+  The 2D piano is the same program too (`--serve --flat`, `serve_flat.cpp`, on the channel `StageChannel::kFlat`; `flat.cpp` its OpenGL):
+  the OBS plugin's keyboard, whose drawing the two share (`obs/src/keyboard_picture.cpp`, on a `Canvas`; the shader, OBS's `.effect`, put
+  into GLSL as it is loaded). So a change to it is seen in both; its settings are the stream look's (`stream_look.hpp`). In the
+  application: `FlatPiano.h`, `ui/FlatPanel.cpp`. To look at it: `pianoforge-stage --midi piece.mid --flat tiles --look "lanes=60" --raw -`.
 - `plugin/` — `EngineRunner.h` is the plugin's copy of that chain (any block size, reports upsampler latency);
   settings are exposed as automatable parameters in `PluginProcessor.cpp`. It reads the application's settings file
   (to find its corpus): both get its location from `app/src/SettingsLocation.h`. VST3 everywhere, AU on macOS, LV2 on

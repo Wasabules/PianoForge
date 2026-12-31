@@ -88,7 +88,7 @@ headless browser.
 | `docs/` | Building a profile from a sample bank: the tool, the method, the checks. |
 | `studies/` | Standalone computations and spikes behind design decisions (resonator precision, CPU budget, resynthesis). |
 | `plugin/` | The VST3 instrument (JUCE): the same engine, room, headphones, output tone and limiter in a host. |
-| `stage/` | The 3D piano (`pianoforge-stage`, C++ and OpenGL 4.1, no framework): glass notes falling to a lacquered keyboard, their light and reflections; a program of its own on the strongest graphics card, whose pictures go to the application's window and to OBS. |
+| `stage/` | The 3D piano (`pianoforge-stage`, C++ and OpenGL 4.1, no framework): glass notes falling to a lacquered keyboard, their light and reflections; a program of its own on the strongest graphics card, whose pictures go to the application's window and to OBS. The 2D piano's too, with the OBS plugin's own drawing. |
 | `moods/` | The gallery of moods for the 3D piano: those that people made, with the guide to make one and to share it. |
 | `obs/` | OBS Studio plugin: the PianoForge sound (on speakers, as heard or dry, its own level), keyboard (lit keys and pedals, rounded notes, lights and sparkles, with the sound), 3D piano and text sources, and chapter markers in OBS's recordings; fed by the application through shared memory. |
 | `improvisers/` | The autopilot's engines (Player > Autopilot): their adapters, their installer and the protocol, for adding others. |
@@ -291,11 +291,20 @@ pause the MIDI file (A0 twice), and in OBS through the plugin: start or stop the
 stream, add a chapter marker, change scene; and the 3D piano's next mood (A#0 twice) or the one before (B0 twice). The on-screen keyboard marks the gestures' keys (a dot, two for a key
 struck twice); the mouse over one says what it does.
 
-Audio > Stream look (OBS keyboard): the look of the OBS plugin's keyboard, set here as in OBS's properties, in tabs
+Audio > Stream look (OBS keyboard, 2D piano): the look of the OBS plugin's keyboard, set here as in OBS's properties, in tabs
 (keyboard, colours, notes, lights, sparkles, velocity, powerful chords) with the styles and a way back to the defaults,
 and its preview as OBS renders it (while OBS runs with the plugin). Each side follows the other: an edit here reaches
 every keyboard synchronised in OBS, one there comes here, the newest wins; a look set while OBS is closed reaches it
 when it starts.
+
+Audio > 2D piano (Ctrl+Shift+B): that same keyboard in a window of PianoForge's, without OBS: the same drawing, the same look, in the
+room the window gives it, wide or upright, or on the whole screen (F11, or a double click). *Falling*, the notes of the MIDI file
+or of the autopilot come down to their keys before they are heard, in the hand's colour; what you play yourself still rises, over
+them. *Notes of*: light, the rounded bars that glow, or tiles, plain blocks all of one kind, with a little relief. *Lanes* draws a dark
+sheet over the keys, with a lane for each and a line between the octaves. The style *Tiles* is all of that at once, the look of the videos
+people learn a piece from. These are settings of the stream look: the OBS keyboard has them too.
+
+![The 2D piano, in tiles](docs/images/piano-2d.jpg)
 
 Audio > 3D piano (Ctrl+B): the piano as the tutorial videos show it. The notes of the MIDI file open in the player, or
 of the autopilot, fall as bars of glass with a light in them, to the keys they play, over a keyboard of ivory and
@@ -325,6 +334,8 @@ its high clouds), festival (paper lanterns along a river, and fireworks), comet 
 And one is as plain as can be, for who wants to read the notes and nothing else: tiles, solid blocks of one colour that fall
 down a lane for each key, those of the black keys narrower and deeper, a line between two octaves, a shadow under each block for
 all depth. No place, no waves, a few sparks at the strike (*Sparkles*, in the stream look, takes them away).
+
+![Tiles, with the hands](docs/images/stage-tiles.jpg)
 
 These places are not pictures behind the piano: each has its depth, seen from an eye that moves a little, so that what is
 near slides over what is far, and the water, the ice or the wet street mirror the rest. Things live there by themselves, never

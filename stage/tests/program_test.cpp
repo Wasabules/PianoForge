@@ -472,6 +472,32 @@ int main(int argc, char** argv)
         std::printf("%d dark points over the camera\n", dark);
         check(got == over.size() && dark == 0, "transparent, nothing darkens what is behind");
     }
+    // The 2D piano, the same way: its tiles come down to their keys, blue and green; and over nothing when asked.
+    if (argc > 2) {
+        std::vector<std::uint8_t> flat(1280u * 720u * 4u);
+        const auto draw = [&](const std::string& options) {
+            const std::string its = std::string("'") + argv[1] + "' --midi '" + argv[2] + "' --size 1280x720 --from 40 --seconds 0.02 " + options + " --raw - 2>/dev/null";
+            std::size_t had = 0;
+            if (FILE* pipe = popen(its.c_str(), "r")) {
+                had = std::fread(flat.data(), 1, flat.size(), pipe);
+                pclose(pipe);
+            }
+            return had == flat.size();
+        };
+        const auto count = [&](auto&& is) {
+            int n = 0;
+            for (std::size_t k = 0; k < 1280u * 500u * 4u; k += 4)
+                n += is(flat[k + 2], flat[k + 1], flat[k], flat[k + 3]) ? 1 : 0;
+            return n;
+        };
+        const auto blue = [](int r, int, int b, int) { return b > 150 && b > r + 60; };
+        const auto green = [](int r, int g, int b, int) { return g > 150 && g > r + 40 && g > b + 60; };
+        const bool drawn = draw("--flat tiles");
+        const int blues = count(blue), greens = count(green);
+        std::printf("the 2D piano: %d blue points, %d green\n", blues, greens);
+        check(drawn && blues > 4000 && greens > 4000, "the 2D piano, its tiles of both hands");
+        check(draw("--flat minimal --transparent") && count([](int, int, int, int a) { return a < 3; }) > 1280 * 500 / 2, "and over nothing when asked");
+    }
     // The waves of two strikes are not one drawn over the other: where they run into each other, half-way, there is far more light
     // than both have there alone (a second after, more than twice as much); and beyond, where the left one's blue would have gone,
     // there is none of it.

@@ -44,9 +44,11 @@ target_sources(PianoForgeApp PRIVATE
     src/ui/StreamLookPanel.cpp
     src/StreamLook.cpp
     src/Stage.cpp
+    src/StageProgram.cpp
     src/Moods.cpp
     src/ui/MoodEditor.cpp
     src/ui/StagePanel.cpp
+    src/ui/FlatPanel.cpp
     src/VideoExport.cpp
     src/ui/VideoPanel.cpp
     src/ui/GalleryPanel.cpp

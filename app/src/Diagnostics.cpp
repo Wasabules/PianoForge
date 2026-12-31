@@ -13,6 +13,7 @@
 #include "ui/StreamLookPanel.h"
 #include "StreamLook.h"
 #include "ui/GalleryPanel.h"
+#include "ui/FlatPanel.h"
 #include "ui/StagePanel.h"
 #include "ui/VideoPanel.h"
 #include "ui/NamingDialog.h"
@@ -592,6 +593,10 @@ int runUiSnapshots(const juce::StringArray& arguments)
         StagePanel pianoPanel(piano);
         pianoPanel.setSize(1100, 300);
         save(pianoPanel, "stage");
+        FlatPiano flat(settings, look, false);
+        FlatPanel flatPanel(flat);
+        flatPanel.setSize(1100, 240);
+        save(flatPanel, "flat");
         for (const auto& [name, key] : { std::pair { "stage-mood", "fire" }, std::pair { "stage-mood-gallery", "gallery/rainy-window" } }) {
             piano.setMood(key);
             MoodEditor mood(piano);

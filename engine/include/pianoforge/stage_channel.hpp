@@ -66,12 +66,15 @@ class StageChannel {
 public:
     static constexpr std::uint32_t kMaxPixels = 2560 * 1440, kMaxSide = 3840, kMaxNotes = 100000, kSlots = 3;
     enum Viewer : int { obs = 0, window = 1 };
+    /// The 3D piano's; and another for the flat keyboard in PianoForge's own window, of which only who watches and the pictures are
+    /// used: the music is said once, on the first.
+    static constexpr const char *kPiano = "Stage1", *kFlat = "Flat1";
 
     StageChannel() = default;
     StageChannel(const StageChannel&) = delete;
     StageChannel& operator=(const StageChannel&) = delete;
     ~StageChannel() { close(); }
-    bool open();
+    bool open(const char* which = kPiano);
     void close();
     bool isOpen() const noexcept { return header != nullptr; }
 

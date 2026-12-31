@@ -5,6 +5,7 @@
 #include "../Stage.h"
 #include "LampPalette.h"
 #include "MoodEditor.h"
+#include "PictureView.h"
 #include "SkinPalette.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -35,7 +36,6 @@ public:
     void filesDropped(const juce::StringArray& files, int, int) override;
 
 private:
-    class View;
     void timerCallback() override; // the status line
     void toggleFullScreen();
     void chooseTour();
@@ -45,7 +45,7 @@ private:
                  const juce::String& suffix, const juce::String& help);
 
     Stage& stage;
-    std::unique_ptr<View> view;
+    PictureView view;
     MoodEditor editor;
     int listed = -1; // the moods as they were last (Stage::moodSerial)
     juce::StringArray keys; // of the lists, in their order

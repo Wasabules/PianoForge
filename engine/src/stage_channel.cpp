@@ -114,11 +114,11 @@ std::uint8_t* pixelsOf(StageChannelHeader* h, std::uint32_t slot)
 
 } // namespace
 
-bool StageChannel::open()
+bool StageChannel::open(const char* which)
 {
     if (header != nullptr)
         return true;
-    header = static_cast<StageChannelHeader*>(shared::map(shared::channelName("Stage1"), kBytes, mapping));
+    header = static_cast<StageChannelHeader*>(shared::map(shared::channelName(which), kBytes, mapping));
     if (header == nullptr)
         return false;
     if (std::memcmp(header->magic, kMagic, sizeof kMagic) != 0) { // new, or left by another version: emptied
