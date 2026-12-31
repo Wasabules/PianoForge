@@ -46,6 +46,9 @@ struct StageLook {
     float undertone = 0;   // the skin's: leaning to the rose (to -100) or to the gold (to 100)
     StageLight lamp;       // the light of the place (stage_lights.hpp)
     StageMoodTuned tuned, tunedLoud; // how the mood is tuned, and the one that takes over (stage_mood.hpp)
+    /// The virtual hand that has nothing to play: for how many seconds it waits in the middle of its side; a longer rest, and it
+    /// leaves (0: it always does; 100 and more: it always waits).
+    float handsIdle = 6;
     bool operator==(const StageLook&) const = default;
 };
 

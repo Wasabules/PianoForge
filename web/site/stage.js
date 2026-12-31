@@ -13,6 +13,13 @@ export const HANDS = [
   { name: 'Glass', look: { hands: 40, flesh: 0 } },
   { name: 'Skin', look: { hands: 100, flesh: 1, skin: 25 } },
 ];
+/** What a hand does that has nothing to play while the other one goes on: how long it waits at its side, in seconds (a longer rest, and
+ *  it leaves; pf::StageLook::handsIdle). */
+export const IDLE = [
+  { name: 'Waits, then leaves', seconds: 6 },
+  { name: 'Waits at its side', seconds: 100 },
+  { name: 'Leaves', seconds: 0 },
+];
 const MOST = 1920; // the widest picture drawn, whatever the screen
 
 export class Stage {

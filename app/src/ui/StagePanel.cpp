@@ -191,6 +191,14 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
         stage.set(Stage::Setting::handsOf, handsOf.getSelectedId() - 1.0);
         showHands();
     };
+    constexpr double kIdle[] = { 6.0, 100.0, 0.0 }; // (seconds: StageLook::handsIdle)
+    handsIdle.addItem("wait, then leave", 1);
+    handsIdle.addItem("wait at their side", 2);
+    handsIdle.addItem("leave", 3);
+    handsIdle.setSelectedId(stage.get(Stage::Setting::handsIdle) >= 100.0 ? 2 : stage.get(Stage::Setting::handsIdle) < 1.0 ? 3 : 1, juce::dontSendNotification);
+    handsIdle.setTooltip("What a hand does that has nothing to play while the other one goes on. \"Wait, then leave\": it waits in the middle of its own side when its "
+                         "next notes come within six seconds, and leaves for longer; it is back before they do. The two others: it always waits there, or it always leaves");
+    handsIdle.onChange = [this, kIdle] { stage.set(Stage::Setting::handsIdle, kIdle[std::max(0, handsIdle.getSelectedId() - 1)]); };
     skin.setTooltip("The skin's colour: twelve to choose from, or one of your own between them");
     skin.onClick = [this] {
         juce::CallOutBox::launchAsynchronously(std::make_unique<SkinPalette>(stage, [safe = juce::Component::SafePointer<SkinButton>(&skin)] {
@@ -225,7 +233,7 @@ StagePanel::StagePanel(Stage& s) : stage(s), view(std::make_unique<View>(*this))
     full.onClick = [this] { toggleFullScreen(); };
     status.setColour(juce::Label::textColourId, theme::dim);
     status.setFont(theme::font(12.0f));
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsBody, &skin, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &film, &full, &status })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsIdle, &handsBody, &skin, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &film, &full, &status })
         addAndMakeVisible(c);
     showHands();
     setSize(1100, 700);
@@ -331,6 +339,7 @@ void StagePanel::showHands()
     handsOf.setEnabled(on);
     handsBody.setEnabled(on);
     skin.setEnabled(on);
+    handsIdle.setEnabled(on);
     handsBody.setVisible(!bare && !flesh);
     skin.setVisible(!bare && flesh);
 }
@@ -364,7 +373,7 @@ void StagePanel::paint(juce::Graphics& g) { g.fillAll(theme::background); }
 void StagePanel::resized()
 {
     auto b = getLocalBounds();
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &film, &full, &status, &ahead, &aheadLabel,
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &moodLabel, &mood, &customise, &loudLabel, &loud, &force, &tour, &rangeLabel, &range, &shape, &rise, &hands, &handsOf, &handsIdle, &smoothingLabel, &smoothing, &lampLabel, &lamp, &colours, &film, &full, &status, &ahead, &aheadLabel,
                                                                         &pitch, &pitchLabel })
         c->setVisible(!bare);
     showHands();
@@ -393,6 +402,8 @@ void StagePanel::resized()
         const auto dial = third.removeFromLeft(110);
         handsBody.setBounds(dial);
         skin.setBounds(dial.reduced(2, 1));
+        third.removeFromLeft(4);
+        handsIdle.setBounds(third.removeFromLeft(142).reduced(0, 1));
         third.removeFromLeft(12);
         smoothingLabel.setBounds(third.removeFromLeft(78));
         smoothing.setBounds(third.removeFromLeft(140).reduced(0, 1));

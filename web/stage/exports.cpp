@@ -50,6 +50,7 @@ struct Named { const char* name; float pf::StageLook::* number; };
 constexpr Named kNamed[] = {
     { "mood", &pf::StageLook::mood }, { "hands", &pf::StageLook::hands }, { "flesh", &pf::StageLook::flesh }, { "skin", &pf::StageLook::skin },
     { "undertone", &pf::StageLook::undertone }, { "smoothing", &pf::StageLook::smoothing }, { "motion", &pf::StageLook::motion },
+    { "handsIdle", &pf::StageLook::handsIdle },
     { "range", &pf::StageLook::range }, { "rangeFirst", &pf::StageLook::rangeFirst }, { "rangeLast", &pf::StageLook::rangeLast },
     { "pitch", &pf::StageLook::pitch }, { "secondsAhead", &pf::StageLook::secondsAhead }, { "light", &pf::StageLook::light },
     { "bloom", &pf::StageLook::bloom }, { "reflection", &pf::StageLook::reflection }, { "sparkles", &pf::StageLook::sparkles },

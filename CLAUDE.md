@@ -168,7 +168,7 @@ setting usually has to be mirrored in several places:
   by one, each with what may come after it, `guesses`), `hand_gesture.cpp` the movement (known music: the smoothest curve
   through the whole piece, solved in advance, then again side by side, once each hand knows where the other is, `makeWay`; a
   player's: where the hand should be now, `HandPlan::reach`, which `LiveHand` goes to; a thumb under the others goes no higher
-  than they let it, `passUnder`; how hard a note is struck, `Moment::force`, `raiseOf`, `dropOf`, `strikes`, says from how high
+  than they let it, `passUnder`; a hand with nothing to play, `Idle` in `hands.hpp`, waits on its own side or leaves, `--idle seconds`; how hard a note is struck, `Moment::force`, `raiseOf`, `dropOf`, `strikes`, says from how high
   and how fast a finger comes down, how high the hand flies and how much it gives, and the key's own fall follows it,
   `key_travel.hpp`: how a key goes down, bounces, and comes up in time to be struck again, one law for the key drawn, `press` in
   `scene.cpp`, and the finger on it, `HandPlan::keyAt`; a live layer, `Layer::live`, learns of a strike only once it is there), `hands.cpp` the bones and how far each joint goes (`posture`). `stage_hands_test` says what looks broken (`faultsOf`: a finger away from where the hand points, over

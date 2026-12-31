@@ -121,6 +121,8 @@ void HandPlan::clear()
     moments.clear();
     flights.clear();
     ways.clear();
+    rests.clear();
+    begins = ends = 0.0;
     for (auto& f : byFinger)
         f.clear();
     gripNow = gripBefore = {};

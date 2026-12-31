@@ -49,7 +49,7 @@ private:
     MoodEditor editor;
     int listed = -1; // the moods as they were last (Stage::moodSerial)
     juce::StringArray keys; // of the lists, in their order
-    juce::ComboBox mood, loud, range, shape, handsOf, smoothing;
+    juce::ComboBox mood, loud, range, shape, handsOf, handsIdle, smoothing;
     juce::Label moodLabel { {}, "Mood" }, loudLabel { {}, "When loud" }, rangeLabel { {}, "Keys" }, aheadLabel, pitchLabel, smoothingLabel { {}, "Smoothing" }, lampLabel { {}, "Lamps" }, status;
     juce::Slider ahead, pitch, force, handsBody;
     SkinButton skin;

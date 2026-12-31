@@ -90,6 +90,7 @@ void Session::setLook(const pf::StageLook& l)
 {
     const bool otherwise = (l.handAdaptive < 0.5f) != (look.handAdaptive < 0.5f) || (l.handAdaptive < 0.5f && l.handSplit != look.handSplit);
     look = l;
+    idle.after = std::max(0.0f, l.handsIdle);
     hands.setFixed(l.handAdaptive < 0.5f, (int) std::lround(l.handSplit));
     if (otherwise && std::any_of(written.begin(), written.end(), [](const pf::StageNote& n) { return n.hand == pf::StageNote::unknownHand; }))
         share();
@@ -100,10 +101,13 @@ void Session::setScore(const std::vector<pf::StageNote>& notes)
     const bool more = goesOn(notes);
     written = notes;
     if (more) {
-        if (!std::equal(written.begin(), written.end(), score.notes().begin(), score.notes().end(), same))
+        if (!std::equal(written.begin(), written.end(), score.notes().begin(), score.notes().end(), same)) {
+            idle.open = true; // (it is being written: nobody knows yet how long a rest will last)
             goOn();
+        }
         return;
     }
+    idle.open = false;
     for (HandPlan& p : plans) // another piece: nothing of the last one's stays
         p.clear();
     ++piece;
@@ -277,6 +281,8 @@ void Session::at(double feedFrame, double dt, std::vector<Layer>& layers, View& 
         follower.reset(keys);
     }
     view = { keys.first, keys.count };
+    idle.first = keys.first;
+    idle.count = keys.count;
 }
 
 void Session::settle(double feedFrame)
@@ -337,9 +343,11 @@ void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan
         p.follow(own);
     meeting = LiveHand::meet(players[0], players[1], now, meeting);
     for (std::size_t h = 0; h < 2; ++h) {
-        const HandPlan::Aim theirs = players[h].at(now, dt, meeting); // (the player's own notes)
-        HandPlan::Aim aim = music ? plans[h].at(song, transport.speed) : theirs;
-        const bool its = music && aim.presence > 0.0f;
+        const HandPlan::Aim theirs = players[h].at(now, dt, meeting, idle); // (the player's own notes)
+        HandPlan::Aim aim = music ? plans[h].at(song, transport.speed, idle) : theirs;
+        // (the music's hand has nothing to do, and the player's has: that one is seen)
+        const bool lent = aim.waits > 0.5f && theirs.presence > 0.0f && theirs.waits + theirs.gone <= 0.0f;
+        const bool its = music && aim.presence > 0.0f && !lent;
         if (!its)
             aim = theirs;
         // Sent elsewhere at once (another passage, the player's notes after the music's, new music): what separates it
@@ -356,7 +364,8 @@ void Session::handsAt(double feedFrame, double dt, HandPlan::Aim& left, HandPlan
             for (std::size_t f = 0; f < 5; ++f)
                 to.tips[f] = { a.tips[f].x + kb * b.tips[f].x, a.tips[f].y + kb * b.tips[f].y, a.tips[f].z + kb * b.tips[f].z };
         };
-        const bool elsewhere = its != t.ofTheMusic || (its && (fresh || std::fabs(song - t.song - dt * transport.speed) > 0.25));
+        const bool elsewhere = its != t.ofTheMusic || (its && (fresh || std::fabs(song - t.song - dt * transport.speed) > 0.25
+                                                                             || std::fabs(aim.waits - t.shown.waits) + std::fabs(aim.gone - t.shown.gone) > 0.4f)); // (told to wait, or to leave)
         if (t.shown.presence > 0.0f && aim.presence <= 0.0f) { // nothing more for it: it leaves from where it is
             aim = t.shown;
             aim.presence = 0.0f;

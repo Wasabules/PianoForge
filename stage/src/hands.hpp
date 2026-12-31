@@ -74,6 +74,22 @@ inline constexpr auto kAside = std::launch::async;
 inline constexpr float kBelowForHands = 1.6f; // what the camera shows of them under the keyboard (makeCamera)
 inline constexpr float kHurry = 2100.0f;      // keys/s^2: how fast an arm sets off and stops, at most (some 50 m/s^2)
 
+/// What becomes of a hand that has nothing to play while the other one goes on. It does not stay by it, pushed along by whatever
+/// comes its way, as if it were following: it waits in the middle of its own half of the keys that are shown, still, or, when it is not
+/// needed for long, it goes away, toward the player, and is back in time.
+struct Idle {
+    float after = 6.0f;                  // for how long it waits, seconds: a longer rest, and it leaves (0: it always does)
+    float first = 0.0f, count = kWhiteKeys; // the keys shown
+    bool open = false;                   // the music is known a few seconds ahead only (the autopilot's): it has to wait to know
+    /// It always waits, however long: from there on.
+    static constexpr float kNever = 100.0f;
+    static constexpr double kRest = 3.0;     // seconds of the music: a shorter rest is nothing, the hand stays by its keys
+    static constexpr double kAbsence = 4.5;  // seconds: it does not leave for less, unless there is no room for it
+    /// Its place, and how far from the middle it may go, as that hand sees them (hands.hpp's mirror).
+    float place(int side) const noexcept { return side > 0 ? first + 0.75f * count : -(first + 0.25f * count); }
+    float edge(int side) const noexcept { return side > 0 ? first + count - 3.0f : -(first + 3.0f); }
+};
+
 /// A note and the finger given to it: 0 the thumb, 4 the little finger.
 struct Fingered {
     double start = 0.0, end = 0.0; // the finger's own: it leaves a key it can no longer hold (the pedal keeps its sound)
@@ -124,14 +140,16 @@ public:
         std::array<float, 5> age {};     // ...and the seconds since it struck (large: long ago)
         float missing = 0;               // how far from its key a finger is kept, the hand not being near enough
         float presence = 0;              // 0: no hand there
+        float waits = 0, gone = 0;       // having nothing to play: it is where it waits (1), it is away (1)
     };
-    Aim at(double now, double rate = 1.0) const;
+    Aim at(double now, double rate = 1.0, const Idle& idle = {}) const;
     /// What a hand does for the other one's sake: its middle knuckle brought to `to` (x as it sees it), how firmly; 1, over it,
     /// -1, under it; and its thumb, if it plays nothing, no nearer than `room`.
     struct Way { float to = 0, firm = 0, over = 0, room = -1000; };
 
     /// Two hands that would be in the same place: reckoned again together, side by side, each reaching what it plays there with
-    /// the fingers on that side; where they are written crossed, one goes over to the other's side (known music).
+    /// the fingers on that side; where they are written crossed, one goes over to the other's side (known music). And the rests of
+    /// each while the other plays, for which it is not there at all (Idle).
     static void makeWay(HandPlan& left, HandPlan& right);
 
     /// The plan as bytes, for this very program running elsewhere (a web page reckons it in a worker of its own), and back.
@@ -155,9 +173,14 @@ private:
     /// knuckles ask; `force`: how loud it is playing (0 to 1), which is seen in how far from the keys it stays; `ready`: how high its
     /// free fingers wait (0: near the keys), when nobody knows which one comes next, and `next`, the one that seems to (-1: none
     /// does). `roof`: how high over its knuckles the thumb may go, that passes under the others.
-    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0, wrist = 0, force = 0.4f, ready = 0, roof = posture::kNoRoof; int next = -1; std::array<posture::Reach, 5> fingers {}; };
+    /// `calm`: how far it is from playing (1: it waits), where no flight between two strokes holds it up.
+    struct Moment { float x = 0, z = 0, yaw = 0, open = 1, level = 0, roll = 0, lift = 0, over = 0, elbow = 0, wrist = 0, force = 0.4f, ready = 0, roof = posture::kNoRoof, calm = 0; int next = -1; std::array<posture::Reach, 5> fingers {}; };
     /// The hand in the air between two strokes.
     struct Flight { double from = 0, to = 0; float height = 0; };
+    /// A rest long enough to go and wait elsewhere: from the last key let go to the next one struck (none: kLater), and how far from
+    /// the middle it has to be, all along, for the other hand to play as if it were alone.
+    struct Rest { double from = 0, to = 0; float clear = -1000; };
+    static constexpr double kLater = 1e18;
 
     /// `beside`: where the other hand is then, as this one sees it (its nearest key): fingers that leave room for it are best.
     void choose(const std::vector<Note>& chord, const std::vector<Step>& from, std::vector<Step>& to, float beside) const;
@@ -177,9 +200,16 @@ private:
     void gesture();
     void land(std::size_t first);
     double restAt(double now) const;
+    double quietAt(double now) const;
     int seemsNext() const;
     float keyAt(const Fingered& n, double now, double rate) const; // how far down its key is, by all that strikes it
     Moment momentAt(double now) const;
+    static Moment mixed(const Moment& a, const Moment& b, float t) noexcept;
+    Moment waitingAt(float x) const;                           // where it waits, still
+    void findRests(const HandPlan& other);
+    float awayAt(const Rest& r, double now) const;             // how far it is from the keys it plays, in that rest (1: it is there)
+    bool restsAt(double now) const;                            // it is there
+    static void sideBySide(HandPlan& left, HandPlan& right);
     static float flying(const Flight& f, double t) noexcept;
     Moment reach(double now) const { return reach(now, Way()); }
     Moment reach(double now, const Way& beside) const;         // without a gesture: where the hand should be
@@ -196,6 +226,8 @@ private:
     std::vector<Moment> moments;
     std::vector<Flight> flights;
     std::vector<Way> ways;        // (empty: the other hand is never near)
+    std::vector<Rest> rests;
+    double begins = 0, ends = 0;  // the music, both hands'
     Grip gripNow, gripBefore;     // live: as it is, and before the last chord (which may grow)
     std::size_t lastChord = 0;
 };
@@ -211,9 +243,14 @@ public:
     void follow(const std::vector<Note>& notes);
     /// Two hands that would be in the same place go each to its side, whoever has less to do there the more; `crossed`: the left
     /// one is at the other's right.
-    struct Meeting { std::array<HandPlan::Way, 2> ways {}; bool crossed = false; };
+    struct Meeting {
+        std::array<HandPlan::Way, 2> ways {};
+        bool crossed = false;
+        std::array<double, 2> quiet {};                       // for how long each has played nothing, seconds
+        std::array<float, 2> clear { -1000.0f, -1000.0f };    // where each is out of the other's way, as it sees it
+    };
     static Meeting meet(const LiveHand& left, const LiveHand& right, double now, const Meeting& before);
-    HandPlan::Aim at(double now, double dt, const Meeting& meeting);
+    HandPlan::Aim at(double now, double dt, const Meeting& meeting, const Idle& idle = {});
     HandPlan::Aim at(double now, double dt) { return at(now, dt, Meeting()); }
 
 private:
@@ -225,6 +262,9 @@ private:
     std::array<float, 29> speed {}; // of what moves: its place, its turn, its spread, its height, its fingers, its elbow, its roll, its wrist
     double seen = -1e18;
     bool begun = false;
+    bool waiting = false, leaving = false; // having nothing to play while the other hand does
+    float waitsAt = 0, middle = 0;         // where; and where it would, were it alone, when that was decided
+    float calm = 0;                        // 1: it takes its time
 };
 
 /// Which hand takes each note of a piece known whole (ascending starts): the sequence of choices that asks the least of

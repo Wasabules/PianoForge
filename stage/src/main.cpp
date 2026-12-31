@@ -133,7 +133,8 @@ int main(int argc, char** argv)
                              "                  one's own (moods/README.md)] [--tune \"thrown=200; shape=petal\"] [--left hue] [--right hue]\n"
                              "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
                              "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
-                             "                 [--hands 40 [--skin amber, or 50,45 [--lighter-hands]]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
+                             "                 [--hands 40 [--skin amber, or 50,45 [--lighter-hands]] [--idle 6 (seconds a hand that has nothing to play waits at its side,\n"
+                             "                  a longer rest and it leaves: 0 always, 100 never)]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
                              "                 [--light 60 (the notes')] [--lamp candles, or shadows/power,warmth,hue,tint,side,height,nearness,softness,flicker/... (each mood's own)]\n"
                              "                 [--eye x,y,z --toward x,y,z [--lens degrees] [--beside left|right (that hand followed)]]\n"
                              "                 --raw - | --bench | --moods [folder] (each mood drawn once: which are wrong)\n"
@@ -227,6 +228,7 @@ int main(int argc, char** argv)
     look.hands = options.count("hands") != 0 ? (float) std::clamp(number("hands", 40), 1.0, 100.0) : 0.0f; // (alone: as many as by default)
     if (look.hands == 1.0f && text("hands", "").empty())
         look.hands = 40.0f;
+    look.handsIdle = std::max(0.0f, (float) number("idle", look.handsIdle));
 
     if (options.count("film") != 0) {
         pf::StageFilm film;
@@ -300,6 +302,7 @@ int main(int argc, char** argv)
         rightHand.set(notes.notes());
         HandPlan::makeWay(leftHand, rightHand);
     }
+    const Idle idle { look.handsIdle, keys.first, keys.count };
     Camera camera = makeCamera({ keys.first, keys.count }, look.pitch, width, height, look.hands > 0.0f ? (float) number("below", kBelowForHands) : 0.0f);
     if (options.count("piano") != 0) {
         pf::PianoPlacement piano;
@@ -355,7 +358,7 @@ int main(int argc, char** argv)
     };
     const auto build = [&](Frame& f, double t, const Look& l) {
         if (!played)
-            hands = { leftHand.at(t), rightHand.at(t) };
+            hands = { leftHand.at(t, 1.0, idle), rightHand.at(t, 1.0, idle) };
         buildFrame(f, played ? layers : std::vector<Layer> { { &notes, t, 1.0, motion } }, t, l, camera);
         if (l.hands > 0.0f)
             placeHands(f, hands[0], hands[1], l, t);
@@ -444,7 +447,7 @@ int main(int argc, char** argv)
         if (played)
             play(t);
         else if (elsewhere)
-            hands = { leftHand.at(t), rightHand.at(t) };
+            hands = { leftHand.at(t, 1.0, idle), rightHand.at(t, 1.0, idle) };
         if (elsewhere)
             lookFrom();
         Look shown = wearing(look, mood.now()), former = wearing(look, mood.before());

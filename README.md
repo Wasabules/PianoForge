@@ -382,6 +382,10 @@ hand points where its forearm does; rather than strain, a finger slides along it
 leave. Where the two hands meet they sit side by side, each reaching with its nearest finger, a free thumb tucked along its
 own hand; one goes over the other only where the music is truly written so.
 
+A hand that has nothing to play for a while does not follow the other one about. It goes to the middle of its own side of the
+keyboard and waits there, still, when its next notes come within six seconds; for longer it leaves the picture, and is back
+before they do. The list beside the hands' says otherwise if you like: always wait there, or always leave.
+
 How hard each note is struck shows in the hand, live too. Soft, a finger is laid on its key and presses it: in a scale it
 leaves it by some 2 cm, and comes down at a quarter of a metre a second. Loud, it is thrown at the key from 5 cm, six times
 as fast; in a chord the whole hand goes up, falls with it, gives under the blow and springs back. And the key itself goes down
