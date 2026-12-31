@@ -15,10 +15,11 @@ include(GNUInstallDirs)
 
 # The shaders, as strings in the program.
 file(GLOB stage_shaders CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl)
+set(flat_shader ${PROJECT_SOURCE_DIR}/obs/data/pianoforge-keyboard.effect) # (the flat keyboard's, OBS's own: src/flat.cpp)
 set(stage_shaders_header ${CMAKE_CURRENT_BINARY_DIR}/generated/stage_shaders.hpp)
 add_custom_command(OUTPUT ${stage_shaders_header}
-    COMMAND ${CMAKE_COMMAND} "-DOUT=${stage_shaders_header}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/shaders" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
-    DEPENDS ${stage_shaders} cmake/embed.cmake VERBATIM)
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${stage_shaders_header}" "-DDIR=${CMAKE_CURRENT_SOURCE_DIR}/shaders" "-DMORE=${flat_shader}" -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${stage_shaders} ${flat_shader} cmake/embed.cmake VERBATIM)
 
 # And the scan the hands of flesh are made from (tools/hand/make_hand.py), as numbers.
 set(stage_hand_header ${CMAKE_CURRENT_BINARY_DIR}/generated/stage_hand.hpp)
@@ -35,7 +36,7 @@ if(EMSCRIPTEN)
     return()
 endif()
 
-add_executable(pianoforge_stage src/main.cpp src/serve.cpp src/renderer.cpp src/own_place.cpp src/child.cpp src/video.cpp src/film.cpp src/noise.cpp src/gl.cpp src/context.cpp
+add_executable(pianoforge_stage src/main.cpp src/serve.cpp src/serve_flat.cpp src/flat.cpp ${PROJECT_SOURCE_DIR}/obs/src/keyboard_picture.cpp src/renderer.cpp src/own_place.cpp src/child.cpp src/video.cpp src/film.cpp src/noise.cpp src/gl.cpp src/context.cpp
     $<IF:$<BOOL:${WIN32}>,src/context_wgl.cpp,$<IF:$<BOOL:${APPLE}>,src/context_cgl.cpp,src/context_egl.cpp>>
     ${stage_shaders_header} ${stage_hand_header})
 set_target_properties(pianoforge_stage PROPERTIES OUTPUT_NAME pianoforge-stage)
@@ -64,6 +65,10 @@ if(BUILD_TESTING)
     target_compile_definitions(stage_hands_test PRIVATE PIANOFORGE_HAND_SCAN="${CMAKE_CURRENT_SOURCE_DIR}/assets/hand.mesh")
     set(pieces ${PROJECT_SOURCE_DIR}/media/midi/piano-midi.de)
     add_test(NAME stage_hands COMMAND stage_hands_test ${pieces}/deb_clai.mid ${pieces}/chpn_op66.mid)
+    # The flat keyboard (the OBS plugin's, and the "2D piano" window's): what it draws, without a card.
+    add_executable(stage_flat_test tests/flat_test.cpp ${PROJECT_SOURCE_DIR}/obs/src/keyboard_picture.cpp)
+    target_link_libraries(stage_flat_test PRIVATE pianoforge_scene)
+    add_test(NAME stage_flat COMMAND stage_flat_test)
     # The program itself, through its channel, on whatever draws OpenGL here (skipped where nothing does).
     add_executable(stage_program_test tests/program_test.cpp)
     target_link_libraries(stage_program_test PRIVATE pianoforge_scene)

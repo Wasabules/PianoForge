@@ -4,6 +4,7 @@
 
 #include "AudioHost.h"
 #include "Moods.h"
+#include "StageProgram.h"
 #include "StreamLook.h"
 
 #include <pianoforge/stage_channel.hpp>
@@ -29,7 +30,7 @@ public:
     void poll();
 
     /// The settings of its own (beside the stream look's colours and lights), kept in the application's.
-    enum class Setting { range, secondsAhead, pitch, alwaysRise, mood, moodLoud, moodForce, moodTour, hands, handsBody, handsOf, skin, undertone, smoothing, lamp };
+    enum class Setting { range, secondsAhead, pitch, alwaysRise, mood, moodLoud, moodForce, moodTour, hands, handsBody, handsOf, skin, undertone, smoothing, lamp, handsIdle };
     double get(Setting s) const;
     void set(Setting s, double value);
 
@@ -59,10 +60,9 @@ public:
     /// To the next one of the tour (+1) or the one before (-1).
     void stepMood(int way);
 
-    /// The program, beside this one (or where the build puts it; PIANOFORGE_STAGE names another).
-    static juce::File program();
-    /// Its state in words, for the window: starting, the graphics card and its pace, or what is wrong.
-    juce::String status() const;
+    static juce::File program() { return StageProgram::file(); }
+    /// The program's state in words, for the window.
+    juce::String status() const { return drawing.status(); }
     pf::StageChannel& channel() noexcept { return link; }
 
     /// What a film of the player's file would show (VideoExport.h): its notes, its speed, the look as it is now.
@@ -72,7 +72,6 @@ public:
     static juce::String lookAt(const juce::File& video, Video& out);
 
 private:
-    void start();
     pf::StageLook lookNow() const;
 
     juce::PropertiesFile& settings;
@@ -88,10 +87,7 @@ private:
     std::uint64_t parts[2] {};
     int transpose = 0, improvised = 0;
     bool fromImproviser = false;
-    std::unique_ptr<juce::ChildProcess> process;
-    double startedMs = 0.0;
-    int failures = 0;
-    juce::String trouble;
+    StageProgram drawing { link, { "--serve" }, "3D piano" };
 };
 
 } // namespace pf::app

@@ -1016,6 +1016,111 @@ int main(int argc, char** argv)
         check(free > -0.05f, "the hand that has nothing to play leaves its place to the other (" + std::to_string(free) + " of a key between them)");
         check(over > -0.45f, "crossed, one is over the other (" + std::to_string(over) + ")");
     }
+    // Nothing to play for a while, the other hand going on, and coming its way: it does not go along. It waits in the middle of its
+    // own side, still; or it leaves, for a long rest; and it is back on its key in time.
+    {
+        const auto piece = [](double rest, int top) { // the right hand, a rest, the right hand again; the left one all along, up to `top` and back
+            std::vector<Note> notes;
+            for (int i = 0; i < 8; ++i) {
+                notes.push_back({ 0.25 * i, 0.25 * i + 0.24, (std::uint8_t) (72 + i % 5), 80, Hand::right });
+                notes.push_back({ 2.0 + rest + 0.25 * i, 2.0 + rest + 0.25 * i + 0.24, (std::uint8_t) (67 + i % 5), 80, Hand::right });
+            }
+            const int count = (int) ((rest + 4.0) / 0.25);
+            for (int i = 0; i < count; ++i) {
+                const double up = std::sin(3.14159 * std::clamp((0.25 * i - 2.0) / rest, 0.0, 1.0));
+                notes.push_back({ 0.25 * i, 0.25 * i + 0.24, (std::uint8_t) (45 + i % 4 + std::lround((top - 48) * up)), 70, Hand::left });
+            }
+            std::stable_sort(notes.begin(), notes.end(), [](const Note& a, const Note& b) { return a.start < b.start; });
+            return notes;
+        };
+        struct Seen { float still = 0, place = 0, away = 1, there = 0, fastest = 0, apart = 9, off = 0; };
+        const auto seen = [&](const std::vector<Note>& notes, double rest, const Idle& idle) {
+            HandPlan a(Hand::left), b(Hand::right);
+            a.set(notes);
+            b.set(notes);
+            HandPlan::makeWay(a, b);
+            std::vector<char> bytes; // (and all of it goes through a web page's worker)
+            b.write(bytes);
+            const char* from = bytes.data();
+            HandPlan again(Hand::right);
+            check(again.read(from, bytes.data() + bytes.size()) && again.at(2.0 + 0.5 * rest, 1.0, idle).pose.x == b.at(2.0 + 0.5 * rest, 1.0, idle).pose.x, "a plan with its rests, written and read again");
+            Seen s;
+            s.place = b.at(2.0 + 0.5 * rest, 1.0, idle).pose.x;
+            float before = b.at(1.0, 1.0, idle).pose.x;
+            for (double t = 1.0; t < 3.8 + rest; t += 1.0 / 60.0) {
+                const auto l = a.at(t, 1.0, idle), r = b.at(t, 1.0, idle);
+                s.still += std::fabs(r.pose.x - before) < 0.002f && std::fabs(r.pose.x - s.place) < 0.05f ? 1.0f / 60.0f : 0.0f;
+                s.fastest = r.presence > 0.1f ? std::max(s.fastest, 60.0f * std::fabs(r.pose.x - before)) : s.fastest;
+                before = r.pose.x;
+                s.away = std::min(s.away, r.presence);
+                if (r.presence > 0.3f)
+                    s.apart = std::min(s.apart, between(shapeOf(l, Hand::left, t), shapeOf(r, Hand::right, t)));
+                s.there = std::fabs(t - (1.8 + rest)) < 0.01 ? r.presence : s.there; // (0.2 s before it plays again)
+            }
+            const auto first = b.at(2.0 + rest + 0.05, 1.0, idle);
+            for (const Note& n : notes)
+                if (n.hand == Hand::right && std::fabs(n.start - 2.0 - rest) < 0.01) {
+                    s.off = 9.0f;
+                    for (std::size_t f = 0; f < 5; ++f)
+                        s.off = first.pressed[f] > 0.5f ? std::min(s.off, std::fabs(first.tips[f].x - keyX(n.key))) : s.off;
+                }
+            return s;
+        };
+        const auto told = [](const Seen& s) {
+            char text[200];
+            std::snprintf(text, sizeof text, " (at key %.1f, still for %.1f s, at most %.0f keys a second, %.2f of it there at the least, %.2f of a key between them, %.2f off its next key)",
+                          s.place, s.still, s.fastest, s.away, s.apart, s.off);
+            return std::string(text);
+        };
+        const Seen five = seen(piece(5.0, 66), 5.0, {}), ten = seen(piece(10.0, 66), 10.0, {}), always = seen(piece(10.0, 66), 10.0, { Idle::kNever }), never = seen(piece(5.0, 66), 5.0, { 0.0f }),
+                   full = seen(piece(5.0, 100), 5.0, {}), narrow = seen(piece(5.0, 57), 5.0, { 6.0f, 14.0f, 29.0f });
+        const auto well = [](const Seen& s) { return s.there > 0.99f && s.off < 0.35f && s.apart > 0.0f && s.fastest < 45.0f; };
+        check(well(five) && std::fabs(five.place - 39.0f) < 0.1f && five.still > 1.6f && five.away > 0.99f, "a rest of five seconds: it waits on its side" + told(five));
+        check(well(ten) && ten.away <= 0.0f, "of ten: it leaves, and comes back" + told(ten));
+        check(well(always) && always.away > 0.99f && always.still > 6.5f, "told to wait however long, it does" + told(always));
+        check(well(never) && never.away <= 0.0f, "told not to wait, it leaves" + told(never));
+        check(well(full) && full.away <= 0.0f, "no room on its side, the other hand plays there: it leaves" + told(full));
+        check(well(narrow) && std::fabs(narrow.place - 35.75f) < 0.1f && narrow.away > 0.99f, "fewer keys shown: it waits in the middle of their right half" + told(narrow));
+        const Seen two = seen(piece(2.0, 57), 2.0, {});
+        check(well(two) && two.away > 0.99f && std::fabs(two.place - 32.0f) < 6.0f, "a rest of two seconds is nothing: it stays by its keys" + told(two));
+
+        // A player's: nobody knows when the next note comes.
+        for (const float after : { 6.0f, Idle::kNever, 0.0f }) {
+            const auto notes = piece(10.0, 66);
+            LiveHand left(Hand::left), right(Hand::right);
+            LiveHand::Meeting meeting;
+            float shown[3] {}, wandered = 0.0f, apart = 9.0f, last = 0.0f, off = 9.0f;
+            for (int i = 0; i < 60 * 13; ++i) {
+                const double t = i / 60.0;
+                std::vector<Note> now;
+                for (const Note& n : notes)
+                    if (n.start <= t) {
+                        now.push_back(n);
+                        now.back().end = n.end <= t ? n.end : n.start - 1.0;
+                    }
+                left.follow(now);
+                right.follow(now);
+                meeting = LiveHand::meet(left, right, t, meeting);
+                const auto l = left.at(t, 1.0 / 60.0, meeting, { after }), r = right.at(t, 1.0 / 60.0, meeting, { after });
+                if (t > 5.0 && t < 11.9)
+                    wandered = r.presence > 0.0f ? wandered + std::fabs(r.pose.x - last) : wandered;
+                last = r.pose.x;
+                if (r.presence > 0.3f && l.presence > 0.3f)
+                    apart = std::min(apart, between(shapeOf(l, Hand::left, t), shapeOf(r, Hand::right, t)));
+                shown[0] = i == 60 * 6 ? r.presence : shown[0];
+                shown[1] = i == 60 * 11 ? r.presence : shown[1];
+                shown[2] = i == (int) (60 * 12.2) ? r.presence : shown[2];
+                if (i == (int) (60 * 12.17))
+                    for (std::size_t f = 0; f < 5; ++f)
+                        off = r.pressed[f] > 0.5f ? std::min(off, std::fabs(r.tips[f].x - keyX(67))) : off;
+            }
+            const bool wanted = after <= 0.0f ? shown[0] <= 0.0f && shown[1] <= 0.0f : after < Idle::kNever ? shown[0] > 0.99f && shown[1] <= 0.0f : shown[0] > 0.99f && shown[1] > 0.99f;
+            char text[200];
+            std::snprintf(text, sizeof text, "played live, told %.0f s: there %.1f after four seconds without a note, %.1f after nine; %.2f of a key wandered meanwhile, %.2f between them, %.2f off its key when it plays again",
+                          after, shown[0], shown[1], wandered, apart, off);
+            check(wanted && wandered < 0.6f && apart > 0.0f && shown[2] > 0.99f && off < 0.45f, text);
+        }
+    }
     // A player's: the choice made at each strike stands, and the hand is there within a moment.
     {
         LiveHand hand(Hand::right);

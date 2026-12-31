@@ -13,6 +13,7 @@
 #include "ui/StreamLookPanel.h"
 #include "StreamLook.h"
 #include "ui/GalleryPanel.h"
+#include "ui/FlatPanel.h"
 #include "ui/StagePanel.h"
 #include "ui/VideoPanel.h"
 #include "ui/NamingDialog.h"
@@ -592,6 +593,10 @@ int runUiSnapshots(const juce::StringArray& arguments)
         StagePanel pianoPanel(piano);
         pianoPanel.setSize(1100, 300);
         save(pianoPanel, "stage");
+        FlatPiano flat(settings, look, false);
+        FlatPanel flatPanel(flat);
+        flatPanel.setSize(1100, 240);
+        save(flatPanel, "flat");
         for (const auto& [name, key] : { std::pair { "stage-mood", "fire" }, std::pair { "stage-mood-gallery", "gallery/rainy-window" } }) {
             piano.setMood(key);
             MoodEditor mood(piano);
@@ -764,8 +769,49 @@ int runCheckUpdate(const juce::StringArray& arguments)
     return code;
 }
 
+namespace {
+
+/// What the load's meter says of outputs that are fine, and of others that are not (AudioCycle.h): each asks `asked` frames at once, in
+/// blocks of 128 at 48 kHz, for ten seconds; the engine takes `work` of a block's time. The number of failures.
+int checkDropouts()
+{
+    struct Output { const char* what; int asked; double work; int heldBack, dropouts; }; // (heldBack: one cycle in so many comes 40 ms late)
+    constexpr Output outputs[] = { { "a block at a time", 128, 0.33, 0, 0 }, { "1024 frames at once, eight blocks in a row", 1024, 0.33, 0, 0 },
+                                   { "the same, an engine that does not follow", 1024, 1.2, 0, 469 }, { "the same, held back twice", 1024, 0.33, 200, 2 },
+                                   { "a block at a time, held back twice", 128, 0.33, 1500, 2 } };
+    int bad = 0;
+    for (const Output& o : outputs) {
+        CycleMeter meter;
+        double now = 0.0, free = 0.0;
+        int dropouts = 0, cycles = 0;
+        float used = 0.0f;
+        for (double due = 0.0; due < 10.0; due += o.asked / 48000.0) {
+            now = std::max(free, due) + ((cycles * 7) % 5) * 0.0001; // (never quite on time)
+            if (o.heldBack > 0 && cycles > 0 && cycles % o.heldBack == 0) {
+                now += 0.040;
+                due += 0.040;
+            }
+            for (int done = 0; done < o.asked; done += 128) {
+                const auto seen = meter.after(now, now + o.work * 128.0 / 48000.0, 128, o.asked == 128 ? 0 : o.asked, 48000.0, 0.0);
+                now += o.work * 128.0 / 48000.0;
+                dropouts += (seen.gap ? 1 : 0) + (seen.late ? 1 : 0);
+                used = seen.whole ? seen.used : used;
+            }
+            free = now;
+            ++cycles;
+        }
+        const bool ok = std::abs(dropouts - o.dropouts) <= (o.dropouts > 100 ? 1 : 0) && std::abs(used - o.work) < 0.01;
+        std::printf("[%s]  dropouts of an output that asks %s: %d (load %.0f %%)\n", ok ? "PASS" : "FAIL", o.what, dropouts, 100.0 * used);
+        bad += ok ? 0 : 1;
+    }
+    return bad;
+}
+
+} // namespace
+
 int runOverloadCheck(const juce::StringArray&)
 {
+    const int bad = checkDropouts();
 #if JUCE_LINUX
     // A thread as the audio's, made realtime as the interface makes it, first given blocks that each take twice as long as they last, then
     // one that takes 150 ms alone. Without what holds the limit off, the kernel ends this program in the first quarter of a second.
@@ -802,7 +848,7 @@ int runOverloadCheck(const juce::StringArray&)
         phase = 9;
         audio.join();
         std::printf("skipped: no realtime thread is to be had here\n");
-        return 0;
+        return bad;
     }
     phase = 1;
     while (phase == 1)
@@ -813,10 +859,10 @@ int runOverloadCheck(const juce::StringArray&)
     std::printf("[%s]  a second of blocks that cannot be made in time: the program lives, its audio thread still realtime\n", held ? "PASS" : "FAIL");
     std::printf("[%s]  a block of 150 ms alone: the thread was given a normal priority (%d warnings, %s)\n", caught ? "PASS" : "FAIL",
                 linuxaudio::overruns() - during, normal ? "normal since" : "still realtime");
-    return (held ? 0 : 1) + (caught ? 0 : 1);
+    return bad + (held ? 0 : 1) + (caught ? 0 : 1);
 #else
     std::printf("skipped: only Linux ends a program for this\n");
-    return 0;
+    return bad;
 #endif
 }
 

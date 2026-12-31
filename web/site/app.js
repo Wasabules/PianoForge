@@ -4,7 +4,7 @@
 // worklet that runs the engine (worklet.js, pianoforge.wasm).
 import { SLIDERS, SOUND, GESTURE_ACTIONS, engineCommands, presetControls, describeGesture, gestureKeys, noteName } from './sound.js';
 import { TakeLog, WavFile, midiFile as takeMidi } from './take.js';
-import { HANDS, MOODS, Stage } from './stage.js';
+import { HANDS, IDLE, MOODS, Stage } from './stage.js';
 
 const $ = (id) => document.getElementById(id);
 /// The rooms, the listening positions, the temperaments and the factory presets: the engine's own, written by the build.
@@ -1652,7 +1652,7 @@ function received(data) {
 }
 
 // ---- The piano in 3D (stage.js): over the keyboard, when it is asked for ----
-function stageLook() { return { mood: Number($('stageMood').value), ...HANDS[Number($('stageHands').value)].look, smoothing: 1 }; }
+function stageLook() { return { mood: Number($('stageMood').value), ...HANDS[Number($('stageHands').value)].look, handsIdle: Number($('stageIdle').value), smoothing: 1 }; }
 
 const STAGE_WAITS = [1, 3, 8, 20]; // seconds before each new try, when its files did not arrive
 let stageTries = 0, stageRetry = 0;
@@ -1716,9 +1716,11 @@ function stageSaid(data) {
 function buildStage() {
   MOODS.forEach((name, i) => $('stageMood').add(new Option(name, String(i))));
   HANDS.forEach((h, i) => $('stageHands').add(new Option(h.name, String(i))));
+  IDLE.forEach((i) => $('stageIdle').add(new Option(i.name, String(i.seconds))));
   $('stageMood').value = String(store.get('stageMood', 12));
   $('stageHands').value = String(store.get('stageHands', 2));
-  for (const id of ['stageMood', 'stageHands'])
+  $('stageIdle').value = String(store.get('stageIdle', IDLE[0].seconds));
+  for (const id of ['stageMood', 'stageHands', 'stageIdle'])
     $(id).addEventListener('change', () => {
       store.set(id, Number($(id).value));
       stage?.setLook(stageLook());

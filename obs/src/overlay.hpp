@@ -216,6 +216,7 @@ private:
 struct PlayedNote {
     int key = 0, velocity = 0, hand = kNoHand;
     std::uint64_t start = 0, end = std::numeric_limits<std::uint64_t>::max(), sound = std::numeric_limits<std::uint64_t>::max();
+    bool foretold = false; // it is of a music that was known before it was heard (KeyboardState::foretold)
     bool open() const noexcept { return end == std::numeric_limits<std::uint64_t>::max(); }
     /// Its key up, a pedal holding its sound.
     bool ringing() const noexcept { return !open() && sound == std::numeric_limits<std::uint64_t>::max(); }
@@ -291,6 +292,18 @@ public:
     {
         out.clear();
         out.swap(strikes);
+    }
+    /// The note struck on `key` at frame `start` is of a music that is known, which says whose hand it is: no longer an estimate.
+    void foretold(int key, std::uint64_t start, int hand)
+    {
+        for (auto it = played.rbegin(); it != played.rend(); ++it)
+            if (it->key == key && it->start == start) {
+                it->foretold = true;
+                it->hand = hand;
+                break;
+            }
+        if (auto& light = lights[(std::size_t) std::clamp(key, 0, 127)]; light.struck && light.pressed == start)
+            light.hand = hand;
     }
     std::size_t waiting() const noexcept { return pending.size(); }
     const HandEstimator& estimator() const noexcept { return hands; }

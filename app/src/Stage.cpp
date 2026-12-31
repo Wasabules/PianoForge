@@ -2,8 +2,6 @@
 
 #include "Stage.h"
 
-#include "OwnLocation.h"
-
 #include <scene.hpp> // stage/: the notes of a file, a hand to each
 
 namespace pf::app {
@@ -14,7 +12,7 @@ struct Known {
     const char* key;
     double fallback;
 };
-constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 }, { "stageHands", 0 }, { "stageHandsBody", 40 }, { "stageHandsOf", 1 }, { "stageSkin", 25 }, { "stageUndertone", 0 }, { "stageSmoothing", 3 }, { "stageLamp", 0 } };
+constexpr Known kSettings[] = { { "stageRange", 88 }, { "stageSecondsAhead", 3.0 }, { "stagePitch", 26.0 }, { "stageAlwaysRise", 0 }, { "stageMood", 0 }, { "stageMoodLoud", -1 }, { "stageMoodForce", 50 }, { "stageMoodTour", 4294967295.0 }, { "stageHands", 0 }, { "stageHandsBody", 40 }, { "stageHandsOf", 1 }, { "stageSkin", 25 }, { "stageUndertone", 0 }, { "stageSmoothing", 3 }, { "stageLamp", 0 }, { "stageHandsIdle", 6 } };
 constexpr const char* kLight = "stageLight"; // the one chosen, in writing
 // Beside the numbers of the stage's moods: the moods that are not the stage's, by their keys.
 constexpr const char *kMood = "stageMoodKey", *kLoud = "stageMoodLoudKey", *kNotInTour = "stageMoodTourWithout";
@@ -171,6 +169,7 @@ pf::StageLook Stage::lookNow() const
     l.flesh = get(Setting::handsOf) > 0.5 ? 1.0f : 0.0f;
     l.skin = (float) std::clamp(get(Setting::skin), 0.0, 100.0);
     l.undertone = (float) std::clamp(get(Setting::undertone), -100.0, 100.0);
+    l.handsIdle = (float) std::clamp(get(Setting::handsIdle), 0.0, 100.0);
     l.smoothing = (float) std::clamp(get(Setting::smoothing), 0.0, 4.0);
     if (get(Setting::lamp) > 0.5) // (else the stage gives each mood its own, as it comes and goes)
         l.lamp = light();
@@ -215,17 +214,7 @@ void Stage::poll()
         }
     }
 
-    // The program: there when someone watches.
-    const double now = juce::Time::getMillisecondCounterHiRes();
-    if (process != nullptr && !process->isRunning()) {
-        if (now - startedMs < 3000.0 && link.wanted(1.0)) // it could not draw, or crashed
-            ++failures;
-        else
-            failures = 0;
-        process.reset();
-    }
-    if (process == nullptr && link.wanted(1.0) && !link.stageIsHere() && now - startedMs > (failures == 0 ? 500.0 : failures < 4 ? 3000.0 : 30000.0))
-        start();
+    drawing.poll(settings.getValue("stageCard")); // the program: there when someone watches
 }
 
 pf::StageFilm Stage::film() const
@@ -253,62 +242,6 @@ juce::String Stage::lookAt(const juce::File& video, Video& out)
         return "This video cannot be used";
     out = { words[1].getIntValue(), words[2].getIntValue(), words[3].getDoubleValue(), words[4].getDoubleValue(), words[5] == "sound" };
     return {};
-}
-
-juce::File Stage::program()
-{
-    if (const auto named = juce::SystemStats::getEnvironmentVariable("PIANOFORGE_STAGE", {}); named.isNotEmpty())
-        return juce::File(named);
-#if JUCE_WINDOWS
-    const juce::String name = "pianoforge-stage.exe";
-#else
-    const juce::String name = "pianoforge-stage";
-#endif
-    const auto here = executableFolder();
-    if (const auto beside = here.getChildFile(name); beside.existsAsFile())
-        return beside;
-    // A build folder: <build>/app/PianoForgeApp_artefacts/<configuration>/ and <build>/stage/ (macOS: inside the .app), or
-    // <build>/stage/<configuration>/ (Visual Studio's).
-    auto up = here;
-    for (int i = 0; i < 7; ++i, up = up.getParentDirectory())
-        for (const auto& built : { up.getChildFile("stage/" + name), up.getChildFile("stage/" + here.getFileName() + "/" + name) })
-            if (built.existsAsFile())
-                return built;
-    return {};
-}
-
-void Stage::start()
-{
-    startedMs = juce::Time::getMillisecondCounterHiRes();
-    const auto file = program();
-    if (!file.existsAsFile()) {
-        trouble = "The 3D piano's program (pianoforge-stage) is not beside PianoForge";
-        failures = 4;
-        return;
-    }
-    trouble.clear();
-    juce::StringArray command { file.getFullPathName(), "--serve" };
-    if (const auto card = settings.getValue("stageCard"); card.isNotEmpty())
-        command.addArray({ "--card", card });
-    process = std::make_unique<juce::ChildProcess>();
-    if (!process->start(command, 0)) {
-        process.reset();
-        trouble = "The 3D piano's program does not start";
-        ++failures;
-    }
-}
-
-juce::String Stage::status() const
-{
-    if (!link.isOpen())
-        return "Another PianoForge is running: the 3D piano shows that one";
-    if (trouble.isNotEmpty())
-        return trouble;
-    float ms = 0.0f;
-    const auto text = juce::String::fromUTF8(link.status(ms).c_str());
-    if (!link.stageIsHere())
-        return text.startsWith("Cannot") ? text : juce::String("Starting...");
-    return ms > 0.0f ? text + "  -  " + juce::String(ms, 1) + " ms a picture" : text;
 }
 
 } // namespace pf::app

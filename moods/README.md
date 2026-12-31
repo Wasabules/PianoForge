@@ -2,7 +2,7 @@
 # Moods for the 3D piano
 
 A mood is what the 3D piano's notes are made of, what a strike throws up, how its waves go, the place behind the piano and the light on
-the keys. Seventeen come with it. This folder is the gallery: moods that people made, which come with PianoForge too. This page says how
+the keys. Eighteen come with it. This folder is the gallery: moods that people made, which come with PianoForge too. This page says how
 to make one, in three ways that go further and further, and how to share it.
 
 ![The four that are there: a rainy window, a forest of spirits, first snow, rain on the city](../docs/images/stage-gallery.jpg)
@@ -59,7 +59,7 @@ lamp = 62/42,0,205,40,-70,38,20,45,0
 ```
 
 `base` is the mood it is made from: `glass`, `water`, `fire`, `nature`, `cosmos`, `storm`, `ice`, `gold`, `neon`, `blossom`, `summer`,
-`festival`, `comet`, `tide`, `magic`, `aura` or `concert`. What the notes and the keys look like is always that one's. All the rest is
+`festival`, `comet`, `tide`, `magic`, `aura`, `concert` or `tiles`. What the notes and the keys look like is always that one's. All the rest is
 optional: what is not there stays as it is in that mood. Most numbers are hundredths of what it does: 200 is twice as much.
 
 The shapes: `spark`, `drop`, `bubble`, `petal`, `leaf`, `star`, `glow`, `snowflake`, `splinter`, `heart`, `seed`, `paper`, `lantern`, `bird`,

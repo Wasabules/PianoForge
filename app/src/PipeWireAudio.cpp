@@ -2,6 +2,7 @@
 
 #include "PipeWireAudio.h"
 
+#include "AudioCycle.h"
 #include "LinuxAudio.h"
 
 #if PIANOFORGE_PIPEWIRE
@@ -548,12 +549,14 @@ private:
         {
             const juce::SpinLock::ScopedTryLockType guard(d.callbackLock);
             if (guard.isLocked() && d.callback != nullptr && n > 0) {
+                framesAskedAtOnce = n;
                 for (int done = 0; done < n;) {
                     const int chunk = std::min(n - done, d.block);
                     float* const outs[2] = { out[0] + done, channels > 1 ? out[1] + done : nullptr };
                     d.callback->audioDeviceIOCallbackWithContext(nullptr, 0, outs, (int) channels, chunk, {});
                     done += chunk;
                 }
+                framesAskedAtOnce = 0;
             } else {
                 for (std::uint32_t c = 0; c < channels; ++c)
                     if (out[c] != nullptr)

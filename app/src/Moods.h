@@ -34,7 +34,7 @@ struct StageMoodParcel {
     juce::String place;       // place.glsl, or nothing
 };
 
-/// The 3D piano's moods: the stage's seventeen, those of the gallery that come with PianoForge (moods/), and those people make
+/// The 3D piano's moods: the stage's own, those of the gallery that come with PianoForge (moods/), and those people make
 /// or are sent, a folder each beside the settings (Moods/<name>). How one of the first two is tuned is in the settings; one of
 /// one's own is its folder, whose mood.txt may be written by hand too: it is read again when it changes.
 class Moods {

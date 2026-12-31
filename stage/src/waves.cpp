@@ -94,7 +94,7 @@ void sendWave(Frame& out, const Look& look, const Strike& s, float hard)
     const WaveLaw law = lawOf(look);
     const bool burst = mood == Mood::festival && fliesAs(look) == mood; // (it leaves the firework, not the key)
     const float t = s.age - (burst ? kBurstLate : 0.0f), strength = law.strength(t, hard);
-    if (mood == Mood::glass || strength <= 0.0f)
+    if (sober(mood) || strength <= 0.0f)
         return;
     const float y = kStrikeLine + (burst ? burstHeight(s, hard * (look.tuned.to.reach / 100.0f)) : 0.0f);
     out.waves.push_back({ s.x, y, law.radius(t, hard), strength, { s.colour.x, s.colour.y, s.colour.z }, (law.thick + law.spread * t) * (0.7f + 0.3f * std::sqrt(hard)), { -1.0f, -1.0f }, t, hard });

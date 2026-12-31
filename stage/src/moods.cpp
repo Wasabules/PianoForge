@@ -186,7 +186,7 @@ void Dye::on(Vec3 p, float& size_, Vec3& way, SpriteKind& kind, Vec3& c, float s
 Mood fliesAs(const Look& look) noexcept
 {
     const int as = (int) std::lround(look.tuned.to.flies);
-    return as > 0 && as < kMoods ? (Mood) as : moodOf(look);
+    return as > 0 && as < kMoods && !sober((Mood) as) ? (Mood) as : moodOf(look);
 }
 
 float waver(Mood mood, double clock, std::uint32_t seed) noexcept

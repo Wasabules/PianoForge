@@ -12,6 +12,7 @@
 
 #include <pianoforge/midi_sequence.hpp>
 #include <pianoforge/skin_tints.hpp>
+#include <pianoforge/stream_look.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -112,7 +113,7 @@ int main(int argc, char** argv)
         return 0;
     }
     if (options.count("serve") != 0)
-        return serve(text("card", ""));
+        return options.count("flat") != 0 ? serveFlat(text("card", "")) : serve(text("card", ""));
     if (options.count("film-tools") != 0)
         return filmTools();
     if (options.count("video-is") != 0)
@@ -133,13 +134,15 @@ int main(int argc, char** argv)
                              "                  one's own (moods/README.md)] [--tune \"thrown=200; shape=petal\"] [--left hue] [--right hue]\n"
                              "                 [--piano x,y,x,y,x,y,x,y (a real one's corners in the picture, 0 to 1: back left, back right, front right,\n"
                              "                  front left; --keys its keys) [--tilt degrees] [--height keys]]\n"
-                             "                 [--hands 40 [--skin amber, or 50,45 [--lighter-hands]]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
+                             "                 [--hands 40 [--skin amber, or 50,45 [--lighter-hands]] [--idle 6 (seconds a hand that has nothing to play waits at its side,\n"
+                             "                  a longer rest and it leaves: 0 always, 100 never)]] [--smoothing 0 to 4] [--live (as if someone were playing it)]\n"
                              "                 [--light 60 (the notes')] [--lamp candles, or shadows/power,warmth,hue,tint,side,height,nearness,softness,flicker/... (each mood's own)]\n"
                              "                 [--eye x,y,z --toward x,y,z [--lens degrees] [--beside left|right (that hand followed)]]\n"
                              "                 --raw - | --bench | --moods [folder] (each mood drawn once: which are wrong)\n"
                              "                 | --film out.mp4 [--sound piano.wav] [--background place|transparent|green|blue|black] [--speed 1] [--video-sound 0 to 1]\n"
                              "                  (--from -2: two seconds before the music; the whole piece without --seconds; needs FFmpeg)\n"
-                             "pianoforge-stage --film-tools\npianoforge-stage --video-is file\npianoforge-stage --mood-numbers\npianoforge-stage --serve [--card name]\npianoforge-stage --cards\n");
+                             "                 --flat [tiles, or another style of the stream look] [--look \"fall=1; lanes=60\"] [--live] --raw - | --bench (the 2D piano)\n"
+                             "pianoforge-stage --film-tools\npianoforge-stage --video-is file\npianoforge-stage --mood-numbers\npianoforge-stage --serve [--flat] [--card name]\npianoforge-stage --cards\n");
         return 2;
     }
     std::ifstream in(midi, std::ios::binary);
@@ -152,6 +155,36 @@ int main(int argc, char** argv)
     }
     int width = 1920, height = 1080;
     std::sscanf(text("size", "1920x1080").c_str(), "%dx%d", &width, &height);
+    if (options.count("flat") != 0) { // the 2D piano: --flat tiles, or the number or the name of another of the stream look's styles
+        FlatJob job;
+        job.notes = notesOf(*sequence);
+        const std::string style = text("flat", "");
+        const auto& all = pf::look::styles();
+        const auto same = [&style](const std::string& name) { return style.size() <= name.size() && std::equal(style.begin(), style.end(), name.begin(), [](char a, char b) { return (a | 0x20) == (b | 0x20); }); };
+        const auto known = std::find_if(all.begin(), all.end(), [&](const auto& s) { return !style.empty() && same(s.label); });
+        if (!style.empty() && known == all.end()) {
+            std::fprintf(stderr, "no style called \"%s\"; there are:", style.c_str());
+            for (const auto& s : all)
+                std::fprintf(stderr, " %s,", s.label.c_str());
+            std::fprintf(stderr, " as the stream look's window names them\n");
+            return 1;
+        }
+        job.style = known == all.end() ? (int) pf::look::kPianoForge : known->value;
+        job.look = text("look", ""); // --look "fall=1; lanes=60"
+        std::replace(job.look.begin(), job.look.end(), ';', '\n');
+        job.look.erase(std::remove(job.look.begin(), job.look.end(), ' '), job.look.end());
+        job.card = text("card", "");
+        job.width = width;
+        job.height = height;
+        job.from = number("from", 0);
+        job.seconds = number("seconds", 5);
+        job.fps = number("fps", 60);
+        job.played = options.count("live") != 0;
+        job.transparent = options.count("transparent") != 0;
+        const bool bench = options.count("bench") != 0;
+        const int code = drawFlat(job, [bench](const std::vector<std::uint8_t>& bytes) { return bench || std::fwrite(bytes.data(), 1, bytes.size(), stdout) == bytes.size(); });
+        return std::fflush(stdout) == 0 ? code : 1;
+    }
     Look look;
     int firstKey = 21, lastKey = 108;
     std::sscanf(text("keys", "21-108").c_str(), "%d-%d", &firstKey, &lastKey);
@@ -227,6 +260,7 @@ int main(int argc, char** argv)
     look.hands = options.count("hands") != 0 ? (float) std::clamp(number("hands", 40), 1.0, 100.0) : 0.0f; // (alone: as many as by default)
     if (look.hands == 1.0f && text("hands", "").empty())
         look.hands = 40.0f;
+    look.handsIdle = std::max(0.0f, (float) number("idle", look.handsIdle));
 
     if (options.count("film") != 0) {
         pf::StageFilm film;
@@ -300,6 +334,7 @@ int main(int argc, char** argv)
         rightHand.set(notes.notes());
         HandPlan::makeWay(leftHand, rightHand);
     }
+    const Idle idle { look.handsIdle, keys.first, keys.count };
     Camera camera = makeCamera({ keys.first, keys.count }, look.pitch, width, height, look.hands > 0.0f ? (float) number("below", kBelowForHands) : 0.0f);
     if (options.count("piano") != 0) {
         pf::PianoPlacement piano;
@@ -355,7 +390,7 @@ int main(int argc, char** argv)
     };
     const auto build = [&](Frame& f, double t, const Look& l) {
         if (!played)
-            hands = { leftHand.at(t), rightHand.at(t) };
+            hands = { leftHand.at(t, 1.0, idle), rightHand.at(t, 1.0, idle) };
         buildFrame(f, played ? layers : std::vector<Layer> { { &notes, t, 1.0, motion } }, t, l, camera);
         if (l.hands > 0.0f)
             placeHands(f, hands[0], hands[1], l, t);
@@ -444,7 +479,7 @@ int main(int argc, char** argv)
         if (played)
             play(t);
         else if (elsewhere)
-            hands = { leftHand.at(t), rightHand.at(t) };
+            hands = { leftHand.at(t, 1.0, idle), rightHand.at(t, 1.0, idle) };
         if (elsewhere)
             lookFrom();
         Look shown = wearing(look, mood.now()), former = wearing(look, mood.before());

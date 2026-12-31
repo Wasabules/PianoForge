@@ -133,7 +133,7 @@ public:
         // --window-snapshot <file.png> [seconds] [--window-size WxH]: the window as it is after `seconds` (8 by default:
         // the profile loaded), a MIDI file given playing silently from the third second (its keys lit), saved as a PNG,
         // then quit. The README's screenshots (docs/images); with HOME pointed at a scratch folder. With --stage, the 3D
-        // piano's window opens as the piece starts, and is the one saved; with --customise, its mood taken apart beside it.
+        // piano's window opens as the piece starts, and is the one saved; with --customise, its mood taken apart beside it; with --flat, the 2D piano's.
         // With --video <file>, "Make a video" is, making that file as the settings say; it quits once the file is made.
         if (const int at = arguments.indexOf("--window-snapshot"); at >= 0) {
             const juce::File file = juce::File::getCurrentWorkingDirectory().getChildFile(arguments[at + 1]);
@@ -147,6 +147,8 @@ public:
                 if (window != nullptr && getCommandLineParameterArray().contains("--stage"))
                     if (auto* piano = dynamic_cast<StagePanel*>(&window->content().showStage()); piano != nullptr && getCommandLineParameterArray().contains("--customise"))
                         piano->editMood(true);
+                if (window != nullptr && getCommandLineParameterArray().contains("--flat"))
+                    window->content().showFlat();
             });
             juce::Timer::callAfterDelay((int) (1000.0 * seconds) - 1000, [this] { // the counters again, just before
                 if (window != nullptr)
@@ -164,6 +166,8 @@ public:
                         shown = &window->content().showVideo();
                     else if (getCommandLineParameterArray().contains("--stage"))
                         shown = &window->content().showStage();
+                    else if (getCommandLineParameterArray().contains("--flat"))
+                        shown = &window->content().showFlat();
                     const auto image = shown->createComponentSnapshot(shown->getLocalBounds(), true, 1.0f);
                     file.deleteFile();
                     juce::FileOutputStream out(file);

@@ -46,7 +46,8 @@ public:
         } else {
             g.setColour(theme::dim);
             g.setFont(theme::font(14.0f));
-            g.drawFittedText("The preview is OBS's own rendering: start OBS (with the PianoForge plugin) to see it here.\n"
+            g.drawFittedText("The preview is OBS's own rendering: start OBS (with the PianoForge plugin) to see it here,\n"
+                             "or open the 2D piano (Audio menu, Ctrl+Shift+B), which has the same look without OBS.\n"
                              "What you set here reaches OBS's keyboards as soon as it runs.",
                              getLocalBounds().reduced(24), juce::Justification::centred, 3);
         }
@@ -185,7 +186,6 @@ StreamLookPanel::StreamLookPanel(StreamLook& l) : look(l)
 {
     for (const auto& s : pf::look::styles())
         style.addItem(juce::String::fromUTF8(s.label.c_str()), s.value + 1);
-    style.setSelectedId(pf::look::kCustom + 1, juce::dontSendNotification);
     style.setTooltip("A whole look at once (the size, the keys shown and the timing kept). Change anything after: the style is a "
                      "starting point.");
     style.onChange = [this] {
@@ -203,7 +203,6 @@ StreamLookPanel::StreamLookPanel(StreamLook& l) : look(l)
         pf::look::Values values;
         values.set("width", look.values().get("width"));
         look.setAll(values);
-        style.setSelectedId(pf::look::kPianoForge + 1, juce::dontSendNotification);
         refresh();
     };
     addAndMakeVisible(reset);
@@ -237,6 +236,8 @@ StreamLookPanel::~StreamLookPanel()
 
 void StreamLookPanel::refresh()
 {
+    shown = look.changedMs();
+    style.setSelectedId(pf::look::styleOf(look.values()) + 1, juce::dontSendNotification);
     for (auto& page : pages)
         page->show(look.values());
     resized();
@@ -244,7 +245,8 @@ void StreamLookPanel::refresh()
 
 void StreamLookPanel::edited()
 {
-    style.setSelectedId(pf::look::kCustom + 1, juce::dontSendNotification);
+    shown = look.changedMs();
+    style.setSelectedId(pf::look::styleOf(look.values()) + 1, juce::dontSendNotification); // (one's own, most often)
     for (auto& page : pages)
         page->show(look.values()); // (a setting shows others: the hues by the colour mode...)
     resized();
@@ -254,6 +256,8 @@ void StreamLookPanel::timerCallback()
 {
     if (!isShowing())
         return;
+    if (shown != look.changedMs()) // changed in the 2D piano's window
+        refresh();
     auto& channel = look.channel();
     const float scale = (float) juce::Desktop::getInstance().getGlobalScaleFactor()
                         * (float) (getPeer() != nullptr ? getPeer()->getPlatformScaleFactor() : 1.0);

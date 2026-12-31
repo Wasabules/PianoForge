@@ -78,6 +78,7 @@ private:
     LiveHand players[2] { LiveHand(Hand::left), LiveHand(Hand::right) };
     LiveHand::Meeting meeting;             // the player's hands in each other's way
     std::vector<Note> own;                 // what the player adds to the music, or plays alone
+    Idle idle;                             // what a hand does that has nothing to play, by the look and the keys shown
     bool wasUnderWay = false, fresh = true; // fresh: the plans were made anew
     struct Turned {                        // a hand sent elsewhere at once goes there in a moment
         HandPlan::Aim shown, off;

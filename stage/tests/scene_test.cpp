@@ -326,7 +326,7 @@ int main()
         check(std::size(kMoodNames) == (std::size_t) kMoods, "a name for each");
     }
 
-    // The places behind the piano: each mood but the sober glass has one, the same at the same instant however it was reached;
+    // The places behind the piano: each mood but the two sober ones has one, the same at the same instant however it was reached;
     // one stands still enough in it, everything there is somewhere, a hard chord does something in it that a soft note does
     // not, and what happens there by itself is not what happened a while ago.
     {
@@ -342,10 +342,15 @@ int main()
         const std::vector<Note> hard { { 20.0, 21.0, 40, 122, Hand::left }, { 20.0, 21.0, 47, 122, Hand::left }, { 20.0, 21.0, 52, 122, Hand::left } }, soft { { 20.0, 21.0, 40, 24, Hand::left } };
         Frame none;
         at(Mood::glass, hard, 20.3, none);
-        check(none.scenery.nearby.empty() && none.scenery.distant.empty(), "no place behind the sober glass");
+        bool nothing = none.scenery.nearby.empty() && none.scenery.distant.empty();
+        at(Mood::tiles, hard, 20.3, none);
+        nothing = nothing && none.scenery.nearby.empty() && none.scenery.distant.empty() && !none.sprites.empty();
+        check(nothing, "no place behind the sober ones, the glass and the tiles");
         bool same = true, numbers = true, still = true, hears = true, anew = true;
         for (int m = 1; m < kMoods; ++m) {
             const auto mood = (Mood) m;
+            if (sober(mood))
+                continue;
             Frame first, again, quiet;
             at(mood, hard, 20.45, first);
             at(mood, soft, 3.0, again);
@@ -424,9 +429,11 @@ int main()
             return out;
         };
         const auto one = [](int key, int velocity) { return Note { 1.0, 1.4, (std::uint8_t) key, (std::uint8_t) velocity, Hand::right }; };
-        bool each = at(Mood::glass, { one(60, 100) }, 1.2).waves.empty(), dies = true, leaps = true;
+        bool each = at(Mood::glass, { one(60, 100) }, 1.2).waves.empty() && at(Mood::tiles, { one(60, 100) }, 1.2).waves.empty(), dies = true, leaps = true;
         for (int m = 1; m < kMoods; ++m) {
             const auto mood = (Mood) m;
+            if (sober(mood))
+                continue;
             const Frame soft = at(mood, { one(60, 30) }, 1.3), loud = at(mood, { one(60, 120) }, 1.3);
             each = each && soft.waves.size() == 1 && loud.waves.size() == 1 && loud.waves[0].strength > 2.0f * soft.waves[0].strength && loud.waves[0].radius > 1.25f * soft.waves[0].radius;
             float radius = 0.0f, last = 0.0f;
@@ -452,7 +459,7 @@ int main()
             if (early != 0 || most < 4)
                 std::printf("       %s: %d before, %d at the most\n", kMoodNames[(std::size_t) m], early, most);
         }
-        check(each, "a wave from each strike, the wider and the stronger the louder; none in the sober glass");
+        check(each, "a wave from each strike, the wider and the stronger the louder; none in the sober ones");
         check(dies, "it grows, and dies out without a jump");
         check(leaps, "where two of them meet something leaps up, once they do");
         // Which ones a wave stops against: the first on each side that comes head on and is hard enough. Not one struck where its

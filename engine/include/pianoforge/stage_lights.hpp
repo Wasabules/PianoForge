@@ -202,6 +202,7 @@ inline constexpr StageLight kMoodLights[] = {
     { 0, 45, { { 48, 2, 312, 8, -70, 44, 0, 58, 0 }, { 24, 10, 44, 45, 80, 38, 20, 50, 0 } } },                            // magic
     { 0, 60, { { 43, 4, 334, 8, -80, 37, 0, 30, 0 }, { 19, 0, 262, 55, 82, 32, 30, 40, 0 } } },                            // aura
     { 0, 62, { { 48, -4, 238, 5, -46, 56, 20, 16, 0 }, { 22, 0, 304, 60, 86, 38, 45, 20, 0 }, { 23, 0, 186, 62, -90, 34, 45, 20, 0 } } }, // concert: three spots
+    { 0, 44, { { 52, 3, 0, 0, -60, 48, 0, 60, 0 } } },                                                                     // tiles: a plain lamp
 };
 inline constexpr StageLight moodLight(int mood) noexcept { return kMoodLights[mood >= 0 && mood < (int) std::size(kMoodLights) ? mood : 0]; }
 

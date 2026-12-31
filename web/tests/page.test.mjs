@@ -9,7 +9,7 @@ import test from 'node:test';
 import { Host } from '../site/host.js';
 import { Recording } from '../site/recording.js';
 import { GESTURE_ACTIONS, SLIDERS, SOUND, describeGesture, engineCommands, presetControls, unknownKeys } from '../site/sound.js';
-import { HANDS, MOODS } from '../site/stage.js';
+import { HANDS, IDLE, MOODS } from '../site/stage.js';
 import { HeardClock } from '../site/stage-clock.js';
 import { TakeLog, WavFile, midiFile, pcm24 } from '../site/take.js';
 
@@ -188,6 +188,10 @@ test('the moods and the hands of the page are the stage\'s', () => {
   const exports = fs.readFileSync(new URL('../stage/exports.cpp', import.meta.url), 'utf8');
   for (const hands of HANDS)
     for (const name of Object.keys(hands.look)) assert.ok(exports.includes(`{ "${name}", &pf::StageLook::`), name);
+  assert.ok(exports.includes('{ "handsIdle", &pf::StageLook::'), 'a hand at rest');
+  const channel = fs.readFileSync(new URL('../../engine/include/pianoforge/stage_channel.hpp', import.meta.url), 'utf8');
+  const [, asMade] = channel.match(/handsIdle = (\d+)/);
+  assert.equal(IDLE[0].seconds, Number(asMade), 'the first of the list is what the hands do as they are made');
 });
 
 /** The module as a worker has it, nothing drawn: Node gives it the few things of a browser that it looks at. */

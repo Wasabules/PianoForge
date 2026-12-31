@@ -328,7 +328,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
     const float power = look.light / 60.0f, amount = look.sparkles / 50.0f;
     const Mood mood = moodOf(look);
     const pf::StageMood& to = look.tuned.to;
-    const bool flies = mood != Mood::glass || to.flies > 0.5f; // (the glass's own sparks are below)
+    const bool flies = !sober(fliesAs(look)); // (the sober ones' own sparks are below)
     const int place = placeOf(look);
     float crowd = 1.0f;
     const Dye dye = dyeOf(to, false, SpriteKind::spark, crowd);
@@ -394,7 +394,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
                 out.shock += 0.45f * flash;
                 out.pulse = out.pulse + colour * flash;
             }
-            if (flies || place != kNoPlace) {
+            if (flies || isPlace(place)) {
                 // Struck with others, it strikes harder: the chord's force, and which of its notes speaks for it.
                 float chord = 0.0f;
                 bool lowest = true;
@@ -479,7 +479,7 @@ void buildFrame(Frame& out, const std::vector<Layer>& layers, double clock, cons
 
     meetings(out, look, power, amount);
     settle(out.waves, look);
-    if (place != kNoPlace && !look.transparent && !camera.placed)
+    if (isPlace(place) && !look.transparent && !camera.placed)
         behind(out, look, placeClock(look, clock), power, amount, camera);
 
     // The nearest lights to the keys are the ones that count when there are too many.

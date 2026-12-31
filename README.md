@@ -17,8 +17,8 @@ technician-level settings; the listening lab switches between that reference and
 
 ## In pictures
 
-**The 3D piano** (Ctrl+B): the notes to come fall on a lacquered keyboard, in seventeen moods that each have their place, their
-waves and their lights, and that can be tuned and shared; two hands play what is heard, a file's notes or yours, live. It is
+**The 3D piano** (Ctrl+B): the notes to come fall on a lacquered keyboard, in eighteen moods, most with a place, waves and
+lights of their own, that can be tuned and shared; two hands play what is heard, a file's notes or yours, live. It is
 drawn here, in OBS, over a film of your own piano too, and in videos.
 
 ![The 3D piano](docs/images/stage.jpg)
@@ -58,7 +58,7 @@ keys it plays, the strings that ring, the audio load, the piece's level along it
 **In a browser**, at <https://geoffrey-lecoq.fr/PianoForge/>: the engine compiled to WebAssembly. Three steps lead to
 the first note (a piano, the engine, the keys); the MIDI gallery gives each piece's facts and its credit. It has the
 sound presets, the hammers' voicing, the tone, the convolution reverb, the temperaments, the recording and the exports
-of the application, and its 3D piano: the seventeen moods as they are made, the hands of glass or of skin. The autopilot, one's
+of the application, and its 3D piano: the eighteen moods as they are made, the hands of glass or of skin. The autopilot, one's
 own moods, OBS and the videos stay the application's.
 
 <table>
@@ -88,7 +88,7 @@ headless browser.
 | `docs/` | Building a profile from a sample bank: the tool, the method, the checks. |
 | `studies/` | Standalone computations and spikes behind design decisions (resonator precision, CPU budget, resynthesis). |
 | `plugin/` | The VST3 instrument (JUCE): the same engine, room, headphones, output tone and limiter in a host. |
-| `stage/` | The 3D piano (`pianoforge-stage`, C++ and OpenGL 4.1, no framework): glass notes falling to a lacquered keyboard, their light and reflections; a program of its own on the strongest graphics card, whose pictures go to the application's window and to OBS. |
+| `stage/` | The 3D piano (`pianoforge-stage`, C++ and OpenGL 4.1, no framework): glass notes falling to a lacquered keyboard, their light and reflections; a program of its own on the strongest graphics card, whose pictures go to the application's window and to OBS. The 2D piano's too, with the OBS plugin's own drawing. |
 | `moods/` | The gallery of moods for the 3D piano: those that people made, with the guide to make one and to share it. |
 | `obs/` | OBS Studio plugin: the PianoForge sound (on speakers, as heard or dry, its own level), keyboard (lit keys and pedals, rounded notes, lights and sparkles, with the sound), 3D piano and text sources, and chapter markers in OBS's recordings; fed by the application through shared memory. |
 | `improvisers/` | The autopilot's engines (Player > Autopilot): their adapters, their installer and the protocol, for adding others. |
@@ -142,6 +142,9 @@ cmake --install build/linux-gcc --component pianoforge --prefix ~/.local     # o
   a word. A hard passage at 192 kHz in blocks of 256 came to that: PianoForge closed by itself. Its audio thread now rests
   for an instant when it is late, and falls back to a normal priority before that limit, for five seconds; the sound may
   crackle, the application stays, and says what to change (a larger block, the engine's rate).
+
+  A graph that keeps a block of its own larger than PianoForge's (1024 frames against 128, say) asks for several blocks in a row, then
+  waits: the load and the dropouts are counted over all that it asks at once, so that this wait is not taken for sound missed.
 
   Audio > PipeWire turns the asking off (the graph then keeps its own block, never under its `clock.min-quantum`)
   and shows what the graph does (its block, its rate, the latency to the device, its xruns); Audio > Performance
@@ -288,11 +291,21 @@ pause the MIDI file (A0 twice), and in OBS through the plugin: start or stop the
 stream, add a chapter marker, change scene; and the 3D piano's next mood (A#0 twice) or the one before (B0 twice). The on-screen keyboard marks the gestures' keys (a dot, two for a key
 struck twice); the mouse over one says what it does.
 
-Audio > Stream look (OBS keyboard): the look of the OBS plugin's keyboard, set here as in OBS's properties, in tabs
+Audio > Stream look (OBS keyboard, 2D piano): the look of the OBS plugin's keyboard, set here as in OBS's properties, in tabs
 (keyboard, colours, notes, lights, sparkles, velocity, powerful chords) with the styles and a way back to the defaults,
 and its preview as OBS renders it (while OBS runs with the plugin). Each side follows the other: an edit here reaches
 every keyboard synchronised in OBS, one there comes here, the newest wins; a look set while OBS is closed reaches it
 when it starts.
+
+Audio > 2D piano (Ctrl+Shift+B): that same keyboard in a window of PianoForge's, without OBS: the same drawing, the same look, in the
+room the window gives it, wide or upright, or on the whole screen (F11, or a double click). *Falling*, the notes of the MIDI file
+or of the autopilot come down to their keys before they are heard, in the hand's colour; what you play yourself still rises, over
+them. *Notes of*: light, the rounded bars that glow, or tiles, plain blocks with a little relief, light for the white
+keys and dark for the black ones. *Lanes* draws a dark
+sheet over the keys, with a lane for each and a line between the octaves. The style *Tiles* is all of that at once, the look of the videos
+people learn a piece from. These are settings of the stream look: the OBS keyboard has them too.
+
+![The 2D piano, in tiles](docs/images/piano-2d.jpg)
 
 Audio > 3D piano (Ctrl+B): the piano as the tutorial videos show it. The notes of the MIDI file open in the player, or
 of the autopilot, fall as bars of glass with a light in them, to the keys they play, over a keyboard of ivory and
@@ -318,6 +331,12 @@ Seven more are drawn, flat and in tones, as an animated film's pictures: summer 
 its high clouds), festival (paper lanterns along a river, and fireworks), comet (nightfall over a lake and a lit town), tide
 (lights over a sea that a small train crosses), magic (ribbons, hearts, magic circles and a castle in the clouds), aura
 (energy, a canyon whose ground cracks) and concert (light bars, a hall, a crowd).
+
+And one is as plain as can be, for who wants to read the notes and nothing else: tiles, solid blocks of one colour that fall
+down a lane for each key, those of the black keys narrower and much darker, a line between two octaves, a shadow under each block for
+all depth. No place, no waves, a few sparks at the strike (*Sparkles*, in the stream look, takes them away).
+
+![Tiles, with the hands](docs/images/stage-tiles.jpg)
 
 These places are not pictures behind the piano: each has its depth, seen from an eye that moves a little, so that what is
 near slides over what is far, and the water, the ice or the wet street mirror the rest. Things live there by themselves, never
@@ -378,6 +397,10 @@ is broken from the bass up, and what comes sooner than an arm could be there wai
 hand points where its forearm does; rather than strain, a finger slides along its key, and lets it go when the hand has to
 leave. Where the two hands meet they sit side by side, each reaching with its nearest finger, a free thumb tucked along its
 own hand; one goes over the other only where the music is truly written so.
+
+A hand that has nothing to play for a while does not follow the other one about. It goes to the middle of its own side of the
+keyboard and waits there, still, when its next notes come within six seconds; for longer it leaves the picture, and is back
+before they do. The list beside the hands' says otherwise if you like: always wait there, or always leave.
 
 How hard each note is struck shows in the hand, live too. Soft, a finger is laid on its key and presses it: in a scale it
 leaves it by some 2 cm, and comes down at a quarter of a metre a second. Loud, it is thrown at the key from 5 cm, six times

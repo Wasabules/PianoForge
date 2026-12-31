@@ -460,7 +460,7 @@ void Renderer::keepReady(const Worn& worn)
     l.music = musicSeen;
     l.clock = clockSeen;
     dress(l);
-    if (const int place = placeOf(l); place != kNoPlace && place < kMoods)
+    if (const int place = placeOf(l); isPlace(place) && place < kMoods)
         placeShaders((Mood) place);
 }
 

@@ -29,7 +29,7 @@ enum MenuId {
     // Engine
     kEngineReference = 20, kEngineModal, kEngineModalB, kChooseProfileB, kMatchLevels, kEngineOption = 30, kEngineSettings = 50, kRoomToggle, kRoomSettings, kHeadphones, kToneSettings,
     // Audio
-    kAudioSettings = 60, kPerformance, kResetDropouts, kStreamLook, kStage,
+    kAudioSettings = 60, kPerformance, kResetDropouts, kStreamLook, kStage, kFlat,
     // Keyboard
     kVelocityCurve = 70, kAzerty, kQwerty, kOctaveDown, kOctaveUp, kVelocityDown, kVelocityUp, kPedalCurve, kGestures,
     // Help
@@ -237,6 +237,10 @@ MainComponent::MainComponent()
     stagePanel = std::make_unique<StagePanel>(*stage);
     stagePanel->onColours = [this] { showSettings(SettingsPanel::Section::streamLook); };
     stagePanel->addKeyListener(this); // the player's shortcuts there too
+    flat = std::make_unique<FlatPiano>(*settings, *streamLook, host.stageChannel().isOpen());
+    flatPanel = std::make_unique<FlatPanel>(*flat);
+    flatPanel->onLook = [this] { showSettings(SettingsPanel::Section::streamLook); };
+    flatPanel->addKeyListener(this);
     stagePanel->onVideo = [this] { showVideo(); };
     videoPanel = std::make_unique<VideoPanel>(*stage, host, *settings);
     videoPanel->sound = [this](juce::String& error) {
@@ -449,6 +453,8 @@ MainComponent::~MainComponent()
     videoWindow.reset();
     videoPanel.reset(); // (a film not finished is dropped)
     stageWindow.reset();
+    flatWindow.reset();
+    flatPanel.reset();
     stagePanel.reset();
     streamLookPanel.reset();
     performanceWindow.reset();
@@ -611,7 +617,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&)
         menu.addItem(item(kAudioSettings, "Audio, MIDI and streaming..."));
         menu.addItem(item(kPerformance, "Performance...", "Ctrl+P"));
         menu.addItem(item(kStage, "3D piano (falling notes, lights)...", "Ctrl+B"));
-        menu.addItem(item(kStreamLook, "Stream look (OBS keyboard)..."));
+        menu.addItem(item(kFlat, "2D piano (falling notes, tiles)...", "Ctrl+Shift+B"));
+        menu.addItem(item(kStreamLook, "Stream look (OBS keyboard, 2D piano)..."));
         menu.addSeparator();
         menu.addItem(item(kResetDropouts, "Reset the dropout counters"));
         break;
@@ -740,6 +747,7 @@ void MainComponent::menuItemSelected(int id, int)
     case kPedalCurve: openPedalCurve(); break;
     case kGestures: showSettings(SettingsPanel::Section::gestures); break;
     case kStage: showStage(); break;
+    case kFlat: showFlat(); break;
     case kStreamLook: showSettings(SettingsPanel::Section::streamLook); break;
     case kAzerty: setKeyLayout(kLayoutAzerty); break;
     case kQwerty: setKeyLayout(kLayoutQwerty); break;
@@ -774,6 +782,12 @@ juce::Component& MainComponent::showStage()
     return *stagePanel;
 }
 
+juce::Component& MainComponent::showFlat()
+{
+    showWindow(flatWindow, "2D piano", *flatPanel);
+    return *flatPanel;
+}
+
 void MainComponent::showShortcuts()
 {
     const bool azerty = keyLayout == kLayoutAzerty;
@@ -786,7 +800,7 @@ void MainComponent::showShortcuts()
               "MIDI file player\n  Ctrl+O: open a MIDI file (or drop it on the window)\n  Ctrl+Space: play / pause\n"
               "  Ctrl+Home: stop, back to the start\n  Ctrl+Left / Ctrl+Right: 5 s back / forward\n  Ctrl+L: loop\n\n"
               "Application\n  Ctrl+R: record / stop\n  Ctrl+S: save the last take\n  Ctrl+1 / Ctrl+2: reference / modal engine\n"
-              "  Ctrl+T: the gallery (recordings and takes)\n  Ctrl+I: the autopilot\n  Ctrl+B: the 3D piano\n  Ctrl+E: engine settings\n  Ctrl+D: tone and dynamics\n  Ctrl+M: room settings\n  Ctrl+H: heard on headphones / speakers\n  Ctrl+,: settings and presets (the last section shown)\n  Ctrl+P: performance\n  F1: this list\n  Ctrl+Q: quit\n\n"
+              "  Ctrl+T: the gallery (recordings and takes)\n  Ctrl+I: the autopilot\n  Ctrl+B: the 3D piano\n  Ctrl+Shift+B: the 2D piano\n  Ctrl+E: engine settings\n  Ctrl+D: tone and dynamics\n  Ctrl+M: room settings\n  Ctrl+H: heard on headphones / speakers\n  Ctrl+,: settings and presets (the last section shown)\n  Ctrl+P: performance\n  F1: this list\n  Ctrl+Q: quit\n\n"
               "Piano gestures, on the MIDI keyboard (Keyboard > Piano gestures)\n" + gesturesHelp()
             + "\nThe mouse plays too: lower on a key is louder.");
 }
@@ -1112,7 +1126,12 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
         case 'M': showSettings(SettingsPanel::Section::room); return true;
         case 'T': openTakes(); return true;
         case 'I': showWindow(improviserWindow, "Autopilot", *improviserPanel); return true;
-        case 'B': showStage(); return true;
+        case 'B':
+            if (key.getModifiers().isShiftDown())
+                showFlat();
+            else
+                showStage();
+            return true;
         case 'H': toggleHeadphones(); return true;
         case 'P': showWindow(performanceWindow, "Performance", performancePanel); return true;
         case ',': showSettings(settingsPanel->section()); return true;
@@ -2919,6 +2938,7 @@ void MainComponent::timerCallback()
     if (streamLook != nullptr && ++streamLookTicks % 2 == 0) { // the stream look, with OBS, and the 3D piano, ten times a second
         streamLook->poll();
         stage->poll();
+        flat->poll();
     }
     if (desktop != nullptr && ++desktopTicks % 10 == 0) { // the desktop, twice a second
         desktop->tick();
@@ -3019,7 +3039,7 @@ void MainComponent::timerCallback()
                         theme::busy);
         } else if (!overloadTold && (juce::Time::getCurrentTime() - load.since).inSeconds() > 20.0) { // (what the start costs is over)
             overloadTold = true;
-            showMessage("Audio: the sound does not keep up with blocks of " + juce::String(1000.0 * device->getCurrentBufferSizeSamples() / std::max(1.0, rate), 1)
+            showMessage("Audio: the sound does not keep up with blocks of " + juce::String(load.blockMs, 1)
                             + " ms (" + juce::String(load.dropouts) + " dropouts). A larger block leaves it time: Audio > Audio, MIDI and streaming.",
                         theme::busy);
         }

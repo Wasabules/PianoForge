@@ -27,13 +27,14 @@ void StreamLook::poll()
     if (!fromObs)
         return;
     seen = true;
-    pf::look::Values theirs;
+    pf::look::Values theirs = current; // (a plugin older than this knows fewer settings: what it does not say stays as it is)
     theirs.read(text);
     if (theirs == current)
         return;
     if (obsChanged >= changed) { // OBS's is the newest (or as new): it is the look
         current = theirs;
         changed = obsChanged;
+        link.publish(current.text(), changed); // (the 2D piano reads it from here; OBS has it already)
         save();
         if (onChanged)
             onChanged();

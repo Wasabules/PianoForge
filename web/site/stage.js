@@ -6,12 +6,19 @@
 
 /** The moods, by their numbers (the stage's: engine/include/pianoforge/stage_mood.hpp, kStageMoodNames). */
 export const MOODS = ['Glass', 'Water', 'Fire', 'Nature', 'Cosmos', 'Storm', 'Ice', 'Gold', 'Neon', 'Blossom',
-  'Summer sky', 'Festival', 'Comet', 'Tide', 'Magic', 'Aura', 'Concert'];
+  'Summer sky', 'Festival', 'Comet', 'Tide', 'Magic', 'Aura', 'Concert', 'Tiles'];
 /** The hands, as numbers of the stage's look. */
 export const HANDS = [
   { name: 'None', look: { hands: 0, flesh: 0 } },
   { name: 'Glass', look: { hands: 40, flesh: 0 } },
   { name: 'Skin', look: { hands: 100, flesh: 1, skin: 25 } },
+];
+/** What a hand does that has nothing to play while the other one goes on: how long it waits at its side, in seconds (a longer rest, and
+ *  it leaves; pf::StageLook::handsIdle). */
+export const IDLE = [
+  { name: 'Waits, then leaves', seconds: 6 },
+  { name: 'Waits at its side', seconds: 100 },
+  { name: 'Leaves', seconds: 0 },
 ];
 const MOST = 1920; // the widest picture drawn, whatever the screen
 

@@ -119,6 +119,17 @@ inline std::vector<Entry> makeEntries()
     add({ "hand_split", K::choice, 21, 108, 1, 60, P::colours, "Split", "The keys under it go to the left hand.", "", false, keys,
           { { "color_mode", 2 }, { "hand_adaptive", 0 } } });
     // The notes.
+    add({ "fall", K::toggle, 0, 1, 1, 0, P::notes, "Falling, when the music is known",
+          "The notes of a MIDI file or of the autopilot come down to their keys before they are heard, as in the videos people learn a piece "
+          "from. What you play yourself still rises.",
+          "", true, {}, {} });
+    add({ "note_shape", K::choice, 0, 1, 1, 0, P::notes, "Notes made of",
+          "Light: rounded bars that glow, by how strong each note is. Tiles: plain blocks, all of one kind, with a little relief.", "", true,
+          { { 0, "Light" }, { 1, "Tiles" } }, {} });
+    add({ "lanes", K::integer, 0, 100, 1, 0, P::notes, "Lanes",
+          "A dark sheet above the keys, with a lane for each key and a line between the octaves: the eye goes from a note to its key. 0: none, "
+          "and in OBS what is behind the source is seen.",
+          "%", true, {}, {} });
     add({ "pedal_tails", K::toggle, 0, 1, 1, 1, P::notes, "Notes held by the pedals",
           "A note whose key is up but which a pedal still holds goes on as a fainter tail until the pedal lets it go; then its end "
           "draws in and fades out.",
@@ -306,13 +317,14 @@ private:
 };
 
 /// The styles: whole looks at once (the size, the keys shown, the timing and the velocity scale kept).
-enum Style : int { kCustom = 0, kPianoForge, kConcert, kNeon, kGalaxy, kRainbow, kMinimal };
+enum Style : int { kCustom = 0, kPianoForge, kConcert, kNeon, kGalaxy, kRainbow, kMinimal, kTiles };
 
 inline const std::vector<Choice>& styles()
 {
     static const std::vector<Choice> list = { { kCustom, "My own" }, { kPianoForge, "PianoForge (the defaults)" },
                                               { kConcert, "Concert (sober)" }, { kNeon, "Neon" }, { kGalaxy, "Galaxy" },
-                                              { kRainbow, "Rainbow" }, { kMinimal, "Minimal" } };
+                                              { kRainbow, "Rainbow" }, { kMinimal, "Minimal" },
+                                              { kTiles, "Tiles (falling to the keys)" } };
     return list;
 }
 
@@ -353,11 +365,31 @@ inline void applyStyle(Values& values, int style)
                  { "chords", 0 }, { "flash", 0 }, { "afterglow_ms", 250 }, { "note_decay", 0 }, { "melody", 0 }, { "bloom", 0 },
                  { "reflection", 0 }, { "ambiance", 0 }, { "pedal_line", 0 }, { "pedal_glow", 0 }, { "tail_opacity", 35 } };
         break;
+    case kTiles: // plain blocks that come down to their keys, over their lanes: nothing that would hide the next note
+        sets = { { "fall", 1 }, { "note_shape", 1 }, { "lanes", 90 }, { "hue_left", 212 }, { "hue_right", 105 }, { "saturation", 70 }, { "glow", 25 },
+                 { "bloom", 15 }, { "reflection", 0 }, { "ambiance", 0 }, { "sparkles", 20 }, { "sparkle_height", 30 }, { "velocity_accent", 0 },
+                 { "note_decay", 0 }, { "melody", 0 }, { "pedal_tails", 0 }, { "pedal_line", 15 }, { "pedal_glow", 0 }, { "chords", 0 },
+                 { "afterglow_ms", 200 } };
+        break;
     default: // PianoForge: the defaults
         break;
     }
     for (const auto& s : sets)
         values.set(s.key, s.value);
+}
+
+/// The style these values are, to the last setting that a style says; one's own when they are none.
+inline int styleOf(const Values& values)
+{
+    for (const auto& s : styles()) {
+        Values its = values;
+        if (s.value == kCustom)
+            continue;
+        applyStyle(its, s.value);
+        if (its == values)
+            return s.value;
+    }
+    return kCustom;
 }
 
 } // namespace pf::look

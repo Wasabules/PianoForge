@@ -42,6 +42,7 @@ private:
     std::vector<std::unique_ptr<Page>> pages;
     int ticks = 0;
     std::uint64_t frameSerial = 0;
+    std::uint64_t shown = 0; // the look's last edit that the controls show
 };
 
 } // namespace pf::app

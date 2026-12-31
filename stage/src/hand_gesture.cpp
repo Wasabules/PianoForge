@@ -52,6 +52,13 @@ float nearKeys(float force) noexcept { return 0.45f + 0.85f * clamp01(force); }
 /// How far the forearm rolls toward the finger that strikes (-2 the thumb, 2 the little finger), less toward the thumb, which a
 /// hand leaning on it would fold.
 float leanOf(float finger) noexcept { return (finger < 0.0f ? 0.026f : 0.038f) * finger; }
+/// From one place to another at ease: the least jerk, still at both ends.
+float smoothly(float t) noexcept { t = clamp01(t); return t * t * t * (t * (6.0f * t - 15.0f) + 10.0f); }
+// A hand that has nothing to play (Idle): how long after its last note it sets off, and how long before the next one it is back;
+// how far toward the player it is once away, keys (out of the picture, seen from where it is played); and how far its middle knuckle is from the
+// other hand's for that one to play as if it were alone.
+constexpr double kLeaves = 0.35, kBack = 0.30;
+constexpr float kBackward = 9.0f, kClear = 5.6f;
 /// What a stroke leaves in the hand: it gives, comes back past where it was, and is still (seconds since; 1 at the most).
 float given(float t) noexcept { return t <= 0.0f || t > 0.6f ? 0.0f : 1.65f * std::exp(-t / 0.085f) * std::sin(t * 31.4f); }
 
@@ -1106,21 +1113,145 @@ HandPlan::Moment HandPlan::momentAt(double now) const
     m.wrist = between([](const Moment& k) { return k.wrist; });
     m.force = between([](const Moment& k) { return k.force; });
     m.roof = between([](const Moment& k) { return k.roof; });
+    m.calm = between([](const Moment& k) { return k.calm; });
     for (std::size_t f = 0; f < 5; ++f)
         m.fingers[f] = { between([f](const Moment& k) { return k.fingers[f].aside; }), between([f](const Moment& k) { return k.fingers[f].length; }) };
     return m;
 }
 
-HandPlan::Aim HandPlan::at(double now, double rate) const
+HandPlan::Moment HandPlan::mixed(const Moment& a, const Moment& b, float t) noexcept
 {
-    if (!done.empty()) {
-        Aim a = aimOf(moments.empty() ? reach(now) : momentAt(now), now, rate);
-        a.tips[0].y = std::min(a.tips[0].y, a.pose.y + roofAt(a)); // (slower or faster than it is written, the fingers' strokes are not where they were foreseen)
-        return a;
+    Moment m = a;
+    using Part = float Moment::*;
+    constexpr Part parts[] = { &Moment::x, &Moment::z, &Moment::yaw, &Moment::open, &Moment::level, &Moment::roll, &Moment::lift, &Moment::over, &Moment::elbow,
+                               &Moment::wrist, &Moment::force, &Moment::ready, &Moment::roof, &Moment::calm };
+    for (const Part of : parts)
+        m.*of = mix(a.*of, b.*of, t);
+    for (std::size_t f = 0; f < 5; ++f)
+        m.fingers[f] = { mix(a.fingers[f].aside, b.fingers[f].aside, t), mix(a.fingers[f].length, b.fingers[f].length, t) };
+    return m;
+}
+
+HandPlan::Aim HandPlan::at(double now, double rate, const Idle& idle) const
+{
+    if (done.empty()) {
+        Aim none;
+        none.age.fill(100.0f);
+        return none;
     }
-    Aim none;
-    none.age.fill(100.0f);
-    return none;
+    Moment m = moments.empty() ? reach(now) : momentAt(now);
+    float waits = 0.0f, gone = 0.0f;
+    if (const auto after = std::upper_bound(rests.begin(), rests.end(), now, [](double t, const Rest& r) { return t < r.from; }); after != rests.begin() && now < (after - 1)->to) {
+        const Rest& r = *(after - 1);
+        const double lasts = (std::min(r.to, ends) - r.from) / std::max(0.05, rate);
+        waits = awayAt(r, now);
+        // No room for it there: the other hand plays all over its side. (Little by little: the keys shown may be on the move.)
+        const float edge = idle.edge(side), crowded = ease((r.clear - edge + 1.5f) / 1.5f);
+        gone = crowded * waits;
+        if (idle.after < Idle::kNever && lasts > std::max((double) idle.after, Idle::kAbsence)) {
+            if (!idle.open)
+                gone = waits; // (it is known for how long it is not needed: it leaves at once)
+            else if (const double from = r.from + kLeaves + idle.after * rate; r.to - from > Idle::kRest)
+                gone = std::max(gone, std::min(awayAt({ from - kLeaves, r.to }, now), waits));
+        }
+        const bool atOnce = !idle.open && gone >= waits;
+        waits *= atOnce ? 0.0f : 1.0f - crowded;
+        if (waits > 0.0f)
+            m = mixed(m, waitingAt(std::clamp(std::max(idle.place(side), r.clear), -1000.0f, edge)), waits);
+        m.calm = std::max(waits, gone);
+        m.z += kBackward * gone;
+        m.lift += 0.5f * gone;
+    }
+    Aim a = aimOf(m, now, rate);
+    if (ends > begins) // (as long as either hand plays, and a little before and after)
+        a.presence = ease((float) ((now - begins) / rate + 2.0) / 1.2f) * (1.0f - ease((float) ((now - ends) / rate - 2.5) / 1.2f));
+    a.presence *= 1.0f - ease((gone - 0.35f) / 0.55f);
+    a.waits = waits;
+    a.gone = gone;
+    a.tips[0].y = std::min(a.tips[0].y, a.pose.y + roofAt(a)); // (slower or faster than it is written, the fingers' strokes are not where they were foreseen)
+    return a;
+}
+
+/// A hand that waits: over the front of the white keys, its fingers at ease, a little back from where it plays.
+HandPlan::Moment HandPlan::waitingAt(float x) const
+{
+    Moment m;
+    m.x = x;
+    m.z = posture::kKnuckleZ + 0.9f;
+    m.yaw = posture::yawAt(x, side);
+    m.elbow = posture::elbowOf(x, m.yaw, side);
+    m.roll = 0.07f;
+    m.lift = 0.22f;
+    m.force = 0.3f;
+    m.calm = 1.0f;
+    for (int f = 0; f < 5; ++f)
+        m.fingers[(std::size_t) f] = posture::restOf(f, 1.0f);
+    return m;
+}
+
+/// The rests that are worth going elsewhere for: those the other hand plays through. (A silence of both is the music's own: they stay
+/// over their keys, unless it is a long one.)
+void HandPlan::findRests(const HandPlan& other)
+{
+    rests.clear();
+    if (done.empty())
+        return;
+    const auto endOf = [](const HandPlan& p) {
+        double latest = -kLater;
+        for (const Fingered& n : p.done)
+            latest = std::max(latest, n.end);
+        return latest;
+    };
+    const double last = endOf(*this);
+    begins = other.done.empty() ? done.front().start : std::min(done.front().start, other.done.front().start);
+    ends = other.done.empty() ? last : std::max(last, endOf(other));
+    const auto add = [&](double from, double to) {
+        const double until = std::min(to, ends), lasts = until - from;
+        if (lasts < Idle::kRest)
+            return;
+        const bool plays = std::any_of(other.done.begin(), other.done.end(), [&](const Fingered& n) { return n.end > from + 0.3 && n.start < until - 0.3; });
+        if (plays || lasts > 2.0 * Idle::kRest)
+            rests.push_back({ from, to });
+    };
+    add(begins, done.front().start);
+    double from = done.front().end;
+    for (const Fingered& n : done) {
+        add(from, n.start);
+        from = std::max(from, n.end);
+    }
+    add(from, kLater);
+}
+
+/// It sets off a moment after its last note, takes its time, and is back over its keys a little before the next one.
+float HandPlan::awayAt(const Rest& r, double now) const
+{
+    const double lasts = std::min(r.to, ends) - r.from, out = std::clamp(0.28 * lasts, 0.8, 1.5), back = std::clamp(0.25 * lasts, 0.7, 1.2);
+    const float goes = r.from <= begins ? 1.0f : smoothly((float) ((now - r.from - kLeaves) / out)); // (it was there before the music began)
+    return goes * (r.to >= kLater ? 1.0f : 1.0f - smoothly((float) ((now - (r.to - kBack - back)) / back)));
+}
+
+bool HandPlan::restsAt(double now) const
+{
+    const auto after = std::upper_bound(rests.begin(), rests.end(), now, [](double t, const Rest& r) { return t < r.from; });
+    return after != rests.begin() && now < (after - 1)->to && awayAt(*(after - 1), now) >= 0.999f;
+}
+
+void HandPlan::makeWay(HandPlan& left, HandPlan& right)
+{
+    left.findRests(right);
+    right.findRests(left);
+    sideBySide(left, right);
+    // How far each has to be from the middle in its rests, for the other one to be as if it were alone.
+    const std::array<HandPlan*, 2> hands { &left, &right };
+    for (std::size_t h = 0; h < 2; ++h) {
+        const HandPlan& other = *hands[1 - h];
+        if (other.moments.empty())
+            continue;
+        for (Rest& r : hands[h]->rests)
+            for (double t = std::max(r.from, other.origin), until = std::min({ r.to, r.to >= kLater ? hands[h]->ends : r.to, other.origin + kStep * (double) other.moments.size() }); t < until; t += 0.05)
+                if (!other.restsAt(t))
+                    r.clear = std::max(r.clear, kClear - other.momentAt(t).x);
+    }
 }
 
 float HandPlan::keyAt(const Fingered& n, double now, double rate) const
@@ -1158,8 +1289,8 @@ HandPlan::Aim HandPlan::aimOf(const Moment& m, double now, double rate) const
     const auto next = std::upper_bound(flights.begin(), flights.end(), now, [](double t, const Flight& f) { return t < f.from; });
     for (auto it = next - flights.begin() >= 2 ? next - 2 : flights.begin(); it != flights.end() && it <= next; ++it) {
         const float whole = ease((float) (it->to - it->from - 0.12) / 0.35f);
-        lift += flying(*it, now);
-        wrist += mix(0.25f, 1.15f, whole) * flying(*it, now + 0.055 * whole);
+        lift += (1.0f - 0.7f * m.calm) * flying(*it, now);
+        wrist += (1.0f - 0.7f * m.calm) * mix(0.25f, 1.15f, whole) * flying(*it, now + 0.055 * whole);
         landed += std::min(0.30f, 0.26f * it->height) * given((float) ((now - it->to) / rate)); // it lands with its weight
     }
     // And the hand gives with each strike, and springs back; the fingers that do not strike go up a little.
@@ -1397,7 +1528,8 @@ void LiveHand::reset()
 {
     plan.clear();
     seen = -1e18;
-    begun = false;
+    begun = waiting = leaving = false;
+    calm = 0.0f;
 }
 
 void LiveHand::follow(const std::vector<Note>& notes)
@@ -1421,10 +1553,10 @@ void LiveHand::follow(const std::vector<Note>& notes)
     }
 }
 
-HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
+HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting, const Idle& idle)
 {
     if (plan.empty()) {
-        begun = false;
+        begun = waiting = leaving = false;
         return shown = plan.at(now);
     }
     // Each thing follows as a weight on a spring that does not swing back: it starts and stops without a jerk, and carries
@@ -1435,11 +1567,39 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
         v = (v - quick * k) * e;
         at = goal + (d + k) * e;
     };
-    const HandPlan::Way& way = meeting.ways[hand == Hand::right ? 1 : 0];
+    const std::size_t me = hand == Hand::right ? 1 : 0;
+    const HandPlan::Way& way = meeting.ways[me];
     const float over = way.over;
     HandPlan::Moment to = wished = plan.reach(now);
     if (way.firm > 0.0f)
         to = plan.reach(now, way);
+    // Nothing to play for a while, and the other hand does: it goes and waits on its own side, or leaves. Nobody knows when its next
+    // note comes, so that it is by how long ago the last one was; and it is back the faster.
+    const double quiet = meeting.quiet[me], theirs = meeting.quiet[1 - me];
+    const float place = idle.place(plan.side), edge = idle.edge(plan.side), clear = meeting.clear[me];
+    if (quiet < 0.05)
+        waiting = leaving = false;
+    else {
+        const bool always = idle.after >= Idle::kNever, pushed = way.firm > 0.0f && way.to > wished.x + 2.0f;
+        if (!waiting && !leaving && theirs < 1.5 && quiet > (pushed ? 0.7 : 1.5)) {
+            waiting = idle.after >= 1.5f;
+            leaving = !waiting;
+            waitsAt = std::min(edge, std::max(place, clear + 0.5f));
+            middle = place;
+        }
+        waitsAt += place - middle; // (the keys shown move: it goes with them)
+        middle = place;
+        if (waiting && clear > waitsAt + 0.3f) // (out of the way at once, not step by step)
+            waitsAt = std::min(edge, clear + 3.0f);
+        leaving = leaving || (waiting && clear > edge + 0.5f) || (always ? std::min(quiet, theirs) > 10.0 : quiet > std::max((double) idle.after, 2.5));
+    }
+    if (waiting)
+        to = wished = plan.waitingAt(waitsAt);
+    if (leaving) {
+        to.z += kBackward;
+        to.lift += 0.5f;
+        to.calm = 1.0f;
+    }
     to.over = over;
     if (const auto& thumb = plan.byFinger[0]; thumb.empty() || (plan.done[thumb.back()].end >= plan.done[thumb.back()].start && plan.done[thumb.back()].end < now - 0.1))
     { // (it keeps out of the other hand)
@@ -1452,19 +1612,30 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
     }
     to.level += upFor(over);
     to.z += inFor(over);
+    const auto there = [&](HandPlan::Aim& a) { // (without anybody to say for how long it has been resting, it leaves a little after its last note)
+        a.presence = quiet > 0.0 ? (leaving ? 0.0f : 1.0f) : a.presence;
+        a.waits = waiting ? calm : 0.0f;
+        a.gone = leaving ? calm : 0.0f;
+    };
     if (!begun || shown.presence <= 0.001f || dt > 0.5) {
         moment = to;
         speed.fill(0.0f);
         begun = true;
-        return shown = plan.aimOf(moment, now, 1.0);
+        calm = to.calm;
+        shown = plan.aimOf(moment, now, 1.0);
+        there(shown);
+        return shown;
     }
+    calm += (to.calm - calm) * (1.0f - std::exp(-(to.calm > calm ? 7.0f : 30.0f) * step));
+    moment.calm = calm;
+    const auto calmly = [&](float quick) { return mix(quick, 4.6f, calm); };
     // Far from where it plays, it hurries there, over the keys; near, its fingers are there before it, and it takes its time.
     const float far = std::fabs(to.x - moment.x);
     to.lift = std::max(to.lift, 0.55f * ease((far - 0.8f) / 4.0f));
     constexpr int kParts = 8;
     // (where a finger cannot be on its key yet for want of the hand, it does not take its time)
     const float wanted = ease((shown.missing - 0.10f) / 0.45f);
-    const float quick = 27.0f + std::max(std::clamp(6.0f * (far - 0.8f), 0.0f, 13.0f), 20.0f * wanted), part = step / (float) kParts;
+    const float quick = calmly(27.0f + std::max(std::clamp(6.0f * (far - 0.8f), 0.0f, 13.0f), 20.0f * wanted)), part = step / (float) kParts;
     for (int i = 0; i < kParts; ++i) { // (no arm starts at more than some 50 m/s^2, whatever the hurry)
         const float d = to.x - moment.x;
         float a = quick * quick * d - 2.0f * quick * speed[0];
@@ -1475,23 +1646,23 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
     }
     // (the elbow comes after, and as long as it is behind the hand points where the forearm does)
     const float behind = posture::yawFrom(moment.elbow, moment.x) - posture::yawFrom(posture::elbowOf(moment.x, to.yaw, hand == Hand::right ? 1 : -1), moment.x);
-    spring(moment.z, to.z, speed[1], 28.0f + 12.0f * wanted);
-    spring(moment.yaw, to.yaw + behind * (1.0f - 0.7f * wanted), speed[2], 28.0f + 8.0f * wanted);
-    spring(moment.open, to.open, speed[3], 34.0f + 10.0f * wanted);
-    spring(moment.level, to.level, speed[4], 32.0f);
-    spring(moment.lift, to.lift, speed[5], to.lift < moment.lift ? 65.0f : 42.0f); // (it falls faster than it rises)
-    spring(moment.roll, to.roll, speed[27], 34.0f);
-    spring(moment.wrist, to.wrist, speed[28], 20.0f);
+    spring(moment.z, to.z, speed[1], calmly(28.0f + 12.0f * wanted));
+    spring(moment.yaw, to.yaw + behind * (1.0f - 0.7f * wanted), speed[2], calmly(28.0f + 8.0f * wanted));
+    spring(moment.open, to.open, speed[3], calmly(34.0f + 10.0f * wanted));
+    spring(moment.level, to.level, speed[4], calmly(32.0f));
+    spring(moment.lift, to.lift, speed[5], calmly(to.lift < moment.lift ? 65.0f : 42.0f)); // (it falls faster than it rises)
+    spring(moment.roll, to.roll, speed[27], calmly(34.0f));
+    spring(moment.wrist, to.wrist, speed[28], calmly(20.0f));
     moment.over += (to.over - moment.over) * (1.0f - std::exp(-12.0f * step));
     moment.next = to.next;
     moment.force += (to.force - moment.force) * (1.0f - std::exp(-14.0f * step));
     moment.ready += (to.ready - moment.ready) * (1.0f - std::exp(-(to.ready > moment.ready ? 40.0f : 8.0f) * step));
     // (heavy, but no wrist bends for it as far as a hand can go, and in a leap the whole arm goes: then it comes along)
     const float bent = moment.yaw - posture::forearmAt(moment.elbow, moment.x);
-    spring(moment.elbow, to.elbow, speed[26], 10.0f + 18.0f * ease((std::fabs(bent) - 0.22f) / 0.30f) + 20.0f * wanted);
+    spring(moment.elbow, to.elbow, speed[26], calmly(10.0f + 18.0f * ease((std::fabs(bent) - 0.22f) / 0.30f) + 20.0f * wanted));
     for (std::size_t f = 0; f < 5; ++f) {
-        spring(moment.fingers[f].aside, to.fingers[f].aside, speed[6 + 2 * f], 46.0f);
-        spring(moment.fingers[f].length, to.fingers[f].length, speed[7 + 2 * f], 46.0f);
+        spring(moment.fingers[f].aside, to.fingers[f].aside, speed[6 + 2 * f], calmly(46.0f));
+        spring(moment.fingers[f].length, to.fingers[f].length, speed[7 + 2 * f], calmly(46.0f));
     }
     // Its thumb goes under the others all the way from where it is to where it will be, and up again once it is out.
     const float roof = plan.roofAlong(shown, plan.aimOf(to, now, 1.0));
@@ -1517,6 +1688,7 @@ HandPlan::Aim LiveHand::at(double now, double dt, const Meeting& meeting)
     for (Vec3& t : a.tips)
         t.x *= side;
     a.tips[0].y = std::min(a.tips[0].y, a.pose.y + plan.roofAt(a));
+    there(a);
     a.presence = shown.presence + std::clamp(a.presence - shown.presence, -(float) dt / 0.8f, (float) dt / 0.35f);
     return shown = a;
 }
@@ -1548,6 +1720,18 @@ float thumbSideOf(const posture::Pose& pose, const std::array<posture::Reach, 5>
 }
 } // namespace
 
+/// For how long it has played nothing (0: it holds a key).
+double HandPlan::quietAt(double now) const
+{
+    double from = -kLater;
+    for (const auto& own : byFinger)
+        if (!own.empty()) {
+            const Fingered& n = done[own.back()];
+            from = std::max(from, n.end < n.start ? now : n.end);
+        }
+    return std::max(0.0, now - from);
+}
+
 /// How long is the rest it is in, from the last key let go to the next one struck (0: it plays).
 double HandPlan::restAt(double now) const
 {
@@ -1564,7 +1748,7 @@ double HandPlan::restAt(double now) const
     return to < now + 0.35 || from > now - 0.15 ? 0.0 : std::min(1000.0, to - from);
 }
 
-void HandPlan::makeWay(HandPlan& left, HandPlan& right)
+void HandPlan::sideBySide(HandPlan& left, HandPlan& right)
 {
     if (left.moments.empty() || right.moments.empty())
         return;
@@ -1586,7 +1770,7 @@ void HandPlan::makeWay(HandPlan& left, HandPlan& right)
         const double t = timeOf(i);
         bool both = true;
         for (const HandPlan* p : hands)
-            both = both && t >= p->done.front().start - 1.5 && t <= endOf(*p) - 1.5;
+            both = both && t >= p->done.front().start - 1.5 && t <= endOf(*p) - 1.5 && !p->restsAt(t);
         if (!both)
             continue;
         between[i] = left.moments[its(0, i)].x + right.moments[its(1, i)].x;
@@ -1764,6 +1948,12 @@ void HandPlan::makeWay(HandPlan& left, HandPlan& right)
 LiveHand::Meeting LiveHand::meet(const LiveHand& left, const LiveHand& right, double now, const Meeting& before)
 {
     Meeting m;
+    for (std::size_t h = 0; h < 2; ++h) {
+        const LiveHand &its = h == 0 ? left : right, &other = h == 0 ? right : left;
+        m.quiet[h] = its.plan.quietAt(now);
+        if (other.begun && other.shown.presence > 0.0f && !other.waiting && !other.leaving)
+            m.clear[h] = kClear - other.moment.x;
+    }
     if (left.shown.presence <= 0.0f || right.shown.presence <= 0.0f || !left.begun || !right.begun)
         return m;
     // Where each would be for its own notes: one goes over to the other's side only when it has something to do well past it.
@@ -1845,7 +2035,8 @@ void HandPlan::write(std::vector<char>& out) const
     put(out, moments);
     put(out, flights);
     put(out, ways);
-    put(out, std::vector<double> { origin });
+    put(out, rests);
+    put(out, std::vector<double> { origin, begins, ends });
 }
 
 bool HandPlan::read(const char*& at, const char* end)
@@ -1855,10 +2046,12 @@ bool HandPlan::read(const char*& at, const char* end)
     bool all = take(at, end, done);
     for (auto& f : byFinger)
         all = all && take(at, end, f);
-    all = all && take(at, end, moments) && take(at, end, flights) && take(at, end, ways) && take(at, end, from) && from.size() == 1;
-    if (all)
+    all = all && take(at, end, moments) && take(at, end, flights) && take(at, end, ways) && take(at, end, rests) && take(at, end, from) && from.size() == 3;
+    if (all) {
         origin = from[0];
-    else
+        begins = from[1];
+        ends = from[2];
+    } else
         clear();
     return all;
 }

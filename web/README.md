@@ -10,8 +10,9 @@ to the sample in the audio worklet; open or drop a .mid file, Ctrl+Space to play
 - recording (R; 24-bit WAV, with its MIDI), the last take (Ctrl+S: what was played since the last ten seconds of
   silence, nothing to press before), and the open MIDI file exported as sound, faster than it plays;
 - the piano gestures: keys of the MIDI keyboard that record, save the take or play the file;
-- the piano in 3D ("Show the piano in 3D"): the notes of the file fall on it, those one plays rise from it, in the seventeen moods as
-  they are made, with no hands, hands of glass or hands of skin; on the whole screen too.
+- the piano in 3D ("Show the piano in 3D"): the notes of the file fall on it, those one plays rise from it, in the eighteen moods as
+  they are made, with no hands, hands of glass or hands of skin, and what a hand does while it has nothing to play (it waits at its side,
+  or leaves); on the whole screen too.
 
 Recordings, takes and exports stay in the page, listed until it closes: each is saved by its button. A minute of
 sound takes about 16 MB of memory. The autopilot is the application's only.

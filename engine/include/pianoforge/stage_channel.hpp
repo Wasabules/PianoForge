@@ -46,6 +46,9 @@ struct StageLook {
     float undertone = 0;   // the skin's: leaning to the rose (to -100) or to the gold (to 100)
     StageLight lamp;       // the light of the place (stage_lights.hpp)
     StageMoodTuned tuned, tunedLoud; // how the mood is tuned, and the one that takes over (stage_mood.hpp)
+    /// The virtual hand that has nothing to play: for how many seconds it waits in the middle of its side; a longer rest, and it
+    /// leaves (0: it always does; 100 and more: it always waits).
+    float handsIdle = 6;
     bool operator==(const StageLook&) const = default;
 };
 
@@ -63,12 +66,15 @@ class StageChannel {
 public:
     static constexpr std::uint32_t kMaxPixels = 2560 * 1440, kMaxSide = 3840, kMaxNotes = 100000, kSlots = 3;
     enum Viewer : int { obs = 0, window = 1 };
+    /// The 3D piano's; and another for the flat keyboard in PianoForge's own window, of which only who watches and the pictures are
+    /// used: the music is said once, on the first.
+    static constexpr const char *kPiano = "Stage1", *kFlat = "Flat1";
 
     StageChannel() = default;
     StageChannel(const StageChannel&) = delete;
     StageChannel& operator=(const StageChannel&) = delete;
     ~StageChannel() { close(); }
-    bool open();
+    bool open(const char* which = kPiano);
     void close();
     bool isOpen() const noexcept { return header != nullptr; }
 

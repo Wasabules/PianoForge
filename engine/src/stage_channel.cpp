@@ -90,6 +90,7 @@ struct StageChannelHeader {
     // (after all the rest, where nothing was: an OBS plugin older than these still finds its pictures)
     Guarded<StageLight> lamp;
     Guarded<StageMoodTuned> tuned[2]; // the mood shown, the one that takes over
+    Guarded<float> handsIdle;
 };
 
 namespace {
@@ -113,11 +114,11 @@ std::uint8_t* pixelsOf(StageChannelHeader* h, std::uint32_t slot)
 
 } // namespace
 
-bool StageChannel::open()
+bool StageChannel::open(const char* which)
 {
     if (header != nullptr)
         return true;
-    header = static_cast<StageChannelHeader*>(shared::map(shared::channelName("Stage1"), kBytes, mapping));
+    header = static_cast<StageChannelHeader*>(shared::map(shared::channelName(which), kBytes, mapping));
     if (header == nullptr)
         return false;
     if (std::memcmp(header->magic, kMagic, sizeof kMagic) != 0) { // new, or left by another version: emptied
@@ -141,6 +142,7 @@ void StageChannel::setLook(const StageLook& l) noexcept
     header->lamp.write(l.lamp);
     header->tuned[0].write(l.tuned);
     header->tuned[1].write(l.tunedLoud);
+    header->handsIdle.write(l.handsIdle);
     LookButLamp rest;
     std::memcpy(rest.bytes, &l, sizeof rest);
     header->look.write(rest);
@@ -250,7 +252,8 @@ bool StageChannel::look(std::uint32_t& serial, StageLook& out) const noexcept
     // The counters only go up: their sum tells a change of any.
     if (header == nullptr)
         return false;
-    const std::atomic<std::uint32_t>* const counters[] = { &header->look.sequence, &header->lamp.sequence, &header->tuned[0].sequence, &header->tuned[1].sequence };
+    const std::atomic<std::uint32_t>* const counters[] = { &header->look.sequence, &header->lamp.sequence, &header->tuned[0].sequence, &header->tuned[1].sequence,
+                                                             &header->handsIdle.sequence };
     std::uint32_t sum = 0;
     for (const auto* c : counters)
         sum += c->load(std::memory_order_acquire);
@@ -262,15 +265,16 @@ bool StageChannel::look(std::uint32_t& serial, StageLook& out) const noexcept
         at = part.read(to);
         return at != 0 || part.sequence.load(std::memory_order_acquire) == 0;
     };
-    std::uint32_t at[4] {};
+    std::uint32_t at[5] {};
     at[0] = header->look.read(rest);
-    if (at[0] == 0 || !later(header->lamp, whole.lamp, at[1]) || !later(header->tuned[0], whole.tuned, at[2]) || !later(header->tuned[1], whole.tunedLoud, at[3])) // nothing yet, or being written: next time
+    if (at[0] == 0 || !later(header->lamp, whole.lamp, at[1]) || !later(header->tuned[0], whole.tuned, at[2]) || !later(header->tuned[1], whole.tunedLoud, at[3])
+        || !later(header->handsIdle, whole.handsIdle, at[4])) // nothing yet, or being written: next time
         return false;
     std::memcpy(static_cast<void*>(&whole), rest.bytes, sizeof rest);
     for (StageMoodTuned* t : { &whole.tuned, &whole.tunedLoud })
         t->place[sizeof t->place - 1] = t->picture[sizeof t->picture - 1] = 0;
     out = whole;
-    serial = at[0] + at[1] + at[2] + at[3];
+    serial = at[0] + at[1] + at[2] + at[3] + at[4];
     return true;
 }
 
