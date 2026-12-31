@@ -32,6 +32,7 @@ add_library(pianoforge-obs MODULE
     src/plugin.cpp
     src/audio_source.cpp
     src/keyboard_source.cpp
+    src/keyboard_picture.cpp # shared with PianoForge's own 2D piano (stage/src/flat.cpp)
     src/stage_source.cpp
     src/camera_work.cpp
     src/piano_eye.cpp

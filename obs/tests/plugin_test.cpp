@@ -996,6 +996,45 @@ int main(int argc, char** argv)
             obs_properties_destroy(props);
             check(rainbow, "the rainbow along the keyboard (the bass warm, the treble cool); hues, saturation, lights and sparkles in the properties");
         }
+        {   // The notes to come, when PianoForge knows the music: on hold a second and a half before an E of the left hand, it is seen above its
+            // key, which is not lit; and not at all once nobody asks for it.
+            pf::StageChannel music;
+            bool there = music.open();
+            music.appIsHere();
+            music.setScore({ { 2.5, 4.0, 64, 100, pf::StageNote::leftHand, {} } });
+            music.setTransport({ 0.0, 1.0, 1.0, 0, 0 });
+            const auto drawn = [&](bool falling) {
+                obs_data_t* s = obs_data_create();
+                obs_data_set_bool(s, "fall", falling);
+                obs_data_set_int(s, "note_shape", 1);
+                obs_data_set_int(s, "color_mode", 2);
+                obs_data_set_int(s, "sparkles", 0);
+                obs_data_set_double(s, "trail_seconds", 4.0);
+                obs_source_update(keyboard, s);
+                obs_data_release(s);
+                music.appIsHere();
+                std::this_thread::sleep_for(std::chrono::milliseconds(700)); // (the channel is looked for twice a second)
+                px = renderSource(keyboard, w, h);
+                return !px.empty() && w == 1040 && h == 246;
+            };
+            // (100 px for 4 s: from 37 to 75 px above the keys, the E's 25 white keys from the left)
+            there = drawn(true) && there;
+            const auto note = there ? at(25 * 20 + 10, 45) : std::array<int, 3> {}, under = there ? at(25 * 20 + 10, 85) : note;
+            if (there)
+                save(px, w, h, "keyboard-falling.bmp");
+            there = drawn(false) && there;
+            const auto none = there ? at(25 * 20 + 10, 45) : note;
+            say("        falling: the note " + show(note) + "; under it " + show(under) + "; not asked for " + show(none));
+            check(there && note[2] > note[0] + 60 && under[2] < 60 && none[2] < 60, "the notes of a music that is known come down to their keys, when it is asked for");
+            music.setScore({});
+            music.setTransport({});
+            obs_data_t* s = obs_data_create();
+            obs_data_set_int(s, "note_shape", 0);
+            obs_data_set_int(s, "color_mode", 3);
+            obs_data_set_int(s, "sparkles", 50);
+            obs_source_update(keyboard, s);
+            obs_data_release(s);
+        }
         // The stream look, from PianoForge's side of the channel: OBS's look arrives; a newer one sent from here reaches
         // the keyboard source; an edit in OBS comes back; the preview's frames, while asked for.
         {

@@ -58,12 +58,12 @@ void bringTo(obs_source_t* source, const std::string& text, std::uint64_t change
 {
     obs_data_t* current = obs_source_get_settings(source);
     const bool synced = obs_data_get_bool(current, "sync_app");
-    const bool there = lookOf(current).text() == text;
+    pf::look::Values values = lookOf(current); // (a PianoForge older than this knows fewer settings: what it does not say stays)
+    const pf::look::Values before = values;
     obs_data_release(current);
-    if (!synced || there)
-        return;
-    pf::look::Values values;
     values.read(text);
+    if (!synced || values == before)
+        return;
     obs_data_t* data = obs_data_create();
     writeLook(data, values, false);
     obs_data_set_int(data, "sync_changed", (long long) changedMs);

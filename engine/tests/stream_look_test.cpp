@@ -96,7 +96,22 @@ int main()
         applyStyle(v, kNeon);
         const bool neon = v.get("hue_right") == 320 && v.get("chords") == 1 && v.get("sparkles") == 70 && v.get("width") == 1600;
         applyStyle(v, kPianoForge);
-        check(minimal && neon && v.get("sparkles") == 50 && v.get("bloom") == 40, "styles: minimal, neon, then the defaults; the size kept");
+        const bool defaults = v.get("sparkles") == 50 && v.get("bloom") == 40 && v.get("fall") == 0 && v.get("note_shape") == 0 && v.get("lanes") == 0;
+        applyStyle(v, kTiles);
+        bool known = true; // each is known again by what it set, whatever the size; and none once something was changed
+        for (const auto& s : styles()) {
+            Values one = v;
+            applyStyle(one, s.value);
+            known = known && (s.value == kCustom || styleOf(one) == s.value);
+            one.set("glow", one.get("glow") + 3);
+            known = known && styleOf(one) == kCustom;
+        }
+        check(known && styleOf(Values()) == kPianoForge, "a style known by its look");
+        const bool tiles = v.get("fall") == 1 && v.get("note_shape") == 1 && v.get("lanes") > 0 && v.get("range") == 61;
+        check(minimal && neon && defaults && tiles, "styles: minimal, neon, the defaults, then the tiles, which fall; the size kept");
+        // A look written before the notes could fall: it says nothing of it, and takes nothing away.
+        v.read("glow=33\n");
+        check(v.get("glow") == 33 && v.get("fall") == 1 && v.get("note_shape") == 1, "a look from an older version leaves what it does not know");
     }
 
     // The channel: each side's look reaches the other, once; the preview's request and frames.

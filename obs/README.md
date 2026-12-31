@@ -14,7 +14,8 @@ no system mixer in between, and the main audio output (ASIO) untouched.
 - **Chapter markers**: at each take saved, recording started or stopped and MIDI file played in PianoForge, a chapter
   in OBS's recording (OBS 30.2 and later, recordings in Hybrid MP4).
 - **The stream look** in PianoForge (Audio > Stream look): the keyboard's settings there and here, kept the same both
-  ways, with the keyboard's preview as OBS renders it.
+  ways, with the keyboard's preview as OBS renders it. PianoForge has the same keyboard in a window of its own too, without OBS
+  (Audio > 2D piano).
 - **Piano gestures**: gestures played on PianoForge's keyboard (chosen in PianoForge, Keyboard > Piano gestures)
   start or stop OBS's recording or stream, add a chapter marker, or move to the next or previous scene, if the audio
   source lets them (on by default).
@@ -75,6 +76,12 @@ The texts are in English and French (`data/locale`).
   look) to it, and an open properties window shows it. While PianoForge's window asks for the preview, a private
   keyboard source (in no scene) is rendered after OBS's main view, at most 30 times a second and as large as the
   window shows it, staged on the GPU one frame and read back the next, and its frames written to the channel.
+
+- **The keyboard's drawing** is in two parts. `src/keyboard_picture.cpp` decides what is drawn, where and of what: it knows the notes
+  played, those to come, the keys, the lights, and speaks to a `Canvas` that only fills shapes with the shader
+  (`data/pianoforge-keyboard.effect`). `src/keyboard_source.cpp` is that canvas in OBS; `stage/src/flat.cpp` is another, in OpenGL,
+  for PianoForge's "2D piano" window, which reads the same shader and puts its few words of HLSL into GLSL's.
+- **The notes to come** are read where the 3D piano reads them (`stage_channel.hpp`), only while *Falling* is on.
 
 ## The notes on your own piano
 
@@ -193,7 +200,7 @@ Properties) so that it is not heard twice.
 - **Let PianoForge's gestures control OBS** (on by default).
 
 **PianoForge keyboard**: a **style** sets the whole look at once (PianoForge's defaults, Concert, Neon, Galaxy,
-Rainbow, Minimal; the size, the keys shown and the timing kept), and a button brings every setting back to its
+Rainbow, Minimal, Tiles; the size, the keys shown and the timing kept), and a button brings every setting back to its
 default (the width kept). The settings are grouped: Keyboard, Colours, Notes, Lights, Sparkles, Velocity, Powerful
 chords.
 
@@ -206,6 +213,12 @@ as a fainter tail until the pedal lets it go or the key is struck again, then it
 tails' width, opacity and fine end are set; while the sustain pedal is down, a line of light along the keyboard and
 a soft halo rising from it, each its own strength, 0 for none); along its bar a note dims as a string dies away (slowly in the bass, quickly in the treble);
 the melody (the right hand's top notes) is a line of light through them.
+
+*Falling*: while PianoForge plays a MIDI file or the autopilot, whose notes are known, they come down to their keys and are there as
+they are heard, instead of rising; what is played live still rises, over them. *Notes made of*: light, as above, or tiles, plain
+blocks all of one kind with a little relief. *Lanes*: a dark sheet over the keys, a lane for each and a line between the octaves
+(0: none, what is behind the source is seen). The style *Tiles* is the three at once, in blue and green, with hardly a light: the look
+of the videos people learn a piece from.
 
 The lights also: a bloom (the keyboard drawn into an image, its bright coloured parts, not the white keys, blurred
 at a quarter of its size and added over it), a reflection (the band over the keys a black lacquer mirroring the
@@ -243,6 +256,9 @@ line whose fields are all empty disappears), then OBS's text properties (font, c
 
 - `stream_look_test` (ctest `stream_look`): the settings' table, their text read back, the styles; the channel
   (each side's look, once; the preview's request and frames).
+- `stage_flat_test` (ctest `stage_flat`, in PianoForge's own build): the keyboard's drawing without a graphics card: the notes that come
+  down, on their keys as they are struck, once each; those played over them, that rise; the music on hold, or twice as fast; the
+  hands; every style, all of it numbers.
 - `pianoforge-obs-overlay-test` (ctest `obs_overlay`): the keyboard's geometry, the keys and pedals at a frame, the
   notes kept for the trails and struck for the sparkles, the colours by hue, the sparkles (a stream rises, slows and
   goes out; fireworks burst), the powerful chords (found once their window has passed; not a soft chord, an arpeggio
