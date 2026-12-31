@@ -4,10 +4,12 @@
 // that rise, whose hand they are; and that every style draws numbers.
 #include <keyboard_picture.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -41,7 +43,7 @@ Seen seen(const pfobs::KeyboardPicture& p, const pfobs::KeyboardSettings& s)
 }
 
 /// What is drawn, counted; anything that is not a number, or a rectangle far out of the picture, is remembered.
-class Counted final : public pfobs::Canvas {
+class Counted : public pfobs::Canvas {
 public:
     int shapes = 0, wrong = 0;
     void over() override {}
@@ -72,6 +74,36 @@ public:
 
 private:
     void is(float v) { wrong += std::isfinite(v) ? 0 : 1; }
+};
+
+/// The light of a colour (0xAABBGGRR), 0 to 1, as the eye weighs it.
+double lightOf(std::uint32_t c)
+{
+    const auto part = [&](int shift) { return std::pow(((c >> shift) & 255) / 255.0, 2.2); };
+    return 0.2126 * part(0) + 0.7152 * part(8) + 0.0722 * part(16);
+}
+
+/// The blocks that have a colour, neither grey nor white nor black: how much light each has, in the middle of it, from the left to the right.
+class Coloured final : public Counted {
+public:
+    std::vector<std::pair<float, double>> blocks;
+    bool use(pfobs::Shape s) override { return shape = s, true; }
+    void set(pfobs::Param p, float x, float y) override { (p == pfobs::Param::boxCenter ? middle : p == pfobs::Param::boxHalf ? half : none) = { x, y }; }
+    void color(pfobs::Param p, std::uint32_t c, float) override { (p == pfobs::Param::fillTop ? top : p == pfobs::Param::fillBottom ? bottom : other) = c; }
+    void quad(float, float, float, float) override
+    {
+        const auto hue = [](std::uint32_t c) {
+            const int r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+            return std::max({ r, g, b }) - std::min({ r, g, b }) > 40;
+        };
+        if (shape == pfobs::Shape::box && hue(top) && hue(bottom) && half.first > 5.0f && half.second > 5.0f)
+            blocks.push_back({ middle.first, 0.5 * (lightOf(top) + lightOf(bottom)) });
+    }
+
+private:
+    pfobs::Shape shape {};
+    std::pair<float, float> middle, half, none;
+    std::uint32_t top = 0, bottom = 0, other = 0;
 };
 
 pfobs::KeyboardSettings settings(int style, const std::string& changed = {})
@@ -148,6 +180,22 @@ int main()
         const auto s = seen(p, tiles);
         check(s.notes.size() == 4 && s.notes[0].color != s.notes[1].color && s.notes[2].color == s.notes[0].color && s.notes[3].color == s.notes[1].color,
               "in the colour of the hand the score says, else of the one that would take it");
+    }
+    // Light and dark: a black key's tile beside a white key's, in the colour of either hand.
+    for (const std::uint8_t hand : { pf::StageNote::leftHand, pf::StageNote::rightHand }) {
+        pfobs::KeyboardPicture p;
+        p.setRate(kRate);
+        p.setScore({ note(1.0, 2.0, 60, hand), note(1.0, 2.0, 61, hand) });
+        p.setTransport({ at(0.0), 0.0, 1.0, 1, 0 });
+        p.advance(tiles, at(0.0), 1.0f / 60.0f, nullptr, -1);
+        Coloured paper;
+        p.draw(tiles, paper, 0.0);
+        std::sort(paper.blocks.begin(), paper.blocks.end());
+        const bool two = paper.blocks.size() == 2;
+        const double light = two ? paper.blocks[0].second : 0.0, dark = two ? paper.blocks[1].second : 0.0, sheet = lightOf(0xFF17120F);
+        const double apart = (light + 0.05) / (dark + 0.05), seenOn = (dark + 0.05) / (sheet + 0.05);
+        std::printf("a tile of a white key and one of a black key: %.1f to 1; the dark one on its lane: %.1f to 1\n", apart, seenOn);
+        check(two && apart > 2.5 && seenOn > 1.5, "a black key's tile is much darker than a white key's, and still seen on its lane");
     }
     // As it always was, unless it is asked for: the same picture whether or not the music is known.
     {

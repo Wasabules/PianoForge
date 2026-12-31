@@ -300,7 +300,8 @@ when it starts.
 Audio > 2D piano (Ctrl+Shift+B): that same keyboard in a window of PianoForge's, without OBS: the same drawing, the same look, in the
 room the window gives it, wide or upright, or on the whole screen (F11, or a double click). *Falling*, the notes of the MIDI file
 or of the autopilot come down to their keys before they are heard, in the hand's colour; what you play yourself still rises, over
-them. *Notes of*: light, the rounded bars that glow, or tiles, plain blocks all of one kind, with a little relief. *Lanes* draws a dark
+them. *Notes of*: light, the rounded bars that glow, or tiles, plain blocks with a little relief, light for the white
+keys and dark for the black ones. *Lanes* draws a dark
 sheet over the keys, with a lane for each and a line between the octaves. The style *Tiles* is all of that at once, the look of the videos
 people learn a piece from. These are settings of the stream look: the OBS keyboard has them too.
 
@@ -332,7 +333,7 @@ its high clouds), festival (paper lanterns along a river, and fireworks), comet 
 (energy, a canyon whose ground cracks) and concert (light bars, a hall, a crowd).
 
 And one is as plain as can be, for who wants to read the notes and nothing else: tiles, solid blocks of one colour that fall
-down a lane for each key, those of the black keys narrower and deeper, a line between two octaves, a shadow under each block for
+down a lane for each key, those of the black keys narrower and much darker, a line between two octaves, a shadow under each block for
 all depth. No place, no waves, a few sparks at the strike (*Sparkles*, in the stream look, takes them away).
 
 ![Tiles, with the hands](docs/images/stage-tiles.jpg)

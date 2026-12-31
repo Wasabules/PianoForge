@@ -722,7 +722,9 @@ std::vector<std::array<float, 3>> smoothLine(const std::vector<std::array<float,
 }
 
 /// The notes as plain blocks, all of one kind: as wide as their keys, of one colour, whatever they were struck with; lifted a little off
-/// the sheet, which they shade, lit from above and from the left. Those of the black keys over the others'.
+/// the sheet, which they shade, lit from above and from the left. Those of the black keys over the others', and of a much darker shade of
+/// the same colour, light blue and dark blue: they are told apart by that before their width is seen, three to one, where the shades
+/// of the bars of light gave 1.4 to 1.
 void drawTiles(Painter& p, const Layout& l, const std::vector<Bar>& bars)
 {
     const float wk = l.white, corner = 0.15f * wk;
@@ -754,14 +756,14 @@ void drawTiles(Painter& p, const Layout& l, const std::vector<Bar>& bars)
                 continue;
             const Tile t = placed(b);
             BoxStyle body;
-            body.top = mixColor(b.tint.main, b.tint.light, 0.5);
-            body.bottom = b.tint.main;
+            body.top = b.black ? mixColor(b.tint.deep, b.tint.main, 0.45) : mixColor(b.tint.light, b.tint.pale, 0.2);
+            body.bottom = b.black ? b.tint.deep : mixColor(b.tint.main, b.tint.light, 0.6);
             body.alpha = b.bright0;
             body.fadeTo = b.bright1 / std::max(0.01f, b.bright0);
-            body.rim = b.tint.deep;
-            body.rimAlpha = 0.85f;
+            body.rim = b.black ? b.tint.main : b.tint.deep; // (a dark tile on a dark sheet: its edge is the lighter part)
+            body.rimAlpha = b.black ? 0.75f : 0.85f;
             body.rimWidth = std::max(1.0f, 0.45f * t.edge);
-            body.light = b.tint.pale;
+            body.light = b.black ? b.tint.light : b.tint.pale;
             body.lightStrength = b.open ? 0.35f : 0.0f;
             body.lightFrom = 1.0f;
             body.radius = corner;
@@ -777,8 +779,8 @@ void drawTiles(Painter& p, const Layout& l, const std::vector<Bar>& bars)
                 p.box(x, y, w, h, st);
             };
             const float in = 0.5f * t.edge, round = std::min(corner, 0.5f * std::min(t.w, t.h));
-            strip(t.x + round, t.y + in, t.w - 2.0f * round, t.edge, kWhite, 0.42f);
-            strip(t.x + in, t.y + round, t.edge, t.h - 2.0f * round, kWhite, 0.22f);
+            strip(t.x + round, t.y + in, t.w - 2.0f * round, t.edge, kWhite, b.black ? 0.20f : 0.42f);
+            strip(t.x + in, t.y + round, t.edge, t.h - 2.0f * round, kWhite, b.black ? 0.10f : 0.22f);
             strip(t.x + t.w - in - t.edge, t.y + round, t.edge, t.h - 2.0f * round, kBlack, 0.20f);
             strip(t.x + round, t.y + t.h - in - t.edge, t.w - 2.0f * round, t.edge, kBlack, 0.26f);
         }

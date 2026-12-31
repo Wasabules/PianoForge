@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // A note of the plainest mood: a tile, as the falling notes of a piano lesson are. Nothing is seen through it: one colour, a
 // lamp over its left shoulder, and its own thickness, which the camera shows of itself: the sides toward the middle of the
-// keyboard are seen, and those of the black keys' are narrower and deeper, so that they are told apart at a glance.
+// keyboard are seen, and those of the black keys' are narrower and much darker, so that they are told apart at a glance.
 in vec3 world;
 in vec3 n;
 flat in vec4 boxCentre, boxHalf, boxColour, boxExtra; // extra: since the strike (-1: to come), its phase, how hard, on the line
@@ -12,7 +12,7 @@ void main()
 	vec3 v = normalize(world - eye.xyz), m = normalize(n), h = boxHalf.xyz;
 	float strike = boxExtra.x < 0.0 ? 0.0 : exp(-boxExtra.x / 0.20);
 	bool black = h.x < 0.33;
-	vec3 tint = boxColour.rgb, albedo = black ? tint * 0.30 + 0.006 : tint * 0.66 + 0.030;
+	vec3 tint = boxColour.rgb, albedo = black ? tint * 0.145 + 0.004 : tint * 0.66 + 0.030;
 
 	// The front: a little lighter at its top, whatever its length, and a line of light just inside its edge.
 	vec2 at = world.xy - boxCentre.xy;
@@ -29,7 +29,7 @@ void main()
 		gleam += lampLight[i].rgb * lamp.w * fresnel(dot(lamp.xyz, half_), 0.05) * gloss(max(dot(m, half_), 0.0), max(dot(m, lamp.xyz), 0.0), max(-dot(v, m), 0.02), 0.34);
 	}
 	vec3 c = albedo * lit * (1.0 + 0.22 * up * front) * (0.40 + 0.95 * boxColour.w) + gleam * 1.6;
-	c += (tint * 0.55 + 0.12) * line * (black ? 0.35 : 0.50) * (0.5 + boxColour.w);
+	c += (tint * 0.55 + 0.12) * line * (black ? 0.24 : 0.50) * (0.5 + boxColour.w);
 
 	// Struck, it lights up whole, then keeps a light where it goes down into its key.
 	c += (tint * 0.75 + 0.20) * strike * (0.35 + 0.65 * boxExtra.z) * boxColour.w * 0.55;

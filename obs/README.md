@@ -216,7 +216,7 @@ the melody (the right hand's top notes) is a line of light through them.
 
 *Falling*: while PianoForge plays a MIDI file or the autopilot, whose notes are known, they come down to their keys and are there as
 they are heard, instead of rising; what is played live still rises, over them. *Notes made of*: light, as above, or tiles, plain
-blocks all of one kind with a little relief. *Lanes*: a dark sheet over the keys, a lane for each and a line between the octaves
+blocks with a little relief, light for the white keys, dark for the black ones. *Lanes*: a dark sheet over the keys, a lane for each and a line between the octaves
 (0: none, what is behind the source is seen). The style *Tiles* is the three at once, in blue and green, with hardly a light: the look
 of the videos people learn a piece from.
 
