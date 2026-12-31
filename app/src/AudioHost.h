@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioCycle.h"
 #include "LinuxAudio.h"
 #include "LiveRecorder.h"
 #include "ImproviserPlayer.h"
@@ -33,14 +34,14 @@ namespace pf::app {
 /// interface): the time the callback takes against the time the block lasts. Above 100 % a block is late and the
 /// device plays a gap; long before that, the variations of the system can make one late.
 struct AudioLoad {
-    std::atomic<float> last { 0.0f };           // the last callback
+    std::atomic<float> last { 0.0f };           // the last cycle: all that the device asked at once (AudioCycle.h), a callback or several
     std::atomic<float> peak { 0.0f };           // the highest since the interface last took it (exchange)
-    std::atomic<std::uint32_t> lateBlocks { 0 }; // callbacks longer than their block: the device missed audio
-    std::atomic<std::uint32_t> gaps { 0 };      // callbacks arriving more than 1.5 blocks after the previous one
+    std::atomic<std::uint32_t> lateBlocks { 0 }; // cycles that took longer than they last: the device missed audio
+    std::atomic<std::uint32_t> gaps { 0 };      // cycles that come more than 1.5 of them after the previous one
                                                 // (Linux: more than the device's buffer, see gapAllowance)
     std::atomic<std::uint64_t> callbacks { 0 };
     std::atomic<double> loadSum { 0.0 };        // the loads added up (the interface averages its differences)
-    std::atomic<double> blockSeconds { 0.0 };   // the time one block lasts
+    std::atomic<double> blockSeconds { 0.0 };   // the time one cycle lasts
     std::atomic<float> peakLeft { 0.0f }, peakRight { 0.0f }; // output peaks since the interface last took them
 };
 
@@ -188,7 +189,9 @@ public:
         upsampleR.prepare(k);
         carry = 0;
         samplesElapsed = 0;
-        lastCallbackTicks = lastEndTicks = 0;
+        lastEndTicks = 0;
+        firstTicks = juce::Time::getHighResolutionTicks();
+        cycles.reset();
         load.blockSeconds = blockSize / std::max(sampleRate, 1.0);
         device = sampleRate;
         recordingRate = rate;
@@ -460,21 +463,21 @@ private:
         const double tick = 1.0 / (double) juce::Time::getHighResolutionTicksPerSecond();
         const double rate = device.load(std::memory_order_relaxed);
         const double block = n / std::max(rate, 1.0);
-        const auto used = (float) ((double) (endTicks - startTicks) * tick / block);
         breath.after((double) (endTicks - startTicks) * tick, lastEndTicks != 0 ? (double) (startTicks - lastEndTicks) * tick : block, block);
         lastEndTicks = endTicks;
-        load.last.store(used, std::memory_order_relaxed);
-        if (used > load.peak.load(std::memory_order_relaxed))
-            load.peak.store(used, std::memory_order_relaxed);
-        // A late block delays the next callback too: that gap is the same dropout, counted once.
-        const double allowed = std::max(1.5 * block, gapAllowance.load(std::memory_order_relaxed)) + 0.002;
-        if (lastCallbackTicks != 0 && !lastWasLate && (double) (startTicks - lastCallbackTicks) * tick > allowed)
+        const auto seen = cycles.after((double) (startTicks - firstTicks) * tick, (double) (endTicks - firstTicks) * tick, n, framesAskedAtOnce, rate,
+                                       gapAllowance.load(std::memory_order_relaxed));
+        if (seen.gap)
             load.gaps.fetch_add(1, std::memory_order_relaxed);
-        lastWasLate = used > 1.0f;
-        if (lastWasLate)
+        if (!seen.whole)
+            return;
+        load.blockSeconds.store(seen.seconds, std::memory_order_relaxed);
+        load.last.store(seen.used, std::memory_order_relaxed);
+        if (seen.used > load.peak.load(std::memory_order_relaxed))
+            load.peak.store(seen.used, std::memory_order_relaxed);
+        if (seen.late)
             load.lateBlocks.fetch_add(1, std::memory_order_relaxed);
-        lastCallbackTicks = startTicks;
-        load.loadSum.store(load.loadSum.load(std::memory_order_relaxed) + used, std::memory_order_relaxed); // one writer
+        load.loadSum.store(load.loadSum.load(std::memory_order_relaxed) + seen.used, std::memory_order_relaxed); // one writer
         load.callbacks.fetch_add(1, std::memory_order_release);
     }
 
@@ -551,10 +554,10 @@ private:
     std::int64_t samplesElapsed = 0; // audio thread
     std::atomic<double> callbackSeconds { 0.0 };     // the last callback's start (positionAt)
     std::atomic<std::int64_t> callbackElapsed { 0 }; // and the session position then
-    std::int64_t lastCallbackTicks = 0, lastEndTicks = 0; // audio thread
+    std::int64_t firstTicks = 0, lastEndTicks = 0; // audio thread
+    CycleMeter cycles;                             // audio thread
     linuxaudio::Breath breath; // likewise: Linux kills a program whose realtime thread never waits
     std::atomic<double> gapAllowance { 0.0 }; // Linux: the longest gap between callbacks the device's buffer covers, s
-    bool lastWasLate = false;           // audio thread
     std::atomic<double> recordingRate { 0.0 }, device { 0.0 };
     // The engine below the device's rate (audio thread, set by start()).
     int factor = 1, carry = 0;

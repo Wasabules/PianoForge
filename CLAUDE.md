@@ -119,7 +119,8 @@ setting usually has to be mirrored in several places:
   properties, to every stream of the process, so they are only ever set around an opening, `linuxaudio::ScopedProps`).
   `LinuxAudio.cpp`: PipeWire's libjack preloaded for JUCE's JACK type, the audio thread made realtime (RLIMIT_RTPRIO
   or rtkit over sd-bus; rtkit's limit has the kernel kill a program whose realtime thread calculates 200 ms without waiting: `Breath`
-  and `watchOver` hold it off), PipeWire's clock read with `pw-metadata`. `PianoForge --audio-check` measures an output
+  and `watchOver` hold it off; `AudioCycle.h` counts the load and the dropouts over all that the device asks at once, not block by block),
+  PipeWire's clock read with `pw-metadata`. `PianoForge --audio-check` measures an output
   headless (see `Diagnostics.h`). `Mp3Encoder.cpp` uses Media Foundation on Windows and `libmp3lame` (dlopen'd)
   elsewhere.
   The desktop (Settings > Desktop, `DesktopIntegration` driving `DesktopBus.cpp`): GIO dlopen'd with its own minimal

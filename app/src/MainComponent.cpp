@@ -3019,7 +3019,7 @@ void MainComponent::timerCallback()
                         theme::busy);
         } else if (!overloadTold && (juce::Time::getCurrentTime() - load.since).inSeconds() > 20.0) { // (what the start costs is over)
             overloadTold = true;
-            showMessage("Audio: the sound does not keep up with blocks of " + juce::String(1000.0 * device->getCurrentBufferSizeSamples() / std::max(1.0, rate), 1)
+            showMessage("Audio: the sound does not keep up with blocks of " + juce::String(load.blockMs, 1)
                             + " ms (" + juce::String(load.dropouts) + " dropouts). A larger block leaves it time: Audio > Audio, MIDI and streaming.",
                         theme::busy);
         }

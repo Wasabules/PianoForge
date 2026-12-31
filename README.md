@@ -143,6 +143,9 @@ cmake --install build/linux-gcc --component pianoforge --prefix ~/.local     # o
   for an instant when it is late, and falls back to a normal priority before that limit, for five seconds; the sound may
   crackle, the application stays, and says what to change (a larger block, the engine's rate).
 
+  A graph that keeps a block of its own larger than PianoForge's (1024 frames against 128, say) asks for several blocks in a row, then
+  waits: the load and the dropouts are counted over all that it asks at once, so that this wait is not taken for sound missed.
+
   Audio > PipeWire turns the asking off (the graph then keeps its own block, never under its `clock.min-quantum`)
   and shows what the graph does (its block, its rate, the latency to the device, its xruns); Audio > Performance
   advises. Settings saved with ALSA's PipeWire device move to the PipeWire device once, the block brought to 128.
