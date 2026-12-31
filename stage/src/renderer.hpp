@@ -40,7 +40,7 @@ public:
     bool start(std::string& error);
     /// What only some pictures are drawn with. All of it is asked for at once here; in a web page, where it is compiled for each
     /// visitor, when it is first wanted (the living notes alone are a third of the whole: 3.5 s). Whether it is there.
-    enum Some : unsigned { someNotes = 1, somePanel = 2, someLiving = 4, someDrawn = 8, someGlassHands = 16, someFlesh = 32 };
+    enum Some : unsigned { someNotes = 1, somePanel = 2, someLiving = 4, someDrawn = 8, someGlassHands = 16, someFlesh = 32, someTiles = 64, someLanes = 128 };
     bool has(unsigned some);
     /// The hands of flesh a quarter as fine (HandScan::lighter), for a card that does not follow.
     bool lighterHands = false;
@@ -167,7 +167,7 @@ private:
     void scene(const Frame& frame, double now, const Look& look, const Camera& camera, float jx, float jy, float lx, float ly);
 
     int w = 0, h = 0;
-    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0, pHand = 0, pHandShade = 0, pSkin = 0, pAir = 0, pWaves = 0, pWindow = 0, pOutline = 0;
+    GLuint pKeys = 0, pPanel = 0, pNote = 0, pLiving = 0, pDrawn = 0, pTile = 0, pLanes = 0, pFlat = 0, pKeyLight = 0, pSprite = 0, pResolve = 0, pDown = 0, pUp = 0, pFinal = 0, pTurn = 0, pHand = 0, pHandShade = 0, pSkin = 0, pAir = 0, pWaves = 0, pWindow = 0, pOutline = 0;
     std::array<PlaceShaders, (std::size_t) kMoods> pPlaces {}; // each mood's, made when it is first seen
     std::array<FarAway, 2> far_ {}; // two: a mood turns into another
     std::uint64_t placesDrawn = 0;

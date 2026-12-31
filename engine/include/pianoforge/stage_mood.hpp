@@ -13,8 +13,9 @@ namespace pf {
 
 /// The moods of the 3D piano, by the names they have in writing (stage/src/scene.hpp, Mood, in its order).
 inline constexpr const char* kStageMoodNames[] = { "glass", "water", "fire", "nature", "cosmos", "storm", "ice", "gold", "neon", "blossom",
-                                                   "summer", "festival", "comet", "tide", "magic", "aura", "concert" };
+                                                   "summer", "festival", "comet", "tide", "magic", "aura", "concert", "tiles" };
 inline constexpr int kStageMoods = (int) std::size(kStageMoodNames);
+inline constexpr int kStageTiles = kStageMoods - 1; // the plainest: nothing flies there, and what is behind is a panel of lanes
 
 /// What may fly instead of what a mood throws up.
 inline constexpr const char* kStageMoodShapes[] = { "own", "spark", "drop", "bubble", "petal", "leaf", "star", "glow", "snowflake", "splinter", "heart", "seed", "paper", "lantern", "bird", "fish", "jellyfish" };

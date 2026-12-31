@@ -17,8 +17,8 @@ technician-level settings; the listening lab switches between that reference and
 
 ## In pictures
 
-**The 3D piano** (Ctrl+B): the notes to come fall on a lacquered keyboard, in seventeen moods that each have their place, their
-waves and their lights, and that can be tuned and shared; two hands play what is heard, a file's notes or yours, live. It is
+**The 3D piano** (Ctrl+B): the notes to come fall on a lacquered keyboard, in eighteen moods, most with a place, waves and
+lights of their own, that can be tuned and shared; two hands play what is heard, a file's notes or yours, live. It is
 drawn here, in OBS, over a film of your own piano too, and in videos.
 
 ![The 3D piano](docs/images/stage.jpg)
@@ -58,7 +58,7 @@ keys it plays, the strings that ring, the audio load, the piece's level along it
 **In a browser**, at <https://geoffrey-lecoq.fr/PianoForge/>: the engine compiled to WebAssembly. Three steps lead to
 the first note (a piano, the engine, the keys); the MIDI gallery gives each piece's facts and its credit. It has the
 sound presets, the hammers' voicing, the tone, the convolution reverb, the temperaments, the recording and the exports
-of the application, and its 3D piano: the seventeen moods as they are made, the hands of glass or of skin. The autopilot, one's
+of the application, and its 3D piano: the eighteen moods as they are made, the hands of glass or of skin. The autopilot, one's
 own moods, OBS and the videos stay the application's.
 
 <table>
@@ -321,6 +321,10 @@ Seven more are drawn, flat and in tones, as an animated film's pictures: summer 
 its high clouds), festival (paper lanterns along a river, and fireworks), comet (nightfall over a lake and a lit town), tide
 (lights over a sea that a small train crosses), magic (ribbons, hearts, magic circles and a castle in the clouds), aura
 (energy, a canyon whose ground cracks) and concert (light bars, a hall, a crowd).
+
+And one is as plain as can be, for who wants to read the notes and nothing else: tiles, solid blocks of one colour that fall
+down a lane for each key, those of the black keys narrower and deeper, a line between two octaves, a shadow under each block for
+all depth. No place, no waves, a few sparks at the strike (*Sparkles*, in the stream look, takes them away).
 
 These places are not pictures behind the piano: each has its depth, seen from an eye that moves a little, so that what is
 near slides over what is far, and the water, the ice or the wet street mirror the rest. Things live there by themselves, never

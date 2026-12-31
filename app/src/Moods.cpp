@@ -14,7 +14,7 @@ namespace {
 constexpr int kMostText = 64 * 1024, kMostPicture = 24 * 1024 * 1024, kWidest = 2560;
 
 const char* const kStageNames[] = { "Glass", "Water", "Fire", "Nature", "Cosmos", "Storm", "Ice and snow", "Liquid gold", "Liquid neon", "Cherry blossom",
-                                    "Summer sky", "Festival", "Comet", "Tide", "Magic", "Aura", "Concert" };
+                                    "Summer sky", "Festival", "Comet", "Tide", "Magic", "Aura", "Concert", "Tiles" };
 static_assert(std::size(kStageNames) == (std::size_t) pf::kStageMoods);
 
 juce::String tunedKey(const juce::String& key) { return "stageMoodTuned." + key; }

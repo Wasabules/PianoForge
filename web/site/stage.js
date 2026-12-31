@@ -6,7 +6,7 @@
 
 /** The moods, by their numbers (the stage's: engine/include/pianoforge/stage_mood.hpp, kStageMoodNames). */
 export const MOODS = ['Glass', 'Water', 'Fire', 'Nature', 'Cosmos', 'Storm', 'Ice', 'Gold', 'Neon', 'Blossom',
-  'Summer sky', 'Festival', 'Comet', 'Tide', 'Magic', 'Aura', 'Concert'];
+  'Summer sky', 'Festival', 'Comet', 'Tide', 'Magic', 'Aura', 'Concert', 'Tiles'];
 /** The hands, as numbers of the stage's look. */
 export const HANDS = [
   { name: 'None', look: { hands: 0, flesh: 0 } },

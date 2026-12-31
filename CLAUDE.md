@@ -137,8 +137,9 @@ setting usually has to be mirrored in several places:
   first, else the window) asks for each picture at its own pace, naming the feed's frame it will show. The moods
   (`moods.cpp`, `living.frag.glsl` the notes, `keys.frag.glsl` the keys, `panel.frag.glsl` glass's plain panel) are numbered
   by `Mood` in `scene.hpp`, whose order the application's list (`Stage::moodNames`) and the settings follow; from `summer`
-  on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`). `mood_turn.hpp`: the change from
-  one to another, and the mood that comes when it is played hard. Behind the piano, each mood but glass has a place in three
+  on they are drawn flat (`moods_drawn.cpp`, `drawn.frag.glsl`), but the last: `sober` says which have a mere panel behind them, no
+  waves and nothing in the air, glass and tiles (`tile.frag.glsl` the blocks, `lanes.frag.glsl` their lanes). `mood_turn.hpp`: the change from
+  one to another, and the mood that comes when it is played hard. Behind the piano, each mood but those two has a place in three
   dimensions, in metres (x right, y up, z away): `place.cpp` says where its camera is, what flies there (sprites, `distant` and
   `nearby`) and what happens in it (`Scenery::happening`, sixteen times four numbers whose meaning is the place's own), as a
   pure function of the instant too; `place_<mood>.frag.glsl` draws it by rays, with the tools of `place_common.glsl`. One text
@@ -147,7 +148,7 @@ setting usually has to be mirrored in several places:
   ground made once. The renderer knows them by those exact signatures. The place is drawn once a picture, never several points
   a pixel (`outline.frag.glsl` smooths its outlines), then seen through `window.frag.glsl`, which bends and darkens it behind
   the waves. Shaders are compiled aside (`Renderer::ready`), the last mood staying until the next can be drawn.
-  A mood as it is shown is a `Worn`: one of the seventeen and a `StageMood` (`engine/include/pianoforge/stage_mood.hpp`), forty numbers
+  A mood as it is shown is a `Worn`: one of the eighteen and a `StageMood` (`engine/include/pianoforge/stage_mood.hpp`), forty numbers
   that change nothing as they are made. `kStageMoodNumbers` is the one table of their names, limits and help: the file (`mood.txt`), the
   application's panel, `--tune` and the guide (`moods/README.md`, made with `--mood-numbers`; a test compares) all come from it, so a
   new number goes there, then where it acts (`Dye` for what flies, `lawOf` for the waves, `window.frag.glsl` for the place, `wearing`

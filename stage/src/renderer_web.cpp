@@ -46,7 +46,7 @@ bool Renderer::ready(const Worn& worn)
     l.mood = (float) (int) worn.mood;
     l.tuned = worn.tuned;
     const int place = placeOf(l);
-    const unsigned notes = drawn(worn.mood) ? someDrawn : worn.mood != Mood::glass ? someLiving : someNotes, panel = place == kNoPlace ? somePanel : 0;
+    const unsigned notes = drawn(worn.mood) ? someDrawn : worn.mood == Mood::tiles ? someTiles : worn.mood != Mood::glass ? someLiving : someNotes, panel = place == (int) Mood::tiles ? someLanes : !isPlace(place) ? somePanel : 0;
     const bool drawable = has(notes | panel); // (both asked for at once)
     return (place >= kMoods || ready((Mood) place)) && drawable;
 }
@@ -58,7 +58,7 @@ void Renderer::keepReady(const Worn& worn)
     Look l;
     l.mood = (float) (int) worn.mood;
     l.tuned = worn.tuned;
-    if (const int place = placeOf(l); place != kNoPlace && place < kMoods)
+    if (const int place = placeOf(l); isPlace(place) && place < kMoods)
         placeShaders((Mood) place);
 }
 

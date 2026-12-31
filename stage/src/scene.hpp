@@ -66,10 +66,14 @@ struct Layer {
 /// What the notes are made of, and with it what they throw up, and what is behind them.
 /// From `summer` on they are drawn, flat and in tones, as an animated film's pictures: carp streamers under a summer sky,
 /// lanterns and fireworks, a comet at nightfall, wisps over the tide, ribbons and a magic circle, an aura, a concert.
-enum class Mood { glass, water, fire, nature, cosmos, storm, ice, gold, neon, blossom, summer, festival, comet, tide, magic, aura, concert };
+/// The last is the plainest: tiles that fall down their lanes, as in a piano lesson.
+enum class Mood { glass, water, fire, nature, cosmos, storm, ice, gold, neon, blossom, summer, festival, comet, tide, magic, aura, concert, tiles };
 inline constexpr const auto& kMoodNames = pf::kStageMoodNames;
 inline constexpr int kMoods = pf::kStageMoods;
-inline constexpr bool drawn(Mood mood) noexcept { return mood >= Mood::summer; }
+static_assert((int) Mood::tiles == pf::kStageTiles);
+/// The two sober ones, the glass and the tiles: a panel behind them and no place, sparks at a strike and nothing else in the air, no waves.
+inline constexpr bool sober(Mood mood) noexcept { return mood == Mood::glass || mood == Mood::tiles; }
+inline constexpr bool drawn(Mood mood) noexcept { return mood >= Mood::summer && !sober(mood); }
 
 /// The look (pianoforge/stage_channel.hpp), and what depends on who watches.
 struct Look : pf::StageLook {
@@ -84,8 +88,8 @@ struct Look : pf::StageLook {
 
 inline Mood moodOf(const Look& look) noexcept { return !(look.mood >= 0.5f) || look.mood >= (float) kMoods - 0.5f ? Mood::glass : (Mood) (int) (look.mood + 0.5f); }
 
-/// What is behind the piano: nothing (a plain panel: the glass's), the place of one of the moods, by its number, or the picture, the
-/// video or the program that this one brings.
+/// What is behind the piano: nothing (a plain panel: the glass's, or the lanes of the tiles), the place of one of the other moods, by
+/// its number, or the picture, the video or the program that this one brings.
 inline constexpr int kNoPlace = 0, kOwnPicture = (int) pf::StageMood::kPicture, kOwnShader = (int) pf::StageMood::kShader, kOwnVideo = (int) pf::StageMood::kVideo;
 inline int placeOf(const Look& look) noexcept
 {
@@ -93,6 +97,7 @@ inline int placeOf(const Look& look) noexcept
     const bool own = p == pf::StageMood::kPicture || p == pf::StageMood::kShader || p == pf::StageMood::kVideo;
     return own && look.ownPlace ? (int) p : own || p < -0.5f || p >= (float) kMoods - 0.5f ? (int) moodOf(look) : (int) (p + 0.5f);
 }
+inline constexpr bool isPlace(int behind) noexcept { return behind < 0 || behind >= kMoods || !sober((Mood) behind); }
 /// The clocks of what drifts in the air and of the place: each at its own pace.
 inline double airClock(const Look& look, double clock) noexcept { return clock * (look.tuned.to.airPace / 100.0f) + look.airLag; }
 inline double placeClock(const Look& look, double clock) noexcept { return clock * (look.tuned.to.placePace / 100.0f) + look.placeLag; }

@@ -12,7 +12,7 @@ out vec4 colour;
 
 #define hand hands[which]
 vec4 noise(vec3 p) { return textureLod(cloud, p, 0.0); }
-bool drawn() { return mood.x > 9.5; }
+bool drawn() { return mood.x > 9.5 && mood.x < 16.5; }
 
 vec3 normalAt(vec3 p, int parts)
 {

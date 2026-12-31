@@ -174,7 +174,8 @@ private:
             const auto moods = [&](float from) {
                 const auto& all = editor.stage.moods().all();
                 for (int m = (int) from; m < pf::kStageMoods; ++m)
-                    box->addItem(all[(std::size_t) m].name, idOf((float) m));
+                    if (m != pf::kStageTiles || n.kind == Number::place) // (nothing flies in the tiles; their lanes are a panel for any mood)
+                        box->addItem(all[(std::size_t) m].name, idOf((float) m));
             };
             if (n.kind == Number::shape) {
                 box->addItem("As the mood has it", idOf(0));
@@ -316,7 +317,7 @@ void MoodEditor::refresh()
             words << " (" << m.licence << ")";
         words << ". " << m.about;
     } else
-        words = "One of the seventeen that come with the 3D piano. What you change here is kept, for this mood alone.";
+        words = "One of those that come with the 3D piano. What you change here is kept, for this mood alone.";
     about.setText(words, juce::dontSendNotification);
     about.setTooltip(words);
     reset.setEnabled(stage.moods().tuned(m));

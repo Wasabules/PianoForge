@@ -174,6 +174,10 @@ void Renderer::want(unsigned some)
         pLiving = program(box_vert, living_frag);
     if (wanted(someDrawn, pDrawn))
         pDrawn = program(box_vert, drawn_frag);
+    if (wanted(someTiles, pTile))
+        pTile = program(box_vert, tile_frag);
+    if (wanted(someLanes, pLanes))
+        pLanes = program(panel_vert, lanes_frag);
     if (wanted(someGlassHands, pHand))
         pHand = program(hand_vert, (std::string(hands_common) + hand_frag).c_str());
     if (wanted(someFlesh, pSkin))
@@ -187,7 +191,7 @@ bool Renderer::has(unsigned some)
     want(some);
     bool all = true;
     for (const auto& [one, p] : { std::pair { (unsigned) someNotes, pNote }, { (unsigned) somePanel, pPanel }, { (unsigned) someLiving, pLiving },
-                                  { (unsigned) someDrawn, pDrawn }, { (unsigned) someGlassHands, pHand }, { (unsigned) someFlesh, pSkin } }) {
+                                  { (unsigned) someDrawn, pDrawn }, { (unsigned) someTiles, pTile }, { (unsigned) someLanes, pLanes }, { (unsigned) someGlassHands, pHand }, { (unsigned) someFlesh, pSkin } }) {
         if ((some & ~there & one) == 0)
             continue;
         if (!compiled(p)) {
@@ -203,7 +207,7 @@ bool Renderer::has(unsigned some)
 bool Renderer::start(std::string& error)
 {
     ask();
-    for (const GLuint p : { pKeys, pPanel, pNote, pLiving, pDrawn, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pTurn, pHandShade, pHand, pSkin, pAir, pWaves, pWindow, pOutline })
+    for (const GLuint p : { pKeys, pPanel, pNote, pLiving, pDrawn, pTile, pLanes, pFlat, pKeyLight, pSprite, pResolve, pDown, pUp, pFinal, pTurn, pHandShade, pHand, pSkin, pAir, pWaves, pWindow, pOutline })
         if (p != 0)
             settle(p, error); // (asked for all together, then waited for)
     if (!kWeb)
@@ -600,7 +604,7 @@ void Renderer::prepare(Mood mood)
 {
     using namespace shaders;
     PlaceShaders& p = pPlaces[(std::size_t) mood];
-    if (p.asked || mood == Mood::glass)
+    if (p.asked || sober(mood))
         return;
     p.asked = true;
     const std::string body = std::string(place_common) + textOf(mood);
@@ -618,7 +622,7 @@ bool Renderer::ready(Mood mood)
 {
     prepare(mood);
     const PlaceShaders& p = pPlaces[(std::size_t) mood];
-    return mood == Mood::glass || p.made || compiled(p);
+    return sober(mood) || p.made || compiled(p);
 }
 
 bool Renderer::compiled(const PlaceShaders& p) const
@@ -893,7 +897,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
 {
     const Mood mood = moodOf(look);
     const int behind = placeOf(look);
-    if ((mood != Mood::glass || behind != kNoPlace) && !camera.placed) { // the camera held by hand, hardly: what is in the notes' plane stays, the rest passes behind
+    if ((!sober(mood) || isPlace(behind)) && !camera.placed) { // the camera held by hand, hardly: what is in the notes' plane stays, the rest passes behind
         const float t = (float) std::fmod(now, 3600.0);
         lx += 0.55f * std::sin(0.31f * t) + 0.22f * std::sin(0.73f * t + 1.0f);
         ly += 0.30f * std::sin(0.23f * t + 2.0f) + 0.14f * std::sin(0.61f * t);
@@ -1020,7 +1024,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glUniform1i(glGetUniformLocation(pKeys, "keys"), 1);
         boxes(f.boxes, false);
     };
-    const bool window = behind != kNoPlace && !look.transparent;
+    const bool window = isPlace(behind) && !look.transparent;
     if (window)
         drawPlace(f, look, now, camera, &b, sizeof b);
     glEnable(GL_DEPTH_TEST);
@@ -1054,7 +1058,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
     glDisable(GL_BLEND);
     if (!look.transparent) {
         glDisable(GL_CULL_FACE);
-        const GLuint p = window ? pWindow : pPanel;
+        const GLuint p = window ? pWindow : behind == (int) Mood::tiles ? pLanes : pPanel;
         use(p);
         if (window) {
             image(p, "placePicture", 5, place.tex);
@@ -1102,7 +1106,7 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         image(pWaves, "airLit", 1, air[1]);
         image(pWaves, "cloud", 2, cloud, GL_TEXTURE_3D);
         // Over a place that is bright of itself (lava, a lit street, the evening sky): each as measured on two strikes that meet.
-        constexpr float kOver[kMoods] = { 1.0f, 1.4f, 2.5f, 1.6f, 1.25f, 2.2f, 1.6f, 1.6f, 2.2f, 2.0f, 1.8f, 2.0f, 1.4f, 1.3f, 2.2f, 1.6f, 1.5f };
+        constexpr float kOver[kMoods] = { 1.0f, 1.4f, 2.5f, 1.6f, 1.25f, 2.2f, 1.6f, 1.6f, 2.2f, 2.0f, 1.8f, 2.0f, 1.4f, 1.3f, 2.2f, 1.6f, 1.5f, 1.0f };
         glUniform1f(glGetUniformLocation(pWaves, "over"), look.transparent ? 1.0f : behind >= kMoods ? 1.7f : kOver[(std::size_t) behind]);
         constexpr float kTorn = 1.4f; // (by how much what they are made of is blown about: waves.frag.glsl)
         glUniform4f(glGetUniformLocation(pWaves, "reach"), std::max(camera.left, airReach[0] - kTorn), std::min(camera.right_, airReach[1] + kTorn), airReach[2], std::min(kAirHigh, airReach[3] + kTorn));
@@ -1116,8 +1120,8 @@ void Renderer::scene(const Frame& f, double now, const Look& look, const Camera&
         glDisable(GL_BLEND);
     }
     if (!f.notes.empty()) {
-        const bool living = mood != Mood::glass;
-        const GLuint p = drawn(mood) ? pDrawn : living ? pLiving : pNote;
+        const bool living = !sober(mood);
+        const GLuint p = drawn(mood) ? pDrawn : living ? pLiving : mood == Mood::tiles ? pTile : pNote;
         use(p);
         if (living) {
             image(p, "cloud", 0, cloud, GL_TEXTURE_3D);
